@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+
+const folder = new URL("../public/campus/", import.meta.url);
+const json = async (name) =>
+  JSON.parse(await readFile(new URL(name, folder), "utf8"));
+const revision = await json("revision.json");
+for (const [name, expected] of Object.entries(revision.files)) {
+  const digest = createHash("sha256")
+    .update(await readFile(new URL(name, folder)))
+    .digest("hex");
+  assert.equal(
+    digest,
+    expected,
+    `${name} does not match the accepted map revision`,
+  );
+}
+const [map, report, ballistic] = await Promise.all([
+  json("map.json"),
+  json("build-report.json"),
+  json("ballistic.json"),
+]);
+assert.equal(map.source, revision.source);
+assert.equal(map.build.sourceSHA256, revision.sourceSHA256);
+assert.equal(report.sourceSHA256, revision.sourceSHA256);
+assert.equal(map.build.runtimeAdaptation.id, revision.runtimeAdaptation);
+assert.equal(
+  map.build.runtimeAdaptation.upstreamGLBSHA256,
+  revision.upstreamGLBSHA256,
+);
+assert.equal(
+  map.build.runtimeAdaptation.modelSHA256,
+  revision.files["campus.glb"],
+);
+assert.deepEqual(report.runtimeAdaptation, map.build.runtimeAdaptation);
+assert.equal(
+  ballistic.sourceSHA256,
+  revision.files["campus.glb"],
+  "bullet geometry must match the visible map",
+);
+assert.equal(ballistic.triangles.length, ballistic.surfaces.length * 9);
+for (const name of ["floorTriangles", "ceilingTriangles"]) {
+  assert.equal(map[name].length % 9, 0);
+  assert.ok(map[name].every(Number.isFinite));
+}
+assert.ok(ballistic.triangles.every(Number.isFinite));
+assert.equal(map.ladders.length, 2);
+assert.equal(map.shelters.length, 52);
+console.log(
+  `Verified map ${revision.revision}: ${ballistic.surfaces.length.toLocaleString()} bullet triangles, ${map.shelters.length} shelters, ${map.ladders.length} ladders`,
+);

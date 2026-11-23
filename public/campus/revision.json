@@ -1,0 +1,14 @@
+{
+  "revision": "lowrise-upperdeck-east-ladder-v1",
+  "source": "campus-rain-preview/source/campus-lowrise-upperdeck.blend",
+  "sourceSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277",
+  "files": {
+    "campus.glb": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
+    "map.json": "1c7fddc3d987c01559ffa3de2ca48456139b7efd11bd14d68a82de75761c4b16",
+    "floor-sources.json": "c99c42599d5868ff93e92da98de2abc3877ee5fbbe25501cbf7ec0a76b9e3e06",
+    "build-report.json": "baa28d983883d3bf9cb1b0f0eaffa97ef7fcf39c992d53295dfa6bf12c96be9a",
+    "ballistic.json": "d64deb5e4f47dcb07280beea55b1eb490a597d4545a52c10e95b4240f8f53b82"
+  },
+  "runtimeAdaptation": "r05-east-ladder-clearance-v1",
+  "upstreamGLBSHA256": "5c2597931da5d8328e05ebb87bd1bedc695eded4797d9129bcd234d8c2198655"
+}

@@ -1,0 +1,71 @@
+{
+  "sourceObjects": 6854,
+  "triangles": 1147834,
+  "drawBatches": 968,
+  "treeInstanceGroups": 78,
+  "treeSharedMeshes": 16,
+  "materials": 144,
+  "images": 17,
+  "bytes": 36656244,
+  "categoryTriangles": {
+    "WET": 160928,
+    "DRY": 580454,
+    "ROOF": 25408,
+    "GLASS": 1220,
+    "LEAF": 379824
+  },
+  "floorTriangleCount": 59528,
+  "ceilingTriangleCount": 7237,
+  "collisionBoxes": 7408,
+  "railBoxes": 4741,
+  "previewCorrections": {
+    "uprightPosts": 238,
+    "p04TrimmedJoinPosts": 1,
+    "p04TrimmedJoinRails": 2,
+    "slopeStringers": 20,
+    "p04RelocatedParts": 121,
+    "v41RelocatedParts": 100,
+    "ug03DoorAlignedParts": 6
+  },
+  "shelters": 52,
+  "sourceSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277",
+  "baseSource": "v1/v1.blend",
+  "baseSourceSHA256": "7d20e583d0c40054e7de43892c1a456450fb1684b7ff71a02d9509a2170d2238",
+  "durationSeconds": 4.8,
+  "runtimeAdaptation": {
+    "id": "r05-east-ladder-clearance-v1",
+    "script": "scripts/adapt-upperdeck.py",
+    "reason": "Keep the original V41 stair support and move the FPS east ladder shaft clear of it.",
+    "upstreamGLBSHA256": "5c2597931da5d8328e05ebb87bd1bedc695eded4797d9129bcd234d8c2198655",
+    "upstreamMapSHA256": "db1c109c1f92045a7afd0e6e0a67b0264ae1cf3c11c16c07d1208a365aa76527",
+    "upstreamBlendSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277",
+    "eastLadderDelta": [
+      0,
+      0,
+      -0.75
+    ],
+    "guardOpeningBefore": [
+      -39.1,
+      -37.9
+    ],
+    "guardOpeningAfter": [
+      -39.85,
+      -38.65
+    ],
+    "guardFarAnchors": {
+      "UpperDeck_R05_环廊边界9": -20.5,
+      "UpperDeck_R05_环廊边界10": -46.4
+    },
+    "rigidGuardPosts": true,
+    "inverseTransposeRailNormals": true,
+    "sourceObjects": 61,
+    "sourceTriangles": 11468,
+    "changedVertices": 22648,
+    "compatibleSharedVertices": 768,
+    "verifiedUnchangedTriangleCorners": 177348,
+    "movementColliders": 58,
+    "floorTriangles": 46,
+    "ceilingTriangles": 46,
+    "modelSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690"
+  }
+}

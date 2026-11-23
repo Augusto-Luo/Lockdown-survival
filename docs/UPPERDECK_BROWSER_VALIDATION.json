@@ -1,0 +1,135 @@
+{
+  "advanced": true,
+  "calls": 962,
+  "errors": [],
+  "fps": 94.5,
+  "frameMs": {
+    "p50": 10.699999809265137,
+    "p95": 11.400000095367432,
+    "p99": 11.900000095367432
+  },
+  "geos": 790,
+  "lastJump": null,
+  "map": {
+    "ladderEndpoints": [
+      {
+        "bottom": 0.44,
+        "exitX": -78.5,
+        "exitZ": -21.299999999999997,
+        "id": "西直梯",
+        "radius": 0.72,
+        "top": 9.6,
+        "x": -78.5,
+        "z": -19.729999999999997
+      },
+      {
+        "bottom": 0.44,
+        "exitX": -55.8,
+        "exitZ": -39.25,
+        "id": "东直梯",
+        "radius": 0.72,
+        "top": 9.6,
+        "x": -54.23,
+        "z": -39.25
+      }
+    ],
+    "ladders": 2,
+    "materials": 144,
+    "shelters": 52,
+    "source": "campus-rain-preview/source/campus-lowrise-upperdeck.blend",
+    "sourceSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277"
+  },
+  "physics": {
+    "ballistic": {
+      "lastNodeTests": 1,
+      "lastTriangleTests": 0,
+      "nodes": 65535,
+      "triangles": 269908
+    },
+    "boxTests": 10188,
+    "candidates": 12955103,
+    "ceilingTriangles": 7237,
+    "floorTriangles": 59528,
+    "indexedBoxes": 7408,
+    "navigation": {
+      "bounds": {
+        "maxX": -28,
+        "maxZ": 24,
+        "minX": -103,
+        "minZ": -54
+      },
+      "buildMilliseconds": 4445,
+      "cell": 0.5,
+      "components": 90,
+      "edges": 98023,
+      "nodes": 26742
+    },
+    "occupiedCells": 6391,
+    "queries": 3079646,
+    "triangleTests": 63354242
+  },
+  "player": {
+    "alive": true,
+    "climbing": false,
+    "crouching": false,
+    "enabled": true,
+    "eye": [
+      -69.67847974093115,
+      11.28,
+      -21.299999999999997
+    ],
+    "health": 100,
+    "ladderHint": null,
+    "lean": 0,
+    "onGround": true,
+    "pos": [
+      -69.67847974093115,
+      9.6,
+      -21.299999999999997
+    ],
+    "roll": -6.488793199551136e-36
+  },
+  "programs": 110,
+  "res": [
+    2124,
+    1083
+  ],
+  "scale": 1,
+  "softShadows": true,
+  "state": "paused",
+  "survival": {
+    "air": 1,
+    "alive": 4,
+    "completedWaves": 0,
+    "ground": 3,
+    "kills": 0,
+    "pending": 0,
+    "phase": "combat",
+    "remaining": 0,
+    "seconds": 0,
+    "state": "paused",
+    "time": 16.04,
+    "wave": 1
+  },
+  "systems": {
+    "audio": 0.09999990463256836,
+    "backdrop": 0,
+    "enemies": 0.09999990463256836,
+    "fx": 0,
+    "ground": 0,
+    "hud": 0,
+    "input": 0,
+    "level": 0,
+    "mats": 0,
+    "player": 0.09999990463256836,
+    "weapon": 0
+  },
+  "tex": 72,
+  "tris": 1471824,
+  "weapon": {
+    "ads": 0,
+    "ammo": 30,
+    "reserve": 141,
+    "spread": 0.03500000000000001
+  }
+}
