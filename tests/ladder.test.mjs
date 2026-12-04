@@ -90,9 +90,9 @@ const synthetic = (extra) => ({
   ...extra,
 });
 
-test("G mounts only a real endpoint; W/S climbs, released keys hold and Space detaches", () => {
+test("F mounts only a real endpoint; W/S climbs, released keys hold and Space detaches", () => {
   const { context: c, step, press } = setup(synthetic());
-  assert.equal(c.player.nearLadder().key, "G");
+  assert.equal(c.player.nearLadder().key, "F");
   c.input.move.y = 1;
   step(10);
   assert.equal(c.player.climbing, false, "W alone cannot mount");

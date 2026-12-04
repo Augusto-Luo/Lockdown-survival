@@ -66,7 +66,7 @@ function createHUD(context) {
   let c = createElement(
       "div",
       "h-obj",
-      '<div class="h-k">封锁区</div><div class="h-obj-t"></div><div class="h-relays" hidden><span>波次</span><b>0</b></div>',
+      '<div class="h-obj-head"><span class="h-obj-glyph">◇</span><div class="h-k">当前行动</div><span class="h-obj-code">ACTIVE RAID</span></div><div class="h-obj-t"></div><div class="h-relays" hidden><span>波次</span><b>0</b></div><div class="h-obj-foot">LOOT · EXTRACT · SURVIVE</div>',
     ),
     u = c.querySelector(".h-obj-t"),
     h = c.querySelector(".h-relays"),
@@ -100,7 +100,7 @@ function createHUD(context) {
   let m = createElement(
       "div",
       "h-prompt",
-      `<svg viewBox="-24 -24 48 48"><circle class="bg" r="19"/><circle class="fg" r="19" stroke-dasharray="${ix.toFixed(2)}" stroke-dashoffset="${ix.toFixed(2)}" transform="rotate(-90)"/></svg><span class="h-key">G</span><span class="h-plabel"></span>`,
+      `<svg viewBox="-24 -24 48 48"><circle class="bg" r="19"/><circle class="fg" r="19" stroke-dasharray="${ix.toFixed(2)}" stroke-dashoffset="${ix.toFixed(2)}" transform="rotate(-90)"/></svg><span class="h-key">F</span><span class="h-plabel"></span>`,
     ),
     A = m.querySelector(".fg"),
     _ = m.querySelector(".h-key"),
@@ -110,16 +110,16 @@ function createHUD(context) {
     S = createElement(
       "div",
       "h-health",
-      '<div class="h-k">生命</div><div class="h-hp-row"><b class="h-hp-n">100</b><div class="h-hp-bar">' +
+      '<div class="h-vitals-head"><span class="h-k">VITALS // RUNNER</span><span>01</span></div><div class="h-hp-row"><div class="h-hp-track"><div class="h-hp-bar">' +
         "<i></i>".repeat(10) +
-        "</div></div>",
+        '</div></div><b class="h-hp-n">100</b><span class="h-hp-unit">HP</span></div><div class="h-vitals-foot"><span>NEURAL LINK</span><b>ONLINE</b></div>',
     ),
     z = S.querySelector(".h-hp-n"),
     H = [...S.querySelectorAll(".h-hp-bar i")],
     O = createElement(
       "div",
       "h-ammo",
-      '<div class="h-cue"></div><div class="h-ammo-row"><b class="h-ammo-n">30</b><span class="h-ammo-r">120</span></div><div class="h-pips"></div><div class="h-wname"></div>',
+      '<div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-cue"></div><div class="h-ammo-row"><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><span class="h-ammo-r">120</span><svg class="h-gun-icon" viewBox="0 0 120 28" aria-hidden="true"><path d="M3 10h62V5h22v5h19v5h11v5H82v5H68l-5-6H45l-4 10H29l2-12H17v6H7V15H3z"/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
     ),
     q = O.querySelector(".h-ammo-n"),
     U = O.querySelector(".h-ammo-r"),
@@ -130,7 +130,7 @@ function createHUD(context) {
   const survival = createElement(
     "div",
     "h-survival",
-    '<div><span>波次</span><b data-survival="wave">01</b></div><div><span>存活敌人</span><b data-survival="alive">0</b></div><div><span>击毁</span><b data-survival="kills">0</b></div><div><span>生存</span><b data-survival="time">00:00</b></div><p data-survival="phase"></p>',
+    '<div><span>区域</span><b data-survival="wave">01</b></div><div><span>敌兵</span><b data-survival="alive">0</b></div><div><span>击倒</span><b data-survival="kills">0</b></div><div><span>行动</span><b data-survival="time">00:00</b></div><p data-survival="phase"></p>',
   );
   const countdown = createElement(
     "div",
@@ -195,6 +195,9 @@ function createHUD(context) {
     oe = new Vector3(),
     fe = null,
     le = -1;
+  const objectiveClock = createElement("span", "h-obj-count", "<b></b><span> 后开启</span>");
+  c.insertBefore(objectiveClock, h);
+  objectiveClock.hidden = true;
   function clearThreatCompass() {
     threatClock = 0;
     for (const slot of threatSlots) {
@@ -230,12 +233,9 @@ function createHUD(context) {
           ((fe.weak = !0), (fe.el.innerHTML += "<em>弱点命中</em>")));
     }),
     context.events.on("enemy:killed", (k) => {
-      let ce = String(
-        (k && (k.type || (k.enemy && k.enemy.type))) || "machine",
-      ).toUpperCase();
-      ((fe = I.feed(
-        `<b>${ce === "GULL" ? "无人机" : ce === "HOUND" ? "机械猎犬" : "敌人"}</b> 已击毁`,
-      )),
+      const archetype = k?.enemy?.archetype;
+      const label = archetype === "heavy" ? "重甲兵" : archetype === "raider" ? "步枪兵" : "掠袭者";
+      ((fe = I.feed(`<b>${label}</b> 已击倒`)),
         (le = context.time.frame));
     }),
     context.events.on("player:hit", (k) => {
@@ -287,6 +287,7 @@ function createHUD(context) {
       countdown.querySelector("b").textContent = String(seconds);
     },
     setObjective(k) {
+      objectiveClock.hidden = true;
       ((k = k || ""),
         k !== re &&
           ((re = k),
@@ -297,6 +298,12 @@ function createHUD(context) {
           c.classList.remove("flash"),
           c.offsetWidth,
           c.classList.add("flash")));
+    },
+    setObjectiveCountdown(seconds) {
+      const value = Math.max(0, Math.ceil(seconds));
+      const clock = `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+      objectiveClock.hidden = false;
+      objectiveClock.querySelector("b").textContent = clock;
     },
     setRelays(k, ce) {
       ce = Math.min(24, Math.max(0, ce | 0));
@@ -316,27 +323,27 @@ function createHUD(context) {
       }
     },
     setMarkers(k) {
-      for (let ce of J) (ce.cEl.remove(), ce.wEl.remove());
+      for (let ce of J) (ce.cEl.remove(), ce.wEl?.remove());
       J = (k || []).map((ce) => {
         let ve = createElement(
             "div",
             "h-cm " + (ce.kind || "relay"),
             `<i></i><b>${ce.short || ""}</b><span></span>`,
           ),
-          _e = createElement(
+          _e = ce.kind === "extract" ? null : createElement(
             "div",
             "h-wm " + (ce.kind || "relay"),
             `<i></i><b>${ce.short || ""}</b><span></span>`,
           );
         return (
           a.appendChild(ve),
-          G.appendChild(_e),
+          _e && G.appendChild(_e),
           {
             ...ce,
             cEl: ve,
             wEl: _e,
             cDist: ve.querySelector("span"),
-            wDist: _e.querySelector("span"),
+            wDist: _e?.querySelector("span"),
             lastD: -1,
             lastC: 1e9,
             lastW: "",
@@ -361,7 +368,7 @@ function createHUD(context) {
           ? "USE"
           : context.input.gamepad && !context.input.locked
             ? "Y"
-            : "G");
+            : "F");
       _e !== X.promptKey &&
         ((X.promptKey = _e),
         (_.textContent = _e),
@@ -517,22 +524,25 @@ function createHUD(context) {
         if (ut !== be.lastD) {
           be.lastD = ut;
           let Un = ut + "m";
-          ((be.cDist.textContent = Un), (be.wDist.textContent = Un));
+          be.cDist.textContent = Un;
+          if (be.wDist) be.wDist.textContent = Un;
         }
         let nn = (Math.atan2(Oe, -pt) * 180) / Math.PI - Pe;
         nn = ((nn + 540) % 360) - 180;
         let bt = Math.round(Math.max(-we, Math.min(we, nn * tx)));
-        (bt !== be.lastC &&
-          ((be.lastC = bt),
-          (be.cEl.style.transform = `translate3d(${bt}px,0,0)`),
-          be.cEl.classList.toggle("edge", Math.abs(bt) >= we)),
-          oe
-            .set(
-              be.pos.x,
-              be.pos.y + (be.kind === "extract" ? 1.2 : 1.9),
-              be.pos.z,
-            )
-            .project(_e));
+        if (bt !== be.lastC) {
+          be.lastC = bt;
+          be.cEl.style.transform = `translate3d(${bt}px,0,0)`;
+          be.cEl.classList.toggle("edge", Math.abs(bt) >= we);
+        }
+        if (!be.wEl) continue;
+        oe
+          .set(
+            be.pos.x,
+            be.pos.y + (be.kind === "extract" ? 1.2 : 1.9),
+            be.pos.z,
+          )
+          .project(_e);
         let Os,
           pn,
           Ti = !1;

@@ -13,8 +13,9 @@ const STAIR_ROUTES = [
 
 /** Layered graph: a node is (x,y,z), so an upper walkway cannot alias its floor below. */
 export function createCampusNav(physics, context = {}, config = {}) {
-  const cell = config.navCell ?? .5, radius = config.navRadius ?? .28, height = config.navHeight ?? 1.65;
-  const bounds = config.arenaBounds ?? context.arenaBounds ?? { minX: -103, maxX: -28, minZ: -54, maxZ: 24 };
+  const bounds = config.arenaBounds ?? config.bounds ?? context.arenaBounds ?? { minX: -103, maxX: -28, minZ: -54, maxZ: 24 };
+  const largeMap = bounds.maxX - bounds.minX > 150 || bounds.maxZ - bounds.minZ > 150;
+  const cell = config.navCell ?? (largeMap ? .75 : .5), radius = config.navRadius ?? .28, height = config.navHeight ?? 1.65;
   const minX = Math.ceil(bounds.minX / cell) * cell, minZ = Math.ceil(bounds.minZ / cell) * cell;
   const width = Math.floor((bounds.maxX - minX) / cell) + 1, depth = Math.floor((bounds.maxZ - minZ) / cell) + 1;
   const nodes = [], bins = new Map();

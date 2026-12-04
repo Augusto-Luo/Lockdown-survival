@@ -97,7 +97,7 @@ function createSurvivalFlow(context, { menus: suppliedMenus } = {}) {
       call(hud, "setObjective", "消灭本波全部敌人");
       call(context.audio, "setIntensity", 1);
     } else if (phase === "supply") {
-      call(hud, "setObjective", "靠近补给箱，按 G 领取补给");
+      call(hud, "setObjective", "靠近补给箱，按 F 领取补给");
       call(hud, "warn", `第 ${run.wave} 波已清除`, 2.5);
       call(context.audio, "setIntensity", 0.15);
     }
@@ -349,7 +349,7 @@ function createSurvivalFlow(context, { menus: suppliedMenus } = {}) {
         "setPrompt",
         `${ladder.label || ladder.id || "直梯"} · 挂梯后 W / S 上下`,
         0,
-        "G",
+        "F",
       );
       return;
     }

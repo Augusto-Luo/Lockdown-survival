@@ -5,6 +5,7 @@ import { createEnemies, ENEMY_TUNING } from "../src/enemies/enemies.js";
 import { createEventBus } from "../src/core/events.js";
 import { FALLBACKS } from "../src/core/fallbacks.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
+import { applyEnemyDifficulty, ENEMY_DIFFICULTY } from "../src/enemies/difficulty.js";
 
 async function setup() {
   const damage = [],
@@ -64,6 +65,188 @@ async function setup() {
   };
   return { context, damage, shots, alerts, fires, step, playerAt };
 }
+
+test("difficulty profiles separate perception, accuracy and armor by role", () => {
+  assert.ok(ENEMY_DIFFICULTY.boss.sightRange > ENEMY_DIFFICULTY.guard.sightRange);
+  assert.ok(ENEMY_DIFFICULTY.guard.sightRange > ENEMY_DIFFICULTY.raider.sightRange);
+  assert.ok(ENEMY_DIFFICULTY.raider.sightRange > ENEMY_DIFFICULTY.scav.sightRange);
+  assert.ok(ENEMY_DIFFICULTY.boss.spread < ENEMY_DIFFICULTY.guard.spread);
+  assert.ok(ENEMY_DIFFICULTY.guard.spread < ENEMY_DIFFICULTY.raider.spread);
+  assert.ok(ENEMY_DIFFICULTY.raider.spread < ENEMY_DIFFICULTY.scav.spread);
+  assert.ok(ENEMY_DIFFICULTY.boss.armor > ENEMY_DIFFICULTY.heavy.armor);
+  assert.ok(ENEMY_DIFFICULTY.heavy.armor > ENEMY_DIFFICULTY.raider.armor);
+});
+
+test("per-enemy sight lets a Boss acquire a target that a scav cannot see", async () => {
+  const { context, step, playerAt } = await setup();
+  const scav = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), "scav");
+  const boss = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), "boss");
+  playerAt(0, 0, 50);
+  step(0.8);
+  assert.equal(scav.mode, "patrol");
+  assert.equal(boss.mode, "engage");
+  context.enemies.clear();
+});
+
+test("body armor absorbs damage and weak hits bypass most armor", async () => {
+  const { context } = await setup();
+  const body = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { passive: true }), "heavy");
+  body.damage(100, body.pos, null, "body");
+  const bodyLoss = 260 - body.hp;
+  const bodyAbsorbed = body.lastAbsorbed;
+  const weak = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { passive: true }), "heavy");
+  weak.damage(100, weak.pos, null, "weak");
+  assert.equal(bodyLoss, 62);
+  assert.equal(bodyAbsorbed, 38);
+  assert.ok(weak.lastAbsorbed < bodyAbsorbed);
+  assert.ok(260 - weak.hp > bodyLoss);
+  assert.ok(weak.armorDurability > body.armorDurability);
+  context.enemies.clear();
+});
+
+test("Boss fire uses its own damage, range and cooldown without changing base enemies", async () => {
+  const { context, playerAt, shots, step } = await setup();
+  const boss = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), "boss");
+  playerAt(0, 0, 12);
+  boss.mode = boss.modeSeen = "engage";
+  boss.los = true;
+  boss.es = "burst";
+  boss.shots = 1;
+  boss.esT = 0;
+  step(1 / 60);
+  assert.equal(shots[0]?.damage, 9.6);
+  assert.equal(shots[0]?.range, 56);
+  assert.ok(boss.cool >= 1.1 * ENEMY_DIFFICULTY.boss.cooldown && boss.cool <= 1.8 * ENEMY_DIFFICULTY.boss.cooldown);
+  context.enemies.clear();
+  const base = context.enemies.spawn("hound", new Vector3(), { passive: true });
+  assert.equal(base.hp, 140);
+  assert.equal(base.archetype, null);
+  assert.equal(base.armorDurability, 0);
+  assert.equal(base.rig.group.scale.x, 1);
+  context.enemies.clear();
+});
+
+test("pursuit outlasts sight without revealing the player's hidden new position", async () => {
+  const { context, playerAt } = await setup();
+  const raider = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), "raider");
+  const brain = context.enemies.debug.ctx;
+  const think = (seconds) => {
+    for (let frame = 0; frame < Math.ceil(seconds * 60); frame++) brain.think(raider, 1 / 60, 0.35);
+  };
+  playerAt(0, 0, 25);
+  think(1);
+  assert.equal(raider.mode, "engage");
+  assert.ok(raider.lastKnown.distanceTo(context.player.pos) < 0.001);
+  playerAt(0, 0, 55);
+  assert.equal(brain.inCombatRange(raider), true);
+  assert.equal(brain.inFireRange(raider), false);
+  think(2);
+  assert.equal(raider.mode, "engage");
+  think(3);
+  assert.equal(raider.mode, "search");
+  assert.ok(raider.lastKnown.distanceTo(context.player.pos) >= 20, "pursuit tracked a hidden player");
+  think(6);
+  assert.equal(raider.mode, "search");
+  think(4);
+  assert.equal(raider.mode, "patrol");
+  context.enemies.clear();
+});
+
+test("Boss accuracy settles faster while fire range remains separate from pursuit", async () => {
+  const { context, playerAt } = await setup();
+  const boss = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { passive: true }), "boss");
+  const scav = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { passive: true }), "scav");
+  playerAt(0, 0, 40);
+  const brain = context.enemies.debug.ctx;
+  assert.equal(brain.inCombatRange(boss), true);
+  assert.equal(brain.inFireRange(boss), true);
+  assert.ok(boss.aimSpeed > scav.aimSpeed);
+  assert.ok(boss.pursuitRange > boss.sightRange && boss.sightRange > boss.fireRange);
+  context.enemies.clear();
+});
+
+test("ordinary raiders acquire quickly and perform real shooting peeks", async () => {
+  const { context, playerAt, shots, step } = await setup();
+  const raider = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), "raider");
+  playerAt(0, 0, 12);
+  step(0.6);
+  assert.equal(raider.mode, "engage");
+  let peekPositions = [];
+  for (let frame = 0; frame < 300; frame++) {
+    step(1 / 60);
+    if (raider.es === "peek") peekPositions.push(raider.pos.clone());
+  }
+  assert.ok(peekPositions.length, "raider never entered the peek state");
+  assert.ok(raider.peekCount > 0);
+  assert.ok(peekPositions.some((pos) => pos.length() > 0.2), "peek did not move the enemy");
+  assert.ok(shots.length > 0, "raider did not fire during the combat sequence");
+  context.enemies.clear();
+});
+
+test("ordinary and mid-tier enemies begin real fire promptly", async () => {
+  for (const role of ["scav", "raider", "heavy"]) {
+    const { context, playerAt, fires, step } = await setup();
+    applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), role);
+    playerAt(0, 0, 12);
+    const fireTimes = [];
+    context.events.on("enemy:fire", () => fireTimes.push(context.enemies.debug.ctx.t));
+    step(1.2);
+    assert.ok(fireTimes.length > 0, `${role} did not fire`);
+    assert.ok(fireTimes[0] <= 1.2, `${role} first shot took ${fireTimes[0]} seconds`);
+    assert.ok(ENEMY_DIFFICULTY[role].telegraph < 0.75, `${role} retains an excessively long windup`);
+    context.enemies.clear();
+  }
+});
+
+test("raider suppression stays multi-round after each shooting peek", async () => {
+  const { context, playerAt, fires, step } = await setup();
+  const raider = applyEnemyDifficulty(context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 }), "raider");
+  playerAt(0, 0, 12);
+  const burstSizes = [];
+  let burstSize = 0;
+  for (let frame = 0; frame < 600; frame++) {
+    const previousState = raider.es;
+    const previousShots = fires.length;
+    step(1 / 60);
+    burstSize += fires.length - previousShots;
+    if (previousState === "burst" && raider.es !== "burst") {
+      burstSizes.push(burstSize);
+      burstSize = 0;
+    }
+  }
+  assert.ok(raider.peekCount >= 2, "the test must exercise repeated repositioning");
+  assert.ok(burstSizes.length >= 4, JSON.stringify(burstSizes));
+  assert.ok(burstSizes.slice(0, 4).every((size) => size === ENEMY_DIFFICULTY.raider.burst), JSON.stringify(burstSizes));
+  context.enemies.clear();
+});
+
+test("actual Boss squad paths to flanks and loses coordination with its leader", async () => {
+  const { context, step, playerAt } = await setup();
+  playerAt(0, 0, 12);
+  const members = [
+    ["boss", "leader", 0, 0],
+    ["guard", "guard", -1, -1],
+    ["guard", "guard", 1, 1],
+    ["guard", "guard", 2, 2],
+  ].map(([type, role, slot, x], index) => {
+    const unit = context.enemies.spawn("hound", new Vector3(x, 0, 0), {
+      patrolRadius: 0, squadId: "boss-test", squadRole: role, squadSlot: slot,
+    });
+    return applyEnemyDifficulty(unit, type);
+  });
+  assert.equal(members.length, 4);
+  step(1);
+  assert.equal(context.enemies.debug.squads.get("boss-test")?.phase, "pincer");
+  assert.equal(members[0].squadOrder, "suppress");
+  for (const guard of members.slice(1)) {
+    assert.equal(guard.squadOrder, "flank");
+    assert.ok(guard.path?.length || guard.hasGoal);
+  }
+  members[0].damage(10000, members[0].pos, null, "body");
+  step(0.4);
+  assert.equal(context.enemies.debug.squads.get("boss-test")?.phase, "assault");
+  context.enemies.clear();
+});
 
 for (const type of ["hound", "gull"]) {
   test(`${type} cannot first spot the player beyond 26 m but reacts nearby`, async () => {
@@ -181,6 +364,25 @@ for (const type of ["hound", "gull"]) {
   });
 }
 
+test("a Hound cancels a prepared burst when line of sight is lost", async () => {
+  const { context, playerAt, shots, step } = await setup();
+  const hound = context.enemies.spawn("hound", new Vector3(), { yaw: 0, patrolRadius: 0 });
+  playerAt(0, 0, 12);
+  context.physics.lineOfSight = () => false;
+  hound.mode = hound.modeSeen = "engage";
+  hound.los = false;
+  hound.es = "burst";
+  hound.shots = 1;
+  hound.esT = 0;
+  hound.hasToken = true;
+  context.enemies.debug.ctx.tokens = 1;
+  step(1 / 60);
+  assert.equal(shots.length, 0);
+  assert.equal(hound.hasToken, false);
+  assert.notEqual(hound.es, "burst");
+  context.enemies.clear();
+});
+
 test("near Hound bursts and lunges apply increased damage with a shorter readable attack cycle", async () => {
   const { context, playerAt, shots, damage, step } = await setup();
   const hound = context.enemies.spawn("hound", new Vector3(), {
@@ -189,6 +391,7 @@ test("near Hound bursts and lunges apply increased damage with a shorter readabl
   });
   playerAt(0, 0, 12);
   hound.mode = hound.modeSeen = "engage";
+  hound.los = true;
   hound.es = "burst";
   hound.shots = 1;
   hound.esT = 0;
@@ -280,6 +483,7 @@ test("both enemy weapons aim at the exposed eye when the player leans", async ()
     yaw: 0,
   });
   hound.mode = hound.modeSeen = "engage";
+  hound.los = true;
   hound.es = "burst";
   hound.shots = 1;
   hound.esT = 0;

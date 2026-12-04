@@ -37,6 +37,6 @@ Chrome键鼠试玩完成：从默认出生点走到西直梯，G挂梯后W上爬
 
 上游 GLB SHA-256：`5c2597931da5d8328e05ebb87bd1bedc695eded4797d9129bcd234d8c2198655`。FPS 运行副本还包含上述东梯通行修正，其最终哈希及各配套资源哈希记录在 `public/campus/revision.json`，`npm run check` 会验证配套关系及弹道来源。
 
-FPS运行GLB SHA-256：`b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690`。重新烘焙的269,908个挡弹三角对应这个副本。`python3 scripts/adapt-upperdeck.py --check`可在保留上游工程时只读重算并验证确定性；独立二进制差分确认目标POSITION/NORMAL视图以外的所有BIN数据不变。
+FPS运行GLB SHA-256：`b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690`。当前重新烘焙的626,398个挡弹三角对应这个副本，并覆盖完整地图范围，而非仅限原垃圾场。`python3 scripts/adapt-upperdeck.py --check`可在保留上游工程时只读重算并验证确定性；独立二进制差分确认目标POSITION/NORMAL视图以外的所有BIN数据不变。
 
 全图展开三角形由1,031,008增至1,147,834（约11.3%），基础绘制批次916→968，材质118→144，嵌入图像7→17。局部修正不增加三角形。保留静态矩阵冻结、合批与树实例、碰撞空间筛选、分层导航、静态弹道BVH和唯一主循环。结构统计不能换算成设备帧率，尚未测试RTX 4060。

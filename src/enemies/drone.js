@@ -1,6 +1,9 @@
-import { Mesh, PlaneGeometry, Vector3 } from "../vendor/three-r180.js";
+import { Mesh, OctahedronGeometry, PlaneGeometry, Vector3 } from "../vendor/three-r180.js";
 import { $v, pm, q_ } from "./models.js";
 import { canMeleePlayer } from "../combat/targeting.js";
+import { attachHumanShell, updateHumanShell } from "./human-shells.js";
+import { operatorTurretLimit, recenterOperatorYaw } from "./human-pose.js";
+import { absorbEnemyDamage } from "./difficulty.js";
 
 var DRONE_TUNING = {
   hp: 140,
@@ -43,6 +46,7 @@ var Io = new Vector3();
 var eM = new Vector3();
 
 var Vf = new Vector3();
+var pursuitEye = new Vector3();
 
 var jv = new Vector3(0, 1, 0);
 
@@ -76,7 +80,7 @@ function xa(i, e, t, n, s) {
   return ((i.v += ((e - i.x) * t - i.v * n) * s), (i.x += i.v * s), i.x);
 }
 
-function createDrone(i, e, t, n) {
+function createDrone(i, e, t, n, humanTemplate = null) {
   let s = i.G,
     o = i.rng,
     r = t.lensBase.clone(),
@@ -93,8 +97,13 @@ function createDrone(i, e, t, n) {
         center: [0, 0.6, 0],
       },
     ),
-    l = a.bones;
+    l = a.bones,
+    human = attachHumanShell(a, humanTemplate, n);
   a.group.visible = !1;
+  const bossMark = new Mesh(new OctahedronGeometry(0.11, 0), r);
+  bossMark.position.set(0, 2.2, 0);
+  bossMark.visible = false;
+  a.group.add(bossMark);
   let c = [],
     u = [],
     h = [];
@@ -135,9 +144,11 @@ function createDrone(i, e, t, n) {
       yaw: 0,
       speed: 0,
       yawRate: 0,
+      moveYaw: 0,
       home: new Vector3(),
       lastKnown: new Vector3(),
       goal: new Vector3(),
+      peekStart: new Vector3(),
       firePos: new Vector3(),
       firePlayer: new Vector3(),
       sensor: new Vector3(),
@@ -216,20 +227,32 @@ function createDrone(i, e, t, n) {
       loop: null,
       prevSpeed: 0,
       maxSpeed: Gt.patrolSpeed,
+      issueMoveOrder(T, D) {
+        i.releaseToken(m);
+        m.firePos.copy(T);
+        m.firePlayer.copy(D);
+        m.lastKnown.copy(D);
+        _(T, true);
+        m.es = "move";
+        m.esT = m.moveT = m.bursts = 0;
+      },
       damage(T, D, C, G) {
         if (!m.alive) return !1;
-        if (
-          ((m.hp -= T),
-          s.events.emit("enemy:hit", {
-            enemy: m,
-            point: D,
-            part: G || "body",
-          }),
-          C)
-        ) {
+        const hit = absorbEnemyDamage(m, T, G);
+        m.lastAbsorbed = hit.absorbed;
+        m.hp -= hit.damage;
+        s.events.emit("enemy:hit", {
+          enemy: m,
+          point: D,
+          part: G || "body",
+          damage: hit.damage,
+          absorbed: hit.absorbed,
+          armorDurability: m.armorDurability,
+        });
+        if (C) {
           let j = Math.cos(m.yaw),
             N = Math.sin(m.yaw),
-            Q = Math.min(1.6, T / 28),
+            Q = Math.min(1.6, hit.damage / 28),
             K = C.x * N + C.z * j,
             ie = C.x * j - C.z * N;
           ((m.sL.v += ie * 1.4 * Q),
@@ -243,7 +266,33 @@ function createDrone(i, e, t, n) {
         ((m.active = !0),
           (m.alive = !0),
           (m.wreck = !1),
+          (m.maxHp = Gt.hp),
           (m.hp = Gt.hp),
+          (m.archetype = null),
+          (m.difficulty = null),
+          (m.maxArmor = m.armorDurability = m.armorReduction = 0),
+          (m.weakArmorFactor = 0.3),
+          (m.sightRange = m.pursuitRange = m.hearRadius = 0),
+          (m.spreadMultiplier = m.damageMultiplier = m.cooldownMultiplier = 1),
+          (m.reactionMultiplier = m.telegraphMultiplier = m.speedMultiplier = 1),
+          (m.pursuitMultiplier = 1),
+          (m.aimSpeed = m.loseSight = m.searchTime = m.rallyRadius = 0),
+          (m.rangeMin = Gt.rangeMin),
+          (m.rangeMax = Gt.rangeMax),
+          (m.fireRange = Gt.fireRange),
+          (m.burstCount = Gt.burst),
+          (m.burstGap = Gt.burstGap),
+          (m.burstChain = 0),
+          (m.lastAbsorbed = 0),
+          (m.squadId = D.squadId || null),
+          (m.squadRole = D.squadRole || null),
+          (m.squadSlot = D.squadSlot || 0),
+          (m.squadOrder = null),
+          (m.squadGoal = null),
+          (m.peekSide = m.id % 2 ? 1 : -1),
+          (m.peekCount = 0),
+          (m.peekT = 0),
+          a.group.scale.setScalar(1),
           (m.passive = !!D.passive),
           (m.sink = 0),
           m.pos.copy(T),
@@ -296,7 +345,7 @@ function createDrone(i, e, t, n) {
           l.gun.rotation.set(0, 0, 0),
           (a.group.visible = !0),
           O(0.016),
-          s.audio && s.audio.loop && !m.loop)
+          !human && s.audio && s.audio.loop && !m.loop)
         )
           try {
             m.loop = s.audio.loop("hound_servo", {
@@ -324,8 +373,15 @@ function createDrone(i, e, t, n) {
       },
       _raycast(T, D, C, G) {
         let j = !1;
-        sM(T, D, m.headPos, 0.155, C, G) &&
+        sM(T, D, m.headPos, human ? 0.19 : 0.155, C, G) &&
           ((G.part = "weak"), (G.enemy = m), (j = !0));
+        if (human) {
+          ps.set(m.pos.x, m.pos.y + 0.38, m.pos.z);
+          ru.set(m.pos.x, m.pos.y + 1.36, m.pos.z);
+          nM(T, D, ps, ru, 0.33, C, G) &&
+            ((G.part = "body"), (G.enemy = m), (j = !0));
+          return j;
+        }
         let N = Math.cos(m.yaw),
           Q = Math.sin(m.yaw),
           K = m.pos.y + ni.stand + m.sY.x - m.crouch;
@@ -341,9 +397,20 @@ function createDrone(i, e, t, n) {
         );
       },
       _update(T) {
+        bossMark.visible = m.alive && m.squadRole === "leader";
+        bossMark.rotation.y += T * 2.4;
         m.alive ? S(T) : U(T);
       },
     };
+  if (human) {
+    m.human = true;
+    m.weaponId = "m77";
+    m.setWeapon = (weaponId) => {
+      human.setWeapon(weaponId);
+      m.weaponId = weaponId;
+    };
+    a.human = human;
+  }
   function A(T, D, C, G, j) {
     let N = ni.side[D] * ni.footX,
       Q = ni.footZ[D],
@@ -396,31 +463,48 @@ function createDrone(i, e, t, n) {
     let Q = C.x - m.pos.x,
       K = C.z - m.pos.z;
     m.wantYaw = Math.atan2(Q, K);
+    m.moveYaw = m.wantYaw;
     let ie = Math.abs(Mm(m.wantYaw, m.yaw));
     return (
       (m.maxSpeed = ie > 1.1 ? 0 : Math.min(D * (1 - ie * 0.5), 0.4 + N * 2.6)),
       !1
     );
   }
+  function advanceFirePos(target) {
+    m.firePos.copy(m.pos);
+    const dx = target.x - m.pos.x, dz = target.z - m.pos.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance <= m.rangeMax * 0.85 || distance < 0.001) return;
+    const step = distance - m.rangeMax * 0.8;
+    Io.set(m.pos.x + dx / distance * step, target.y, m.pos.z + dz / distance * step);
+    Io.y = s.physics.groundHeight(Io.x, Io.z, target.y + 1);
+    const nav = s.physics.nav;
+    const point = nav?.nearestPoint?.(Io, 2.5) || Io;
+    if (!Number.isFinite(point.y) || nav?.isWalkable && !nav.isWalkable(point.x, point.z, point.y) ||
+        nav?.canReach && !nav.canReach(m.pos, point)) return;
+    m.firePos.copy(point);
+  }
+
   function w() {
     let T = s.player;
     if (!T || !i.inCombatRange(m)) return;
+    const target = m.los ? T.pos : m.lastKnown;
     let D = 1 / 0,
-      C = T.eye || T.pos,
+      C = m.los ? T.eye || T.pos : pursuitEye.set(target.x, target.y + 0.95, target.z),
       G = (Q, K) => {
-        let ie = Math.hypot(Q.x - T.pos.x, Q.z - T.pos.z);
+        let ie = Math.hypot(Q.x - target.x, Q.z - target.z);
         if (
           !Number.isFinite(Q.y) ||
-          ie < Gt.rangeMin ||
-          ie > Gt.rangeMax ||
+          ie < m.rangeMin ||
+          ie > m.rangeMax ||
           (s.physics.nav.isWalkable &&
             !s.physics.nav.isWalkable(Q.x, Q.z, Q.y)) ||
           (s.physics.nav.canReach && !s.physics.nav.canReach(m.pos, Q))
         )
           return;
         let F = Math.hypot(Q.x - m.pos.x, Q.z - m.pos.z) * 0.9 + K + o() * 3,
-          X = Q.x - T.pos.x,
-          ne = Q.z - T.pos.z;
+          X = Q.x - target.x,
+          ne = Q.z - target.z;
         for (let re of i.list) {
           if (
             re === m ||
@@ -430,8 +514,8 @@ function createDrone(i, e, t, n) {
           )
             continue;
           let $ = re.es === "move" ? re.firePos : re.pos,
-            ue = $.x - T.pos.x,
-            me = $.z - T.pos.z,
+            ue = $.x - target.x,
+            me = $.z - target.z,
             ee =
               (X * ue + ne * me) /
               (Math.hypot(X, ne) * Math.hypot(ue, me) + 1e-4);
@@ -446,25 +530,67 @@ function createDrone(i, e, t, n) {
       j = s.level && s.level.coverPoints;
     if (j) for (let Q = 0; Q < j.length; Q++) G(j[Q], -2);
     for (let Q = 0; Q < 7; Q++) {
-      let K = s.physics.nav.randomPoint(T.pos, Gt.rangeMax);
+      let K = s.physics.nav.randomPoint(target, m.rangeMax);
       K && G(K, 0);
     }
-    let N = Math.atan2(m.pos.z - T.pos.z, m.pos.x - T.pos.x);
+    let N = Math.atan2(m.pos.z - target.z, m.pos.x - target.x);
     for (let Q = 0; Q < 5; Q++) {
       let K = N + (o() - 0.5) * 2.6,
-        ie = Gt.rangeMin + 1 + o() * (Gt.rangeMax - Gt.rangeMin - 2);
-      (Io.set(T.pos.x + Math.cos(K) * ie, T.pos.y, T.pos.z + Math.sin(K) * ie),
-        (Io.y = s.physics.groundHeight(Io.x, Io.z, T.pos.y + 1)),
+        ie = m.rangeMin + 1 + o() * (m.rangeMax - m.rangeMin - 2);
+      (Io.set(target.x + Math.cos(K) * ie, target.y, target.z + Math.sin(K) * ie),
+        (Io.y = s.physics.groundHeight(Io.x, Io.z, target.y + 1)),
         G(Io, 1));
     }
-    (D === 1 / 0 && m.firePos.copy(m.pos),
-      m.firePlayer.copy(T.pos),
+    (D === 1 / 0 && advanceFirePos(target),
+      m.firePlayer.copy(target),
       _(m.firePos, !0),
       (m.es = "move"),
       (m.esT = 0),
       (m.moveT = 0),
       (m.bursts = 0));
   }
+  function startPeek() {
+    if (!s.player || !m.los) return false;
+    const target = m.los ? s.player.pos : m.lastKnown;
+    const dx = target.x - m.pos.x, dz = target.z - m.pos.z;
+    const distance = Math.hypot(dx, dz) || 1;
+    const side = m.peekSide || 1;
+    const stride = Math.min(2.4, 1.35 + distance * 0.07);
+    const nav = s.physics.nav;
+    for (const sign of [side, -side]) {
+      Io.set(m.pos.x + dz / distance * stride * sign, target.y, m.pos.z - dx / distance * stride * sign);
+      Io.y = s.physics.groundHeight(Io.x, Io.z, target.y + 1);
+      const point = nav?.nearestPoint?.(Io, 0.9) || Io;
+      if (!Number.isFinite(point.y) || point.distanceToSquared(m.pos) < 0.16 ||
+          nav?.isWalkable && !nav.isWalkable(point.x, point.z, point.y) ||
+          nav?.canReach && !nav.canReach(m.pos, point) ||
+          s.physics.canStand && !s.physics.canStand(point, 0.32, 1.75)) continue;
+      pursuitEye.set(point.x, point.y + 1.15, point.z);
+      if (s.physics.lineOfSight && !s.physics.lineOfSight(pursuitEye, s.player.eye || target)) continue;
+      _(point, true);
+      m.firePos.copy(point);
+      m.peekStart.copy(m.pos);
+      m.es = "peek";
+      m.esT = 0;
+      m.peekT = 0.5 + o() * 0.25;
+      m.peekSide = -sign;
+      m.peekCount++;
+      m.bursts = 0;
+      return true;
+    }
+    return false;
+  }
+
+  function beginFireWindup() {
+    const duration = Gt.telegraph * m.telegraphMultiplier * (m.bursts > 0 ? 0.35 : 1);
+    m.es = "tele";
+    m.esT = duration;
+    s.events.emit("enemy:telegraph", {
+      enemy: m, type: "hound", time: duration, pos: m.pos,
+    });
+    return true;
+  }
+
   function S(T) {
     let D = s.player,
       C = i.t;
@@ -477,7 +603,9 @@ function createDrone(i, e, t, n) {
         (m.path = null),
         (m.waitT = 0),
         m.mode === "engage"
-          ? w()
+          ? m.squadOrder === "flank" && m.squadGoal
+            ? m.issueMoveOrder(m.squadGoal, m.lastKnown)
+            : w()
           : (m.es === "tele" || m.es === "burst") &&
             (i.releaseToken(m), (m.es = "move"))),
       (m.wantYaw = m.yaw),
@@ -486,7 +614,7 @@ function createDrone(i, e, t, n) {
       (m.lungeCd -= T));
     const canFight = i.inCombatRange(m);
     if (
-      !canFight &&
+      (!canFight || !m.los && (m.es === "tele" || m.es === "burst")) &&
       (m.es === "tele" ||
         m.es === "burst" ||
         m.es === "wind" ||
@@ -504,7 +632,7 @@ function createDrone(i, e, t, n) {
       Q = !1,
       K = D ? Math.hypot(D.pos.x - m.pos.x, D.pos.z - m.pos.z) : 1e9;
     if (m.mode === "patrol") {
-      if (m.hasGoal) E(T, Gt.patrolSpeed) && (m.waitT = 1.5 + o() * 3);
+      if (m.hasGoal) E(T, Gt.patrolSpeed * m.speedMultiplier) && (m.waitT = 1.5 + o() * 3);
       else if (((m.waitT -= T), m.waitT <= 0))
         if (m.patrolLine)
           ((m.patrolI = (m.patrolI + 1) % m.patrolLine.length),
@@ -517,14 +645,15 @@ function createDrone(i, e, t, n) {
       j = m.lastKnown;
       let I = Math.hypot(m.lastKnown.x - m.pos.x, m.lastKnown.z - m.pos.z);
       I > 2.2 || Math.abs(m.lastKnown.y - m.pos.y) > 0.6
-        ? (_(m.lastKnown), E(T, I < 8 ? Gt.stalkSpeed : Gt.runSpeed))
+        ? (_(m.lastKnown), E(T, (I < 8 ? Gt.stalkSpeed : Gt.runSpeed) * m.speedMultiplier * m.pursuitMultiplier))
         : ((m.hasGoal = !1),
           (m.scan += T),
           (m.wantYaw = m.yaw + Math.sin(m.scan * 0.8) * 0.9),
           (j = null));
     } else if (D) {
-      ((G = D.pos), (j = D.pos));
-      let I = Math.atan2(D.pos.x - m.pos.x, D.pos.z - m.pos.z);
+      G = m.los ? D.pos : m.lastKnown;
+      j = G;
+      let I = Math.atan2(G.x - m.pos.x, G.z - m.pos.z);
       switch (
         ((m.es === "move" || m.es === "aim" || m.es === "cool") &&
           K < Gt.lungeRange &&
@@ -545,11 +674,30 @@ function createDrone(i, e, t, n) {
       ) {
         case "move": {
           m.moveT += T;
-          let se = E(T, Gt.runSpeed),
-            ae = K > Gt.rangeMin - 1 && K < Gt.rangeMax + 2;
-          se || (m.moveT > 0.8 && m.los && ae && o() < T * 1.4) || m.moveT > 4.5
-            ? ((m.es = "aim"), (m.esT = 0), (m.hasGoal = !1))
+          let se = E(T, Gt.runSpeed * m.speedMultiplier * m.pursuitMultiplier),
+            ae = K > m.rangeMin - 1 && K < m.rangeMax + 2;
+          if (m.los && ae && m.cool <= 0 && m.moveT > 0.12) {
+            m.es = "aim";
+            m.esT = 0;
+            m.hasGoal = false;
+          } else se || (m.moveT > 0.8 && m.los && ae && o() < T * 1.4) || m.moveT > 4.5
+            ? startPeek() || ((m.es = "aim"), (m.esT = 0), (m.hasGoal = !1))
             : D.pos.distanceToSquared(m.firePlayer) > 49 && w();
+          break;
+        }
+        case "peek": {
+          m.esT += T;
+          const arrived = E(T, Gt.runSpeed * m.speedMultiplier * 0.9);
+          m.wantYaw = I;
+          if (!arrived && m.path) m.maxSpeed = Gt.runSpeed * m.speedMultiplier * 0.9;
+          if (m.los && (arrived || m.pos.distanceToSquared(m.peekStart) >= 0.35 ** 2) && m.cool <= 0 && D.alive &&
+              Math.abs(Mm(I - m.yaw, m.tyaw)) < 0.18 && i.requestToken(m)) {
+            beginFireWindup();
+          } else if (arrived || m.esT >= m.peekT) {
+            m.es = "aim";
+            m.esT = 0;
+            m.hasGoal = false;
+          }
           break;
         }
         case "aim":
@@ -557,20 +705,12 @@ function createDrone(i, e, t, n) {
           ((m.wantYaw = I),
             (m.esT += T),
             m.los
-              ? K < Gt.rangeMin - 3 && m.esT > 0.8
+              ? K < m.rangeMin - 3 && m.esT > 0.8
                 ? w()
                 : m.cool <= 0 &&
                   D.alive &&
                   Math.abs(Mm(I - m.yaw, m.tyaw)) < 0.14 &&
-                  i.requestToken(m) &&
-                  ((m.es = "tele"),
-                  (m.esT = Gt.telegraph),
-                  s.events.emit("enemy:telegraph", {
-                    enemy: m,
-                    type: "hound",
-                    time: Gt.telegraph,
-                    pos: m.pos,
-                  }))
+                  i.requestToken(m) && beginFireWindup()
               : (m.noSeeT > 1.1 || m.esT > 3) && w());
           break;
         }
@@ -580,7 +720,7 @@ function createDrone(i, e, t, n) {
             (m.flare = Math.min(1, m.flare + T * 5)),
             (N = 0.05),
             m.esT <= 0 &&
-              ((m.es = "burst"), (m.shots = Gt.burst), (m.esT = 0)));
+              ((m.es = "burst"), (m.shots = m.burstCount), (m.esT = 0)));
           break;
         }
         case "burst": {
@@ -588,14 +728,14 @@ function createDrone(i, e, t, n) {
             (m.esT -= T),
             (m.flare = 1),
             (N = 0.05),
-            m.esT <= 0 && ((m.esT = Gt.burstGap), m.shots--, z(D)),
+            m.esT <= 0 && ((m.esT = m.burstGap || Gt.burstGap), m.shots--, z(D)),
             m.shots <= 0 &&
               (i.releaseToken(m),
               (m.cool =
-                Gt.cooldown[0] + o() * (Gt.cooldown[1] - Gt.cooldown[0])),
+                (Gt.cooldown[0] + o() * (Gt.cooldown[1] - Gt.cooldown[0])) * m.cooldownMultiplier),
               m.bursts++,
-              m.bursts >= 1 + (o() < 0.4 ? 1 : 0)
-                ? w()
+              m.bursts >= (m.burstChain || 1 + (o() < 0.4 ? 1 : 0))
+                ? startPeek() || w()
                 : ((m.es = "cool"), (m.esT = 0))));
           break;
         }
@@ -620,7 +760,7 @@ function createDrone(i, e, t, n) {
             K < 1.35 &&
               canMeleePlayer(m.pos, D, s.physics) &&
               D.alive &&
-              (D.damage(Gt.lungeDamage, m.pos),
+              (D.damage(Gt.lungeDamage * m.damageMultiplier, m.pos),
               s.events.emit("enemy:melee", {
                 enemy: m,
                 pos: m.pos,
@@ -648,8 +788,9 @@ function createDrone(i, e, t, n) {
     ((m.prevSpeed = m.speed),
       (m.speed = Q ? m.speed : uo(m.speed + X * T, 0, Math.max(m.maxSpeed, 0))),
       !Q && X < 0 && m.speed < m.maxSpeed && (m.speed = m.maxSpeed));
-    let ne = Math.sin(m.yaw),
-      re = Math.cos(m.yaw);
+    const movementYaw = m.es === "peek" && m.hasGoal && m.path ? m.moveYaw : m.yaw;
+    let ne = Math.sin(movementYaw),
+      re = Math.cos(movementYaw);
     for (let I of i.list) {
       if (
         I === m ||
@@ -702,6 +843,13 @@ function createDrone(i, e, t, n) {
         m.mode === "engage" && m.es === "move"
           ? w()
           : m.mode === "patrol" && (m.hasGoal = !1))),
+      (s.physics.moveCapsule && Math.hypot($ - m.pos.x, ue - m.pos.z) > 1e-6 &&
+        (ps.copy(m.pos),
+        ru.set(($ - m.pos.x) / T, 0, (ue - m.pos.z) / T),
+        s.physics.moveCapsule(ps, ru, T, 0.32, 1.75, true),
+        Math.abs(ps.x - $) + Math.abs(ps.z - ue) > 0.01 && (m.planT = 0),
+        ($ = ps.x),
+        (ue = ps.z))),
       (m.pos.x = $),
       (m.pos.z = ue),
       (m.pos.y += (() => {
@@ -741,6 +889,13 @@ function createDrone(i, e, t, n) {
     let J = uo(4.5 * T, 0, 1);
     ((m.tyaw += uo(Mm(P, m.tyaw), -J, J)),
       (m.tpitch += (V - m.tpitch) * (1 - Math.exp(-10 * T))));
+    if (human) {
+      const turn = recenterOperatorYaw(m.yaw, m.tyaw, operatorTurretLimit(human.aim));
+      // Body + turret yaw is preserved, so tracking and live muzzle direction
+      // stay aligned while the feet absorb an otherwise impossible torso twist.
+      m.yaw = turn.yaw;
+      m.tyaw = turn.turretYaw;
+    }
     let oe = 1 - Math.exp(-7 * T);
     ((m.hyaw += (Y - m.hyaw) * oe), (m.hpitch += (L - m.hpitch) * oe), O(T));
     let fe = (i.t * (m.mode === "patrol" ? 0.8 : 2.2) + m.phase) % 1;
@@ -751,7 +906,7 @@ function createDrone(i, e, t, n) {
       m.lensC[I] += (le[I] - m.lensC[I]) * (1 - Math.exp(-8 * T));
     (r.color.setRGB(m.lensC[0] * R, m.lensC[1] * R, m.lensC[2] * R),
       (m.flare = Math.max(0, m.flare - T * 2)),
-      m.hp < Gt.hp * Gt.smokeBelow &&
+      m.hp < (m.maxHp || Gt.hp) * Gt.smokeBelow &&
         ((m.smokeT -= T),
         m.smokeT <= 0 &&
           ((m.smokeT = 0.2),
@@ -773,31 +928,38 @@ function createDrone(i, e, t, n) {
   function z(T) {
     let D = Math.cos(m.yaw + m.tyaw),
       C = Math.sin(m.yaw + m.tyaw);
-    (Io.setFromMatrixPosition(l.gun.matrixWorld),
-      (Io.lengthSq() < 1e-6 || Math.abs(Io.x - m.pos.x) > 2) &&
-        Io.set(m.pos.x, m.pos.y + ni.stand + 0.25, m.pos.z),
-      Math.abs(T.lean || 0) > 0.05 && T.eye
-        ? Vf.copy(T.eye)
-        : Vf.set(T.pos.x, T.pos.y + 1, T.pos.z),
+    if (human) {
+      O(0);
+      const flash = human.rifle.getObjectByName("human-muzzle-flash");
+      if (flash) flash.getWorldPosition(Io);
+      else Io.set(m.pos.x + C * 0.7, m.pos.y + 1.3, m.pos.z + D * 0.7);
+    } else {
+      Io.setFromMatrixPosition(l.gun.matrixWorld);
+      if (Io.lengthSq() < 1e-6 || Math.abs(Io.x - m.pos.x) > 2)
+        Io.set(m.pos.x, m.pos.y + ni.stand + 0.25, m.pos.z);
+    }
+    (Math.abs(T.lean || 0) > 0.05 && T.eye
+      ? Vf.copy(T.eye)
+      : Vf.set(T.pos.x, T.pos.y + 1, T.pos.z),
       Po.copy(Vf).sub(Io).normalize(),
-      m.muzzle.copy(Io).addScaledVector(Po, 0.43));
+      m.muzzle.copy(Io));
     let G =
       (Gt.spreadFar + (Gt.spreadNear - Gt.spreadFar) * m.exposure) *
-      (1 + i.playerSpeed * 0.3);
+      m.spreadMultiplier * (1 + i.playerSpeed * 0.3);
     ((Po.x += (o() - 0.5) * 2 * G),
       (Po.y += (o() - 0.5) * 2 * G),
       (Po.z += (o() - 0.5) * 2 * G),
       Po.normalize());
-    if (!i.inCombatRange(m)) return;
-    let j = s.physics.raycast(m.muzzle, Po, Gt.fireRange),
+    if (!i.inFireRange(m)) return;
+    let j = s.physics.raycast(m.muzzle, Po, m.fireRange),
       Q = s.combat.enemyShot(m.muzzle, Po, {
-        damage: Gt.shotDamage,
-        range: Gt.fireRange,
+        damage: Gt.shotDamage * m.damageMultiplier,
+        range: m.fireRange,
       })
         ? m.muzzle.distanceTo(Vf)
         : j
           ? j.dist
-          : Gt.fireRange;
+          : m.fireRange;
     (eM.copy(m.muzzle).addScaledVector(Po, Q),
       s.fx.tracer(m.muzzle, eM, {
         color: 16760944,
@@ -946,7 +1108,10 @@ function createDrone(i, e, t, n) {
         (h[L].rotation.x = bm.knee));
     }
     (a.group.updateMatrixWorld(!0),
-      m.headPos.setFromMatrixPosition(l.head.matrixWorld));
+      human
+        ? (updateHumanShell(human, T, m),
+          m.headPos.set(m.pos.x, m.pos.y + 1.62, m.pos.z))
+        : m.headPos.setFromMatrixPosition(l.head.matrixWorld));
   }
   function q(T) {
     ((m.alive = !1),

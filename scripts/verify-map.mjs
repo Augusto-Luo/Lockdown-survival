@@ -7,9 +7,11 @@ const json = async (name) =>
   JSON.parse(await readFile(new URL(name, folder), "utf8"));
 const revision = await json("revision.json");
 for (const [name, expected] of Object.entries(revision.files)) {
-  const digest = createHash("sha256")
-    .update(await readFile(new URL(name, folder)))
-    .digest("hex");
+  const bytes = await readFile(new URL(name, folder));
+  const content = name.endsWith(".json")
+    ? bytes.toString("utf8").replaceAll("\r\n", "\n")
+    : bytes;
+  const digest = createHash("sha256").update(content).digest("hex");
   assert.equal(
     digest,
     expected,

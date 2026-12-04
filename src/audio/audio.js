@@ -1,5 +1,6 @@
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
+import { WEAPON_SOUND_BY_ID } from "./combat-sounds.js";
 
 function o_(i, e, t) {
   let n = Array.isArray(e) ? e : [e];
@@ -793,7 +794,7 @@ function u_(i, e, t) {
       te.alive === !1 ||
       pn.set(te, {
         h: null,
-        type: te.type === "hound" ? "hound" : "gull",
+        type: te.human ? "human" : te.type === "hound" ? "hound" : "gull",
         lx: te.pos ? te.pos.x : 0,
         ly: te.pos ? te.pos.y : 0,
         lz: te.pos ? te.pos.z : 0,
@@ -823,7 +824,7 @@ function u_(i, e, t) {
       if (Array.isArray(he))
         for (let pe = 0; pe < he.length; pe++) {
           let ge = he[pe];
-          ge && ge.alive !== !1 && !pn.has(ge) && ho(ge);
+          ge && ge.alive !== !1 && !ge.human && !pn.has(ge) && ho(ge);
         }
       Un.length = 0;
       for (let [pe, ge] of pn) {
@@ -839,7 +840,7 @@ function u_(i, e, t) {
       Un.sort((pe, ge) => pe.d - ge.d);
       for (let pe = 0; pe < Un.length; pe++) {
         let ge = Un[pe],
-          ye = pe < 6 && ge.d < 90;
+          ye = pe < 6 && ge.d < 90 && ge.type !== "human";
         ye && !ge.h
           ? (ge.h = Be(ge.type === "gull" ? "gull_rotor" : "hound_servo", {
               pos: [ge.lx, ge.ly, ge.lz],
@@ -941,11 +942,12 @@ function u_(i, e, t) {
         }
       });
   };
-  (ln("weapon:fire", () => {
+  (ln("weapon:fire", (ev) => {
     ((I = (I + 1) & 3),
-      ze("rifle_shot", {
+      ze(WEAPON_SOUND_BY_ID[ev.weapon] || "rifle_shot", {
         variant: I,
-        gain: 1,
+        gain: (ev.sound && ev.sound.gain) || 1,
+        pitch: (ev.sound && ev.sound.pitch) || 1,
         jitter: 0.012,
       }));
     let te = e.currentTime;
@@ -1121,23 +1123,43 @@ function u_(i, e, t) {
       if (he - ve < 0.12) return;
       ve = he;
       let pe = te.enemy || {};
-      ze("alert", {
+      ze(pe.human ? "human_radio" : "alert", {
         pos: Hn(pe.pos) || Hn(te.pos),
         variant: pe.type === "hound" ? 1 : 0,
+        pitch: pe.archetype === "heavy" ? 0.88 : pe.archetype === "scav" ? 1.08 : 1,
         gain: 0.9,
       });
     }),
     ln("enemy:fire", (te) => {
       let he = te.type || (te.enemy && te.enemy.type),
-        pe = Hn(te.pos) || (te.enemy && Hn(te.enemy.pos));
-      (ze(he === "hound" ? "hound_fire" : "gull_fire", {
+        pe = Hn(te.pos) || (te.enemy && Hn(te.enemy.pos)),
+        sound = WEAPON_SOUND_BY_ID[te.weapon || (te.enemy && te.enemy.weaponId)];
+      (ze(sound || (he === "hound" ? "hound_fire" : "gull_fire"), {
         pos: pe,
-        gain: 1,
+        gain: te.enemy && te.enemy.archetype === "heavy" ? 1.12 : 0.9,
+        pitch: te.enemy && te.enemy.archetype === "heavy" ? 0.9 : te.enemy && te.enemy.archetype === "scav" ? 1.06 : 1,
+        variant: Math.floor(s() * 3),
         jitter: 0.04,
       }),
         (Y = Math.min(1, Math.max(Y, 0.6) + 0.05)));
     }),
     ln("enemy:step", (te) => {
+      if (te.enemy && te.enemy.human) {
+        ze("human_step", {
+          pos: Hn(te.pos),
+          gain: te.crash ? 1 : pi(0.55 + (+te.speed || 2) * 0.08, 0.5, 0.95),
+          pitch: te.crash ? 0.7 : 1,
+          variant: Math.floor(s() * 4),
+        });
+        ze("human_gear", {
+          pos: Hn(te.pos),
+          gain: te.crash ? 1.3 : 0.75,
+          delay: 0.025,
+          variant: Math.floor(s() * 4),
+        });
+        te.crash && ze("impact_concrete", { pos: Hn(te.pos), gain: 0.7, pitch: 0.75 });
+        return;
+      }
       if (te.crash) {
         (ze("hound_step", {
           pos: Hn(te.pos),
@@ -1162,23 +1184,24 @@ function u_(i, e, t) {
       let he = te.enemy || {},
         pe = te.type || he.type,
         ge = pi(+te.time || 0.55, 0.15, 1.5);
-      (ze("telegraph", {
+      (ze(he.human ? "human_radio" : "telegraph", {
         pos: Hn(te.pos) || Hn(he.pos),
         variant: pe === "hound" ? 1 : 0,
-        pitch: 0.55 / ge,
-        gain: te.melee ? 0.7 : 1,
+        pitch: he.human ? 0.82 : 0.55 / ge,
+        gain: te.melee ? 0.7 : he.human ? 0.55 : 1,
         jitter: 0,
       }),
         (Y = Math.max(Y, 0.6)));
     }),
     ln("enemy:melee", (te) => {
-      let he = Hn(te.pos) || (te.enemy && Hn(te.enemy.pos));
-      (ze("hound_step", {
+      let he = Hn(te.pos) || (te.enemy && Hn(te.enemy.pos)),
+        human = te.enemy && te.enemy.human;
+      (ze(human ? "human_step" : "hound_step", {
         pos: he,
         gain: 1,
         pitch: 0.8,
       }),
-        ze("impact_metal", {
+        ze(human ? "impact_concrete" : "impact_metal", {
           pos: he,
           gain: 0.9,
           pitch: 0.7,
@@ -1192,9 +1215,10 @@ function u_(i, e, t) {
         pe = te.type || (he && he.type),
         ge = Hn(te.pos) || (he && Hn(he.pos));
       (he && Rs(he),
-        ze(pe === "hound" ? "hound_die" : "gull_die", {
+        ze(he && he.human ? "human_down" : pe === "hound" ? "hound_die" : "gull_die", {
           pos: ge,
           gain: 1,
+          pitch: he && he.archetype === "heavy" ? 0.83 : 1,
           jitter: 0.05,
         }));
     }),

@@ -16,9 +16,9 @@ var SUN_LIGHT = {
 };
 
 var SKY_COLORS = {
-  zenith: new Color(0.055, 0.085, 0.13),
+  zenith: new Color(0.1, 0.15, 0.22),
   horizon: new Color(0.95, 0.55, 0.28),
-  horizonAway: new Color(0.16, 0.22, 0.3),
+  horizonAway: new Color(0.32, 0.4, 0.5),
   fog: new Color(0.42, 0.47, 0.52),
 };
 

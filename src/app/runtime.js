@@ -3,6 +3,7 @@ import { PlaneGeometry, THREE, Vector3 } from "../vendor/three-r180.js";
 import { chooseQuality } from "../core/quality.js";
 import { createEventBus } from "../core/events.js";
 import { createRandom } from "../core/random.js";
+import { resolveRunSeed } from "../core/run-seed.js";
 import { FALLBACKS } from "../core/fallbacks.js";
 import { createMesh } from "../core/geometry.js";
 import { createRenderer } from "../render/renderer.js";
@@ -20,7 +21,7 @@ import { createCombat } from "../combat/combat.js";
 import { createWeapon } from "../weapons/weapon.js";
 import { createEnemies } from "../enemies/enemies.js";
 import { createHUD } from "../ui/hud.js";
-import { createSurvivalFlow } from "../game/survival.js";
+import { createRaidFlow } from "../raid/raid.js";
 import { createCampusLevel } from "../world/campus-level.js";
 import { createCampusPhysics } from "../world/campus-physics.js";
 import { createCampusWeather } from "../world/campus-weather.js";
@@ -39,7 +40,7 @@ async function startGame() {
     campus: true,
     params: params,
     events: createEventBus(),
-    rng: createRandom(+(params.seed || 4207)),
+    rng: createRandom(resolveRunSeed(params)),
     time: {
       t: 0,
       dt: 0,
@@ -216,7 +217,7 @@ async function startGame() {
         createEnemies(context),
       ),
       await initializeSystem("hud", "hud", () => createHUD(context)),
-      (context.game = createSurvivalFlow(context)));
+      (context.game = createRaidFlow(context)));
   }
   await setBootProgress("Waiting for first light", 0.92);
   try {

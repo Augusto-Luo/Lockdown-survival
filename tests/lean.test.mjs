@@ -23,10 +23,10 @@ function setup(colliders=[]) {
   return {context,step};
 }
 
-test('Q and E are separate hold-to-lean inputs and supply is G',()=>{
+test('Q and E are separate hold-to-lean inputs and interaction is F',()=>{
   assert.equal(KEY_BINDINGS.KeyQ,'leanLeft');
   assert.equal(KEY_BINDINGS.KeyE,'leanRight');
-  assert.equal(KEY_BINDINGS.KeyG,'interact');
+  assert.equal(KEY_BINDINGS.KeyF,'interact');
 });
 
 test('the real player leans symmetrically, rolls the view, and returns without moving feet',()=>{

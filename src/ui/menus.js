@@ -43,9 +43,10 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>移动 / 视角</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 鼠标</dd></div>
     <div><dt>射击 / 瞄准</dt><dd>鼠标左键 / 右键</dd></div>
     <div><dt>换弹</dt><dd><kbd>R</kbd></dd></div>
+    <div><dt>切换武器</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 或鼠标滚轮（M77 / LONGSHOT / BULLY）</dd></div>
     <div><dt>左右探头</dt><dd>按住 <kbd>Q</kbd> / <kbd>E</kbd></dd></div>
-    <div><dt>领取补给</dt><dd>靠近补给箱，按 <kbd>G</kbd></dd></div>
-    <div><dt>攀爬直梯</dt><dd>靠近梯脚或顶端按 <kbd>G</kbd>，<kbd>W</kbd> / <kbd>S</kbd> 上下，<kbd>Space</kbd> 松手</dd></div>
+    <div><dt>领取补给</dt><dd>靠近补给箱，按 <kbd>F</kbd></dd></div>
+    <div><dt>攀爬直梯</dt><dd>靠近梯脚或顶端按 <kbd>F</kbd>，<kbd>W</kbd> / <kbd>S</kbd> 上下，<kbd>Space</kbd> 松手</dd></div>
     <div><dt>高跳</dt><dd><kbd>Space</kbd> · 落地不受伤</dd></div>
     <div><dt>冲刺 / 蹲伏</dt><dd><kbd>Shift</kbd> / <kbd>C</kbd> 或 <kbd>Ctrl</kbd></dd></div>
     <div><dt>暂停 / 释放鼠标</dt><dd><kbd>Esc</kbd> 或 <kbd>P</kbd></dd></div>
@@ -64,23 +65,25 @@ function createMenus(context, e) {
     <div class="m-bars"><i></i><i></i></div>
     <section class="m-screen m-title" data-s="title" aria-label="封锁区">
       <div class="m-title-main">
-        <div class="m-eyebrow"><span class="m-tag">01</span><span>封锁区 · 雨夜</span><span class="m-dim">无尽生存</span></div>
+        <div class="m-eyebrow"><span class="m-tag">M</span><span>MARATHON // 封锁区 · 雨夜</span><span class="m-dim">无尽生存</span></div>
         <h1 class="m-word">封锁区</h1>
-        <p class="m-premise">守住封锁区，在高台与地面之间周旋。清除每波敌人，利用间歇补充弹药。</p>
+        <div class="m-sub">LOCKDOWN PROTOCOL · TERMINAL 07</div>
+        <p class="m-premise">守住封锁区，在高台与地面之间周旋。清除每波敌人，利用间歇补充弹药。M77 突击步枪、LONGSHOT 狙击枪、BULLY 冲锋枪已就位。</p>
         <div class="m-actions">
           <button class="btn primary" data-act="deploy">开始生存</button>
+          <button class="btn" data-act="stash">整备</button>
           <button class="btn" data-act="settings">设置</button>
           <button class="btn" data-act="controls">操作说明</button>
         </div>
-        <p class="m-note">桌面键鼠 · 高跳 · 无坠落伤害 · 脱战自动回血</p>
+        <p class="m-note">桌面键鼠 · 1/2 或滚轮切枪 · 高跳 · 无坠落伤害 · 脱战自动回血</p>
       </div>
       <aside class="m-legend" aria-label="操作速览">
-        <div><span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 视角</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>R</kbd> 换弹</span><span><kbd>Q / E</kbd> 探头</span></div>
-        <div><span><kbd>G</kbd> 补给 / 挂梯</span><span><kbd>Space</kbd> 高跳</span><span><kbd>Shift</kbd> 冲刺</span><span><kbd>C</kbd> 蹲伏</span><span><kbd>Esc</kbd> 暂停</span></div>
+        <div><span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 视角</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>R</kbd> 换弹</span><span><kbd>1-2</kbd> 切枪</span><span><kbd>Q / E</kbd> 探头</span></div>
+        <div><span><kbd>F</kbd> 补给 / 挂梯</span><span><kbd>Space</kbd> 高跳</span><span><kbd>Shift</kbd> 冲刺</span><span><kbd>C</kbd> 蹲伏</span><span><kbd>Esc</kbd> 暂停</span></div>
       </aside>
     </section>
     <section class="m-screen m-card" data-s="paused" aria-label="已暂停">
-      <div class="m-k">封锁区</div><h2 class="m-h">已暂停</h2>
+      <div class="m-k">MARATHON // 封锁区</div><h2 class="m-h">已暂停</h2>
       <p class="m-line" data-f="lookmode"></p>
       <div class="m-actions col">
         <button class="btn primary" data-act="resume">继续生存</button>
@@ -90,7 +93,7 @@ function createMenus(context, e) {
       </div>
     </section>
     <section class="m-screen m-card m-dead" data-s="dead" aria-label="本次生存结束">
-      <div class="m-k">封锁区 · 战斗记录</div><h2 class="m-h">防线失守</h2>
+      <div class="m-k">MARATHON // 封锁区 · 战斗记录</div><h2 class="m-h">防线失守</h2>
       <dl class="m-stats">
         <div><dt>生存时间</dt><dd data-f="dead-time">00:00</dd></div>
         <div><dt>到达波次</dt><dd data-f="dead-wave">1</dd></div>
@@ -99,6 +102,20 @@ function createMenus(context, e) {
         <div><dt>命中率</dt><dd data-f="dead-accuracy">—</dd></div>
       </dl>
       <div class="m-actions col"><button class="btn primary" data-act="retry">再次挑战</button></div>
+    </section>
+    <section class="m-screen m-card m-extracted" data-s="extracted" aria-label="成功撤离">
+      <div class="m-k">MARATHON // 封锁区 · 撤离结算</div><h2 class="m-h">成功撤离</h2>
+      <dl class="m-stats">
+        <div><dt>行动时间</dt><dd data-f="ext-time">00:00</dd></div>
+        <div><dt>击毁敌人</dt><dd data-f="ext-kills">0</dd></div>
+        <div><dt>贵重品变现</dt><dd data-f="ext-credits">₡ 0</dd></div>
+        <div><dt>命中率</dt><dd data-f="ext-accuracy">—</dd></div>
+      </dl>
+      <div class="m-ext-items" data-f="ext-items"></div>
+      <div class="m-actions col">
+        <button class="btn primary" data-act="retry">再次出击</button>
+        <button class="btn" data-act="stash">整备</button>
+      </div>
     </section>
     <div class="panel" role="dialog" aria-modal="true" aria-label="设置与操作" tabindex="-1" hidden>
       <header class="panel-h"><div class="tabs" role="tablist">
@@ -368,6 +385,16 @@ function createMenus(context, e) {
           accuracy == null ? "—" : `${Math.round(accuracy * 100)}%`;
       },
       setDebrief() {},
+      setExtracted({ time = 0, kills = 0, credits = 0, items = [], accuracy = null }) {
+        c("ext-time").textContent = O(time);
+        c("ext-kills").textContent = String(kills);
+        c("ext-credits").textContent = "₡ " + credits.toLocaleString();
+        c("ext-accuracy").textContent =
+          accuracy == null ? "—" : `${Math.round(accuracy * 100)}%`;
+        c("ext-items").innerHTML = items.length
+          ? items.map((entry) => `<span class="m-ext-item">${entry.name || entry.id} ×${entry.qty}</span>`).join("")
+          : "<span class='m-ext-item'>未带出物品</span>";
+      },
       applySettings: v,
     };
   return (g(), q);

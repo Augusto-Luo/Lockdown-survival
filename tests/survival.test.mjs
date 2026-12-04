@@ -350,7 +350,7 @@ test("supply interaction cannot reach through solid cover", () => {
 test("G prioritizes ladder mounting over supplies, and a mounted ladder shows climbing controls", () => {
   const { context, flow, step } = setup();
   flow.start({ skipIntro: true });
-  context.player.nearLadder = () => ({ label: "攀爬西直梯", key: "G" });
+  context.player.nearLadder = () => ({ label: "攀爬西直梯", key: "F" });
   step(0.1, "interact");
   assert.equal(context.weapon.reserve, 150);
   assert.equal(flow.run.supplyCooldowns.size, 0);

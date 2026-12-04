@@ -26,8 +26,9 @@ function createCombat(context) {
           c = context.enemies.raycast(n, s, l ? l.dist : r);
         if (c) {
           e.hits++;
+          const baseDamage = typeof o === "function" ? o(c.dist) : o;
           let u = c.part === "weak" ? 2.2 : 1,
-            h = c.enemy.damage(o * u, c.point, s, c.part) === !0,
+            h = c.enemy.damage(baseDamage * u, c.point, s, c.part) === !0,
             f = {
               point: c.point,
               normal: c.normal || s.clone().negate(),

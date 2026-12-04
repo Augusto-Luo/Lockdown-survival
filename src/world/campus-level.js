@@ -8,6 +8,7 @@ import {
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 
+
 export const CAMPUS_ARENA = Object.freeze({
   minX: -103,
   maxX: -28,
@@ -156,11 +157,101 @@ export function createCampusFloorQuery(map, bounds = CAMPUS_ARENA) {
   };
 }
 
+export function createCampusGroundField(query, bounds, colliders = []) {
+  const clearOfExpansion = (pos) => colliders.every((box) =>
+    box.maxY <= pos.y + 0.1 || box.minY >= pos.y + 1.75 ||
+    pos.x + 0.42 <= box.minX || pos.x - 0.42 >= box.maxX ||
+    pos.z + 0.42 <= box.minZ || pos.z - 0.42 >= box.maxZ);
+  const points = [];
+  const fieldStep = 18;
+  let row = 0;
+  for (let z = bounds.minZ + 9; z <= bounds.maxZ - 6; z += fieldStep, row++) {
+    for (let x = bounds.minX + 9 + (row % 2) * 4; x <= bounds.maxX - 6; x += fieldStep) {
+      const pos = query.findSupport(x, z, 1, 0.45, 1.2);
+      if (!pos || !clearOfExpansion(pos)) continue;
+      const sectorX = Math.floor((pos.x - bounds.minX) / 44);
+      const sectorZ = Math.floor((pos.z - bounds.minZ) / 44);
+      points.push({
+        id: `field-${sectorX}-${sectorZ}-${points.length}`,
+        type: "ground",
+        zone: `field-${sectorX}-${sectorZ}`,
+        pos,
+        spawnRadius: 0,
+      });
+    }
+  }
+  return points;
+}
+
+export function createCampusRaidPoints(query) {
+  function chooseOpen(x, z, maxY = 1, occupied = [], clearance = 0) {
+    for (let ring = 0; ring <= 6; ring += 0.75) {
+      const steps = ring === 0 ? 1 : 16;
+      for (let step = 0; step < steps; step++) {
+        const angle = step * Math.PI / 8;
+        const pos = query.supported(x + Math.cos(angle) * ring, z + Math.sin(angle) * ring, maxY, 0.45);
+        if (pos && occupied.every((other) => other.distanceToSquared(pos) >= clearance ** 2)) return pos;
+      }
+    }
+    return null;
+  }
+  const playerStarts = [
+    { id: "dock", label: "西侧装卸场", short: "A", x: -88, z: -14 },
+    { id: "gate", label: "北门岗哨", short: "B", x: -98, z: -48 },
+    { id: "boulevard", label: "北侧林荫道", short: "C", x: -11, z: -85 },
+    { id: "link", label: "B12 连廊", short: "D", x: 4, z: 73 },
+  ].map((point) => {
+    const pos = chooseOpen(point.x, point.z);
+    if (!pos) return null;
+    return { ...point, pos, yaw: Math.atan2(pos.x + 45, pos.z + 15) };
+  }).filter(Boolean).filter((point, index, list) =>
+    list.findIndex((other) => other.pos.distanceToSquared(point.pos) < 64) === index);
+  const extractions = [
+    { id: "recycling", label: "回收分选区撤离点", short: "A", x: -65, z: 23 },
+    { id: "north", label: "北部林区撤离点", short: "B", x: -20, z: -145 },
+    { id: "link", label: "B12 连廊撤离点", short: "C", x: 4, z: 73 },
+    { id: "east", label: "东部道路撤离点", short: "D", x: 115, z: 72 },
+  ].map((point) => {
+    const pos = chooseOpen(point.x, point.z);
+    return pos ? { id: point.id, label: point.label, short: point.short, pos, radius: 3.6 } : null;
+  }).filter(Boolean);
+  const lootPoints = [];
+  for (const point of [
+    { id: "yard-salvage", label: "回收分选箱", container: "recycling", tier: "salvage", x: -62, z: 20 },
+    { id: "boulevard-ammo", label: "林荫道弹药箱", container: "ammo", tier: "ammo", x: -8, z: -82 },
+    { id: "gate-military", label: "北门军规箱", container: "military", tier: "military", x: -101, z: -44 },
+    { id: "upper-military", label: "R05 环廊军规箱", container: "military", tier: "military", x: -82, z: -33.5, maxY: 10 },
+    { id: "link-salvage", label: "B12 回收箱", container: "recycling", tier: "salvage", x: 7, z: 70 },
+    { id: "north-medical", label: "北部林区医疗箱", container: "health", tier: "medical", x: -17, z: -142 },
+    { id: "east-military", label: "东部道路军规箱", container: "military", tier: "military", x: 112, z: 69 },
+    { id: "east-supply", label: "东南部补给箱", container: "military", tier: "supply", x: 90, z: 60 },
+    { id: "checkpoint-ammo", label: "北部检查站弹药箱", container: "ammo", tier: "ammo", x: 88, z: -87 },
+  ]) {
+    const occupied = [...playerStarts, ...extractions, ...lootPoints].map((entry) => entry.pos);
+    const pos = chooseOpen(point.x, point.z, point.maxY ?? 1, occupied, 2.4);
+    if (pos) lootPoints.push({ ...point, pos, radius: 1.4 });
+  }
+  return { playerStarts, extractions, lootPoints };
+}
+
 async function fetchJSON(url) {
   const response = await fetch(url);
   if (!response.ok)
     throw new Error(`Campus data failed: ${response.status} ${url}`);
   return response.json();
+}
+
+export function addCampusOriginalSolids(mapConfig) {
+  const solids = [{
+    id: "original-north-green-block",
+    minX: 35, maxX: 69.9, minZ: -143.8, maxZ: -112.4,
+    minY: 0.25, maxY: 20.4,
+    walkable: false, surface: "concrete",
+  }];
+  for (const box of solids) {
+    if (mapConfig.colliders.some((entry) => entry.id === box.id)) continue;
+    mapConfig.colliders.push(box);
+  }
 }
 
 export async function createCampusLevel(context) {
@@ -175,12 +266,14 @@ export async function createCampusLevel(context) {
     fetchJSON(asset("map.json")),
     fetchJSON(asset("ballistic.json")),
   ]);
+  addCampusOriginalSolids(mapConfig);
   const root = new Group();
   root.name = "campus-level";
   root.add(gltf.scene);
   context.scene.add(root);
   root.updateMatrixWorld(true);
-  const query = createCampusFloorQuery(mapConfig);
+  const worldBounds = mapConfig.bounds || CAMPUS_ARENA;
+  const query = createCampusFloorQuery(mapConfig, worldBounds);
   const stats = {
     meshes: 0,
     instanceGroups: 0,
@@ -201,7 +294,7 @@ export async function createCampusLevel(context) {
     new Vector3(-106, -5, -57),
     new Vector3(-25, 32, 27),
   );
-  const worldBounds = new Box3();
+  const meshBounds = new Box3();
   const maxAnisotropy = Math.min(
     4,
     context.render.renderer.capabilities.getMaxAnisotropy(),
@@ -218,23 +311,23 @@ export async function createCampusLevel(context) {
         stats.instanceGroups++;
         stats.instances += object.count;
       }
-      worldBounds
+      meshBounds
         .copy(
           object.isInstancedMesh
             ? object.boundingBox
             : object.geometry.boundingBox,
         )
         .applyMatrix4(object.matrixWorld);
-      object.userData.campusBounds = worldBounds.clone();
+      object.userData.campusBounds = meshBounds.clone();
       const mats = Array.isArray(object.material)
         ? object.material
         : [object.material];
       // Preserve the export's cells and tree instances; shadowing far foliage
       // would redraw most of the campus without affecting the arena's light.
       object.castShadow =
-        worldBounds.intersectsBox(shadowBounds) &&
+        meshBounds.intersectsBox(shadowBounds) &&
         mats.some((m) => !/^(WET_|LEAF_|GLASS_)/i.test(m.name));
-      object.receiveShadow = worldBounds.intersectsBox(receiverBounds);
+      object.receiveShadow = meshBounds.intersectsBox(receiverBounds);
       if (object.castShadow) stats.shadowCasters++;
       const copies = object.isInstancedMesh ? object.count : 1;
       stats.triangles +=
@@ -390,26 +483,35 @@ export async function createCampusLevel(context) {
       object,
     });
   }
+  const groundField = createCampusGroundField(query, worldBounds);
+  enemySpawns.push(...groundField);
+  const { playerStarts, extractions, lootPoints } = createCampusRaidPoints(query);
+  supplyPoints.push(...lootPoints);
   stats.loadedMs = performance.now() - started;
   stats.enemySpawns = enemySpawns.length;
+  stats.groundField = groundField.length;
+  stats.originalMap = true;
+  stats.lootFixtures = supplyPoints.length;
   console.info("[campus] level", stats);
   return {
     root,
     mapConfig,
     ballisticData,
-    arena: CAMPUS_ARENA,
-    arenaBounds: CAMPUS_ARENA,
-    playerStart: { pos: playerPos, yaw: -Math.PI / 2 },
+    arena: worldBounds,
+    arenaBounds: worldBounds,
+    playerStart: playerStarts[0] || { pos: playerPos, yaw: -Math.PI / 2 },
+    playerStarts,
+    extractions,
     enemySpawns,
     coverPoints,
     supplyPoints,
     ladders: (mapConfig.ladders || []).filter(
       (ladder) =>
         [ladder.x, ladder.exitX].every(
-          (x) => x > CAMPUS_ARENA.minX && x < CAMPUS_ARENA.maxX,
+          (x) => x > worldBounds.minX && x < worldBounds.maxX,
         ) &&
         [ladder.z, ladder.exitZ].every(
-          (z) => z > CAMPUS_ARENA.minZ && z < CAMPUS_ARENA.maxZ,
+          (z) => z > worldBounds.minZ && z < worldBounds.maxZ,
         ),
     ),
     objectives: [],
@@ -417,6 +519,8 @@ export async function createCampusLevel(context) {
     zones: [
       { name: "yard", min: [-103, -54], max: [-28, 24] },
       { name: "upper", min: [-93, -53], max: [-28, -19] },
+      { name: "b12", min: [-28, 24], max: [120, 126] },
+      { name: "north", min: [-60, -150], max: [100, -54] },
     ],
     interiorBoxes: [],
     skylights: [],

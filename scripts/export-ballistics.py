@@ -1,4 +1,4 @@
-"""Bake bounded, double-sided bullet geometry from the accepted GLB; no Blender writes."""
+"""Bake map-wide, double-sided bullet geometry from the accepted GLB; no Blender writes."""
 from pathlib import Path
 import hashlib
 import json
@@ -8,9 +8,15 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 source = ROOT / 'public/campus/campus.glb'
 raw = source.read_bytes()
+source_digest = hashlib.sha256(raw).hexdigest()
+revision_path = ROOT / 'public/campus/revision.json'
+revision = json.loads(revision_path.read_text(encoding='utf-8'))
+assert revision['files']['campus.glb'] == source_digest, 'campus.glb must match the accepted map revision'
 length = struct.unpack_from('<I', raw, 12)[0]
 gltf = json.loads(raw[20:20 + length])
 binary = memoryview(raw)[28 + length:]
+bounds = json.loads((ROOT / 'public/campus/map.json').read_text(encoding='utf-8'))['bounds']
+padding = 4
 
 def accessor(index):
     a = gltf['accessors'][index]
@@ -40,7 +46,7 @@ for node in gltf['nodes']:
             points = [positions[ids[i+j]] for j in range(3)]
             lo = [min(p[k] for p in points) for k in range(3)]
             hi = [max(p[k] for p in points) for k in range(3)]
-            if hi[0] < -107 or lo[0] > -24 or hi[2] < -58 or lo[2] > 28 or hi[1] < -8 or lo[1] > 35:
+            if hi[0] < bounds['minX'] - padding or lo[0] > bounds['maxX'] + padding or hi[2] < bounds['minZ'] - padding or lo[2] > bounds['maxZ'] + padding or hi[1] < -8 or lo[1] > 35:
                 continue
             ab = [points[1][k]-points[0][k] for k in range(3)]
             ac = [points[2][k]-points[0][k] for k in range(3)]
@@ -55,5 +61,8 @@ for node in gltf['nodes']:
             surfaces.append(surface)
 
 out = ROOT / 'public/campus/ballistic.json'
-out.write_text(json.dumps({'sourceSHA256': hashlib.sha256(raw).hexdigest(), 'triangles': triangles, 'surfaces': surfaces}, separators=(',', ':')))
+encoded = json.dumps({'sourceSHA256': source_digest, 'triangles': triangles, 'surfaces': surfaces}, separators=(',', ':')).encode('utf-8')
+out.write_bytes(encoded)
+revision['files']['ballistic.json'] = hashlib.sha256(encoded).hexdigest()
+revision_path.write_text(json.dumps(revision, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
 print(f'{len(surfaces):,} bullet triangles; {out.stat().st_size:,} bytes')

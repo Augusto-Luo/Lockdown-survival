@@ -166,3 +166,97 @@ test("the real weapon fires the new cone on its first shot and reset, and uses p
   weapon.update(1 / 60);
   assert.ok(shots.length > shotCount, "leaving the ladder restores fire");
 });
+
+
+test("landing impulse is applied once and the weapon pose recovers", async () => {
+  const camera = new PerspectiveCamera(74, 1, 0.1, 300);
+  const context = {
+    camera,
+    viewCamera: new PerspectiveCamera(54, 1, 0.01, 10),
+    mats: FALLBACKS.mats(),
+    rng: { fork: () => () => 0.5 },
+    events: createEventBus(),
+    input: { fire: false, ads: false, look: { dx: 0, dy: 0 } },
+    player: {
+      alive: true,
+      eye: camera.position.clone(),
+      vel: new Vector3(0, 12, 0),
+      speed: 0,
+      onGround: true,
+    },
+    combat: { playerShot: () => null },
+  };
+  const weapon = await createWeapon(context);
+  for (let frame = 0; frame < 30; frame++) weapon.update(1 / 60);
+  const baseY = weapon.root.position.y;
+  const basePitch = weapon.root.rotation.x;
+  for (let frame = 0; frame < 120; frame++) {
+    context.player.onGround = false;
+    context.player.vel.y = 12 - frame * 0.25;
+    weapon.update(1 / 60);
+  }
+  context.player.onGround = true;
+  context.player.vel.y = -18;
+  weapon.update(1 / 60);
+  for (let frame = 0; frame < 240; frame++) {
+    context.player.vel.y = 0;
+    weapon.update(1 / 60);
+  }
+  assert.equal(weapon.root.visible, true);
+  assert.ok(Math.abs(weapon.root.position.y - baseY) < 0.03, `weapon height did not recover: ${weapon.root.position.y}`);
+  assert.ok(Math.abs(weapon.root.rotation.x - basePitch) < 0.03, `weapon pitch did not recover: ${weapon.root.rotation.x}`);
+});
+
+
+test("setPrimary replaces the previous kit with exactly one weapon", async () => {
+  const camera = new PerspectiveCamera(74, 1, 0.1, 300);
+  const context = {
+    camera,
+    viewCamera: new PerspectiveCamera(54, 1, 0.01, 10),
+    mats: FALLBACKS.mats(),
+    rng: { fork: () => () => 0.5 },
+    events: createEventBus(),
+    input: { fire: false, ads: false, look: { dx: 0, dy: 0 } },
+    player: { alive: true, eye: camera.position.clone(), vel: new Vector3(), speed: 0, onGround: true },
+    combat: { playerShot: () => null },
+  };
+  const weapon = await createWeapon(context);
+  await weapon.equip("bully");
+  assert.equal(weapon.slots.filter(Boolean).length, 2, "field pickup can use the second slot");
+  await weapon.setPrimary("wstr");
+  assert.deepEqual(weapon.slots, ["wstr", null]);
+  assert.equal(weapon.slots.filter(Boolean).length, 1, "a fresh kit has no second weapon");
+});
+
+
+test("Longshot keeps its zoom after switching through a non-magnified optic", async () => {
+  const camera = new PerspectiveCamera(74, 1, 0.1, 300);
+  const context = {
+    camera,
+    viewCamera: new PerspectiveCamera(54, 1, 0.01, 10),
+    mats: FALLBACKS.mats(),
+    rng: { fork: () => () => 0.5 },
+    events: createEventBus(),
+    input: { fire: false, ads: true, look: { dx: 0, dy: 0 } },
+    player: { alive: true, eye: camera.position.clone(), vel: new Vector3(), speed: 0, onGround: true },
+    combat: { playerShot: () => null },
+  };
+  const weapon = await createWeapon(context);
+  await weapon.setPrimary("longshot");
+  for (let frame = 0; frame < 30; frame++) weapon.update(1 / 60);
+  near(camera.fov, 74 / 3.2);
+
+  await weapon.setPrimary("zeus");
+  for (let frame = 0; frame < 30; frame++) {
+    camera.fov = 52; // The player's ordinary ADS FOV, applied before weapons.
+    weapon.update(1 / 60);
+  }
+  near(camera.fov, 52);
+
+  await weapon.setPrimary("longshot");
+  for (let frame = 0; frame < 30; frame++) {
+    camera.fov = 52;
+    weapon.update(1 / 60);
+  }
+  near(camera.fov, 74 / 3.2);
+});

@@ -31,7 +31,7 @@ function floor(y) {
   ];
 }
 
-async function setup() {
+async function setup(extra = {}) {
   const events = createEventBus();
   const on = events.on.bind(events);
   let subscriptions = 0;
@@ -81,6 +81,7 @@ async function setup() {
     arenaBounds: { minX: -55, maxX: -45, minZ: -48, maxZ: -39 },
     navRoutes: [],
     floorTriangles: [...floor(0.4), ...floor(8.5)],
+    ...extra,
   });
   context.enemies = await createEnemies(context);
   return { context, audioLoops, subscriptions: () => subscriptions };
@@ -151,6 +152,30 @@ test("a Hound with no authored support retains finite spawn and foot positions",
   context.enemies.update(1 / 60);
   assert.ok(Number.isFinite(hound.pos.x + hound.pos.y + hound.pos.z));
   assert.ok(Number.isFinite(hound.headPos.y));
+  context.enemies.clear();
+});
+
+test("ground pursuit cannot cross a wall missed by the chest-height feeler", async () => {
+  const { context } = await setup({
+    colliders: [{
+      minX: -52, maxX: -47, minY: 1.1, maxY: 3.2, minZ: -44.1, maxZ: -44,
+      walkable: false, surface: "concrete",
+    }],
+  });
+  context.physics.nav = {
+    isWalkable: () => true,
+    canReach: () => true,
+    findPath: (from, to) => [to.clone()],
+    randomPoint: (from) => from.clone(),
+  };
+  context.player.pos.set(-49.5, 0.4, -42);
+  context.player.eye.set(-49.5, 2.08, -42);
+  const hound = context.enemies.spawn("hound", new Vector3(-49.5, 0.4, -46), { patrolRadius: 0 });
+  hound.mode = hound.modeSeen = "engage";
+  hound.lastKnown.copy(context.player.pos);
+  hound.issueMoveOrder(context.player.pos, context.player.pos);
+  for (let frame = 0; frame < 120; frame++) context.enemies.update(1 / 60);
+  assert.ok(hound.pos.z < -44.25, `enemy crossed the solid wall to z=${hound.pos.z}`);
   context.enemies.clear();
 });
 

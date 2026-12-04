@@ -46,6 +46,7 @@ import {
   y8,
   z8,
 } from "./synthesis.js";
+import { COMBAT_SOUND_GENERATORS, COMBAT_SOUND_LIBRARY } from "./combat-sounds.js";
 import {
   $8,
   G8,
@@ -610,6 +611,11 @@ var Go = {
     ir: 1,
   },
 };
+
+Object.assign(Go, Object.fromEntries(Object.entries(COMBAT_SOUND_LIBRARY).map(([id, definition]) => [id, {
+  ...definition,
+  gen: COMBAT_SOUND_GENERATORS[id],
+}])));
 
 var i_ = {
   step: "step_concrete",

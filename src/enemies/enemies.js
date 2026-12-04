@@ -18,6 +18,8 @@ import { mergeGeometries } from "../core/geometry.js";
 import { createDroneModel, createWalkerModel } from "./models.js";
 import { WALKER_TUNING, createWalker } from "./walker.js";
 import { DRONE_TUNING, createDrone } from "./drone.js";
+import { loadHumanShells } from "./human-shells.js";
+import { createSquadTactics } from "./squad-tactics.js";
 
 var enemiesShowcaseModule = {};
 
@@ -44,12 +46,15 @@ var ENEMY_TUNING = {
   exposureUp: 0.1,
   exposureDown: 0.45,
   poolGulls: 10,
-  poolHounds: 8,
+  poolHounds: 20,
   maxWrecks: 5,
   maxBolts: 32,
 };
 
 var BC = Math.cos(((ENEMY_TUNING.sightCone / 2) * Math.PI) / 180);
+
+const enemySightRange = (enemy) => enemy.sightRange || ENEMY_TUNING.sightRange;
+const enemyPursuitRange = (enemy) => enemy.pursuitRange || enemySightRange(enemy);
 
 var oM = new Vector3();
 
@@ -167,8 +172,13 @@ async function createEnemies(context) {
         return (
           !!player &&
           player.alive !== false &&
-          T.pos.distanceToSquared(player.pos) < ENEMY_TUNING.sightRange ** 2
+          T.pos.distanceToSquared(player.pos) < enemyPursuitRange(T) ** 2
         );
+      },
+      inFireRange(T) {
+        const player = context.player;
+        const range = T.fireRange || ENEMY_TUNING[T.type]?.fireRange || ENEMY_TUNING.sightRange;
+        return !!player && player.alive !== false && T.pos.distanceToSquared(player.pos) < range * range;
       },
       forget(T) {
         h.releaseToken(T);
@@ -187,14 +197,15 @@ async function createEnemies(context) {
         T.atkT = T.esT = T.shots = 0;
       },
       requestToken(T) {
-        if (!h.inCombatRange(T)) {
+        if (!h.inFireRange(T)) {
           h.releaseToken(T);
           return false;
         }
         if (T.hasToken) return !0;
         let D = 0;
         for (let Q of t) Q.alive && D++;
-        let C = D > 5 ? ENEMY_TUNING.maxTokensCrowd : ENEMY_TUNING.maxTokens,
+        let C = (D > 5 ? ENEMY_TUNING.maxTokensCrowd : ENEMY_TUNING.maxTokens) +
+            (t.some((enemy) => enemy.alive && enemy.squadRole === "leader" && enemy.mode === "engage") ? 1 : 0),
           G = h.t - h.tokenT,
           j = T.type === "gull" ? "hound" : "gull",
           N =
@@ -220,7 +231,7 @@ async function createEnemies(context) {
           return;
         }
         // Check the leash every update, independently of the staggered sight
-        // sample. A cached clear ray must not extend an attack beyond 26 m.
+        // sample. A cached ray cannot extend an attack beyond this enemy's range.
         if (!h.inCombatRange(T)) {
           T.los = false;
           T.rangeLostT = (T.rangeLostT || 0) + D;
@@ -233,8 +244,9 @@ async function createEnemies(context) {
             return;
           }
         } else T.rangeLostT = 0;
+        if (T.los && T.pos.distanceToSquared(G.pos) >= enemySightRange(T) ** 2) T.los = false;
         if (((T.senseT -= D), T.senseT <= 0)) {
-          T.senseT = 0.11 + e() * 0.08;
+          T.senseT = 0.075 + e() * 0.04;
           let j = !1;
           if (h.inCombatRange(T)) {
             let N = G.eye || G.pos,
@@ -242,7 +254,7 @@ async function createEnemies(context) {
               K = N.y - T.sensor.y,
               ie = N.z - T.sensor.z,
               F = Math.hypot(Q, K, ie);
-            if (F < ENEMY_TUNING.sightRange) {
+            if (F < enemySightRange(T)) {
               let X = Math.hypot(Q, ie) || 1e-4,
                 ne = (Q * T.fwd.x + ie * T.fwd.z) / X;
               (T.mode === "engage" || ne > BC || F < 3.5) &&
@@ -257,7 +269,7 @@ async function createEnemies(context) {
             T.lastKnown.copy(G.pos),
             (T.exposure = Math.min(
               1,
-              T.exposure + D * ENEMY_TUNING.exposureUp,
+              T.exposure + D * (T.aimSpeed || ENEMY_TUNING.exposureUp),
             )))
           : ((T.noSeeT += D),
             (T.seeT = Math.max(0, T.seeT - D * 0.6)),
@@ -266,29 +278,29 @@ async function createEnemies(context) {
               T.exposure - D * ENEMY_TUNING.exposureDown,
             ))),
           T.mode === "engage"
-            ? (T.noSeeT > ENEMY_TUNING.loseSight || G.alive === !1) &&
+            ? (T.noSeeT > (T.loseSight || ENEMY_TUNING.loseSight) || G.alive === !1) &&
               ((T.mode = "search"),
-              (T.modeT = ENEMY_TUNING.searchTime + e()),
+              (T.modeT = (T.searchTime || ENEMY_TUNING.searchTime) + e()),
               h.releaseToken(T))
-            : T.los && T.seeT > (T.mode === "patrol" ? C : C * 0.45)
+            : T.los && T.seeT > C * (T.reactionMultiplier || 1) * (T.mode === "patrol" ? 1 : 0.45)
               ? ((T.mode = "engage"),
                 (T.noSeeT = 0),
                 context.events.emit("enemy:alert", {
                   enemy: T,
                 }),
-                h.rally(T.pos, ENEMY_TUNING.rallyRadius, G.pos, T))
+                h.rally(T.pos, T.rallyRadius || ENEMY_TUNING.rallyRadius, G.pos, T))
               : T.mode !== "patrol" &&
                 ((T.modeT -= D), T.modeT <= 0 && h.forget(T)));
       },
       rally(T, D, C, G) {
-        const radius = Math.min(ENEMY_TUNING.rallyRadius, Math.max(0, D));
+        const radius = Math.min(G?.rallyRadius || ENEMY_TUNING.rallyRadius, Math.max(0, D));
         for (let j of t)
           j === G ||
             !j.alive ||
             j.passive ||
             j.mode === "engage" ||
             j.pos.distanceToSquared(T) > radius * radius ||
-            j.pos.distanceToSquared(C) >= ENEMY_TUNING.sightRange ** 2 ||
+            j.pos.distanceToSquared(C) >= enemySightRange(j) ** 2 ||
             (j.lastKnown.copy(C),
             (j.mode = "investigate"),
             (j.rangeLostT = 0),
@@ -307,7 +319,7 @@ async function createEnemies(context) {
             (T.rangeLostT = 0),
             (T.seeT = 1),
             (T.senseT = 0)),
-          h.rally(T.pos, ENEMY_TUNING.rallyRadius, D.pos, T));
+          h.rally(T.pos, T.rallyRadius || ENEMY_TUNING.rallyRadius, D.pos, T));
       },
       fireBolt(T, D, C) {
         let G = null;
@@ -341,15 +353,23 @@ async function createEnemies(context) {
     f = createDroneModel(),
     p = createWalkerModel(),
     d = [],
-    v = [];
+    v = [],
+    humanShells =
+      context.campus && !context.showcase && typeof document !== "undefined"
+        ? await loadHumanShells().catch((error) => {
+            console.warn(`[enemies] human shells unavailable: ${error?.message || error}`);
+            return [];
+          })
+        : [];
   for (let T = 0; T < ENEMY_TUNING.poolGulls; T++) {
     let D = createWalker(h, f, u, T);
     (d.push(D), s.add(D.rig.group));
   }
   for (let T = 0; T < ENEMY_TUNING.poolHounds; T++) {
-    let D = createDrone(h, p, u, T);
+    let D = createDrone(h, p, u, T, humanShells[T % Math.max(1, humanShells.length)] || null);
     (v.push(D), s.add(D.rig.group));
   }
+  const squadTactics = createSquadTactics(context, t, e);
   let g = [];
   for (let T = 0; T < ENEMY_TUNING.maxBolts; T++)
     g.push({
@@ -506,7 +526,7 @@ async function createEnemies(context) {
         if (
           C.state === "alert" &&
           D.distanceToSquared(C.target || context.player?.pos || D) >=
-            ENEMY_TUNING.sightRange ** 2
+            (C.sightRange || ENEMY_TUNING.sightRange) ** 2
         ) {
           C = { ...C, state: "patrol", target: D };
         }
@@ -554,6 +574,7 @@ async function createEnemies(context) {
         for (let T of d) T.active && T._deactivate();
         for (let T of v) T.active && T._deactivate();
         ((t.length = 0), (n.length = 0), (h.tokens = 0));
+        squadTactics.clear();
         h.tokenT = h.wantT.gull = h.wantT.hound = -9;
         h.lastType = "";
         q = 0;
@@ -562,21 +583,20 @@ async function createEnemies(context) {
       },
       alert(T, D = ENEMY_TUNING.hearRadius) {
         const radius = Math.min(ENEMY_TUNING.hearRadius, Math.max(0, D));
-        for (let C of t)
-          !C.alive ||
-            C.passive ||
-            C.mode === "engage" ||
-            C.pos.distanceToSquared(T) > radius * radius ||
-            (C.lastKnown.copy(T),
-            (C.lastKnown.y = T.y),
-            C.mode === "patrol" &&
-              context.events.emit("enemy:alert", {
-                enemy: C,
-                noise: !0,
-              }),
-            (C.mode = "investigate"),
-            (C.rangeLostT = 0),
-            (C.modeT = ENEMY_TUNING.investigateTime + e()));
+        for (let C of t) {
+          if (!C.alive || C.passive || C.mode === "engage") continue;
+          const hearing = Math.min(radius, C.hearRadius || radius);
+          if (C.pos.distanceToSquared(T) > hearing * hearing) continue;
+          C.lastKnown.copy(T);
+          C.lastKnown.y = T.y;
+          if (C.mode === "patrol") context.events.emit("enemy:alert", {
+            enemy: C,
+            noise: !0,
+          });
+          C.mode = "investigate";
+          C.rangeLostT = 0;
+          C.modeT = ENEMY_TUNING.investigateTime + e();
+        }
       },
       update(T) {
         if (T <= 0) return;
@@ -586,6 +606,7 @@ async function createEnemies(context) {
           let C = D.vel ? Math.hypot(D.vel.x, D.vel.z) : D.speed || 0;
           h.playerSpeed += (C - h.playerSpeed) * (1 - Math.exp(-6 * T));
         }
+        squadTactics.update(T);
         for (let C = t.length - 1; C >= 0; C--) t[C]._update(T);
         (_(T), H(T));
       },
@@ -595,6 +616,7 @@ async function createEnemies(context) {
         hounds: v,
         wrecks: n,
         bolts: g,
+        squads: squadTactics.states,
         mats: u,
         tris: {
           gull: f.tris + f.extra.tris,

@@ -140,7 +140,7 @@ export function createLadderController(
           ladder,
           endpoint: top ? "top" : "bottom",
           label: `攀爬${ladder.id}`,
-          key: "G",
+          key: "F",
         };
         distance = separation;
       }
@@ -158,7 +158,7 @@ export function createLadderController(
     player.vel.set(0, 0, 0);
     player.ladderHint = {
       label: "W / S 上下 · 空格离梯",
-      key: "G",
+      key: "F",
       ladder: active,
       climbing: true,
     };

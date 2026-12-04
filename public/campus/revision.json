@@ -7,7 +7,7 @@
     "map.json": "1c7fddc3d987c01559ffa3de2ca48456139b7efd11bd14d68a82de75761c4b16",
     "floor-sources.json": "c99c42599d5868ff93e92da98de2abc3877ee5fbbe25501cbf7ec0a76b9e3e06",
     "build-report.json": "baa28d983883d3bf9cb1b0f0eaffa97ef7fcf39c992d53295dfa6bf12c96be9a",
-    "ballistic.json": "d64deb5e4f47dcb07280beea55b1eb490a597d4545a52c10e95b4240f8f53b82"
+    "ballistic.json": "9fc892634af54732b885d784a041e1e958555d8d7a3269af1b1712c09e064dbc"
   },
   "runtimeAdaptation": "r05-east-ladder-clearance-v1",
   "upstreamGLBSHA256": "5c2597931da5d8328e05ebb87bd1bedc695eded4797d9129bcd234d8c2198655"

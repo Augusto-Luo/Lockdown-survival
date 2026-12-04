@@ -1,0 +1,54 @@
+// Immutable stack operations shared by backpacks, containers and the stash.
+// A capacity failure never partially consumes or merges the source items.
+import { itemDef } from "./items.js";
+
+export const cloneItems = (items) => items.map((entry) => ({ ...entry }));
+const durabilityOf = (entry) => entry.durability ?? null;
+const canStack = (a, b) => a.id === b.id && durabilityOf(a) === durabilityOf(b);
+
+export function addItem(items, entry, limit = 12, targetIndex = null) {
+  const def = itemDef(entry?.id);
+  const qty = Math.floor(entry?.qty || 0);
+  if (!def || qty < 1) return { ok: false, reason: "物品数据无效" };
+  const next = cloneItems(items);
+  let remaining = qty;
+  const stack = def.stack || 1;
+  if (targetIndex != null && next[targetIndex]) {
+    const target = next[targetIndex];
+    const room = canStack(target, entry) ? stack - target.qty : 0;
+    if (room < qty) return { ok: false, reason: room > 0 ? "目标格无法容纳整组物品" : "目标格已有其他物品" };
+    target.qty += qty;
+    return { ok: true, items: next };
+  }
+  if (targetIndex == null) {
+    for (const target of next) {
+      if (!canStack(target, entry) || target.qty >= stack) continue;
+      const moved = Math.min(stack - target.qty, remaining);
+      target.qty += moved;
+      remaining -= moved;
+      if (!remaining) return { ok: true, items: next };
+    }
+  }
+  while (remaining > 0) {
+    if (next.length >= limit) return { ok: false, reason: "空间不足，物品未移动" };
+    const moved = Math.min(stack, remaining);
+    next.push({ ...entry, qty: moved });
+    remaining -= moved;
+  }
+  return { ok: true, items: next };
+}
+
+export function removeItem(items, index, quantity = null) {
+  if (!Number.isInteger(index) || !items[index]) return null;
+  const next = cloneItems(items);
+  const entry = next[index];
+  const qty = quantity == null ? entry.qty : Math.floor(quantity);
+  if (qty < 1 || qty > entry.qty) return null;
+  if (qty === entry.qty) next.splice(index, 1);
+  else next[index].qty -= qty;
+  return { entry: { ...entry, qty }, items: next };
+}
+
+export function armorEntry(armor) {
+  return armor?.id ? { id: armor.id, qty: 1, durability: armor.durability } : null;
+}

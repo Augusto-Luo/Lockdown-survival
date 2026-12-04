@@ -12,9 +12,19 @@ var KEY_BINDINGS = {
   ControlLeft: "crouch",
   ControlRight: "crouch",
   KeyR: "reload",
+  KeyX: "skill",
+  Tab: "inventory",
+  Digit4: "use_bandage",
+  Digit5: "use_medkit",
+  Digit6: "use_armor",
+  Digit1: "slot1",
+  Digit2: "slot2",
+  Digit3: "slot3",
+  Numpad1: "slot1",
+  Numpad2: "slot2",
+  Numpad3: "slot3",
   KeyE: "leanRight",
-  KeyG: "interact",
-  KeyF: "melee",
+  KeyF: "interact",
   KeyV: "melee",
   Escape: "pause",
   KeyP: "pause",
@@ -166,6 +176,7 @@ function createInput(context) {
           P.code === "NumpadEnter")) ||
       (r &&
         (P.code === "Space" ||
+          P.code === "Tab" ||
           P.code.startsWith("Arrow") ||
           P.code === "ControlLeft") &&
         P.preventDefault(),
