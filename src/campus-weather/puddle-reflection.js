@@ -45,7 +45,7 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     uniforms.cwReflectionWeight.value = 0;
   }
 
-  function render(renderer, scene, source, { width, height }) {
+  function render(renderer, scene, source, { width, height, defer = false }) {
     if (
       !scale ||
       !source.isPerspectiveCamera ||
@@ -65,7 +65,13 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
       active = false;
       return false;
     }
-    if (active && ++frame % 3 !== 0) return false;
+    // The mirror is redrawn every third frame on average. `defer` marks a frame that already pays
+    // for another occasional pass (the sun's shadow map): the redraw then waits one frame, so the two
+    // never land in the same frame and the slowest frame is the scene plus one of them, not both.
+    if (active) {
+      if (++frame < 3 || (defer && frame < 4)) return false;
+      frame -= 3;
+    }
     if (groundAt) {
       // Probe the view's intersection with the designated pavement height.
       // The low-resolution field distinguishes real, exposed asphalt from

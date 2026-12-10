@@ -35,12 +35,16 @@ async function startGame() {
   let params = Object.fromEntries(new URLSearchParams(location.search)),
     benchmark = !!params.bench || location.hash === "#bench";
   benchmark && ((params.noaudio = "1"), (params.autostart = "1"));
+  // One seed per page load. The enemy brains draw from their own stream (src/enemies/enemies.js);
+  // without ?eseed it follows the run seed instead of a fixed one, so no two runs play out alike.
+  const runSeed = resolveRunSeed(params);
+  if (params.eseed === undefined) params.eseed = String(((runSeed ^ 0x9e3779b9) >>> 0) || 1);
   let context = {
     THREE: THREE,
     campus: true,
     params: params,
     events: createEventBus(),
-    rng: createRandom(resolveRunSeed(params)),
+    rng: createRandom(runSeed),
     time: {
       t: 0,
       dt: 0,

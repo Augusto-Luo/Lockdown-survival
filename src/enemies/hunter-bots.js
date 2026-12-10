@@ -4,6 +4,7 @@ import { GARRISON } from "../match/teams.js";
 import { deployHunt } from "./hunt-deployment.js";
 import { chooseTarget, needsDetail, updateVolley } from "./hunt-perception.js";
 import { squadState, hunterPlan, guardPlan } from "./hunt-plans.js";
+import { behindGates } from "../match/gates.js";
 
 export function createHunterBots(context) {
   const { enemies, events } = context;
@@ -48,23 +49,40 @@ export function createHunterBots(context) {
     return { hunters, garrison: units.length - hunters };
   }
 
+  // The kit's grenades. A frag goes into a garrison squad bunched around its target, a flashbang
+  // into any garrison fight at short range (the point man also flashes other hunters), never with
+  // a friend near where it lands.
+  function throwAt(enemy, target, now) {
+    const hunt = enemy.hunt, grenades = enemy.grenades;
+    if (now < (hunt.throwAt || 0)) return;
+    const distance = enemy.pos.distanceTo(target.pos);
+    const friends = match.roster.members(enemy.hunter.team).filter(friend => friend.id !== hunt.id && friend.body.alive);
+    const clear = radius => friends.every(friend => friend.body.pos.distanceToSquared(target.pos) >= radius ** 2);
+    const garrison = !target.hunter && !!target.hunt && target.squadId !== "lair";
+    const bunched = garrison && match.roster.list.filter(entry => entry.kind === GARRISON && entry.body.alive &&
+      entry.body.pos.distanceToSquared(target.pos) < 5 ** 2).length >= 2;
+    let kind = null;
+    if (grenades.frag > 0 && bunched && distance >= 9 && distance <= 24 && clear(7)) kind = "frag";
+    else if (grenades.flashbang > 0 && distance >= 8 && distance <= 18 && clear(6) &&
+      (garrison || enemy.hunter.archetype === "vanguard")) kind = "flashbang";
+    if (!kind) return;
+    const from = enemy.pos.clone().add(new Vector3(0, 1.4, 0));
+    if (context.throwables.toss({ kind, from, target: target.pos.clone(), by: hunt.id })) {
+      grenades[kind]--;
+      hunt.throwAt = now + (kind === "frag" ? 10 : 14);
+    }
+  }
+
   function replan(enemy) {
     const hunt = enemy.hunt, now = match.rules.state.time;
     const team = teamsById.get(enemy.hunter?.team);
     if (team?.report?.until <= now) team.report = null;
     const target = chooseTarget(enemy, context, enemy.squadTarget);
-    if (enemy.hunter?.archetype === "vanguard" && target && context.throwables &&
-        (hunt.flashes || 0) < 2 && now >= (hunt.flashAt || 0)) {
-      const distance = enemy.pos.distanceTo(target.pos);
-      const friends = match.roster.members(enemy.hunter.team);
-      if (distance >= 8 && distance <= 18 && friends.every(friend => friend.id === hunt.id ||
-          !friend.body.alive || friend.body.pos.distanceToSquared(target.pos) >= 36)) {
-        const from = enemy.pos.clone().add(new Vector3(0, 1.4, 0));
-        if (context.throwables.toss({ kind: "flashbang", from, target: target.pos.clone(), by: hunt.id })) {
-          hunt.flashes = (hunt.flashes || 0) + 1;
-          hunt.flashAt = now + 20;
-        }
-      }
+    if (enemy.hunter && target && context.throwables && enemy.grenades) throwAt(enemy, target, now);
+    // Rival hunters the team has seen, for picking a way up out of the bunker (hunt-plans.js).
+    if (team && target && (target.hunter || target === context.player)) {
+      const rival = target.hunter ? target.hunter.team !== team.id : match.roster.get("player")?.team !== team.id;
+      if (rival) (team.seen ??= new Map()).set(target.hunt?.id || "player", { pos: target.pos.clone(), time: now });
     }
     if (target !== hunt.target) {
       enemy.dropTarget();
@@ -94,7 +112,8 @@ export function createHunterBots(context) {
     Object.assign(hunt, team ? hunterPlan(enemy, team, team.state) : guardPlan(enemy));
     const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
     const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
-    if (hunt.destination && ((undergroundForbidden && hunt.destination.y < -2 && !(hunt.companion && match.player?.pos.y < -2)) ||
+    const gates = match.sites?.gates; // nobody is sent past a shut gate (src/match/gates.js)
+    if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.companion && behindGates(gates, match.player?.pos))) ||
         (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
     hunt.thinkAt = now + 0.45 + match.rng() * 0.25;
   }
@@ -115,7 +134,9 @@ export function createHunterBots(context) {
       hunt.standby = !body.hunter && !hunters.some(entry => entry.body.pos.distanceToSquared(body.pos) < 90 ** 2);
       if (hunt.standby) continue;
       if (now >= hunt.thinkAt) replan(body);
-      if (body.hunter && body.medical?.length && body.hp < body.maxHp * 0.65 && !hunt.target) {
+      // Out of the fight: heal, then patch the vest. Pulled back on purpose, a bot tops up sooner.
+      const mending = hunt.plan === "regroup" || hunt.plan === "retreat";
+      if (body.hunter && body.medical?.length && body.hp < body.maxHp * (mending ? 0.85 : 0.65) && !hunt.target) {
         const medicine = body.medical[0];
         hunt.healUntil ??= now + (medicine === "medkit" ? 3 : 1.6) * (1 + rules.perkValue(id, "handling"));
         if (now >= hunt.healUntil) {
@@ -127,6 +148,18 @@ export function createHunterBots(context) {
           continue;
         }
       } else hunt.healUntil = null;
+      if (body.hunter && body.repairs > 0 && body.maxArmor > 0 && !hunt.target &&
+          body.armorDurability < body.maxArmor * (mending ? 0.7 : 0.5)) {
+        hunt.repairUntil ??= now + 2.5 * (1 + rules.perkValue(id, "handling"));
+        if (now >= hunt.repairUntil) {
+          body.armorDurability = Math.min(body.maxArmor, body.armorDurability + 32);
+          body.repairs--;
+          hunt.repairUntil = null;
+        } else {
+          hunt.working = true;
+          continue;
+        }
+      } else hunt.repairUntil = null;
       hunt.working = hunt.interact && rules.prompt(id)?.kind === hunt.interact;
       if (hunt.working) intents[id] = { interact: true };
       else updateVolley(body, context, now);

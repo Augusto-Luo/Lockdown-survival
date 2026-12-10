@@ -16,7 +16,7 @@ function match(overrides = {}) {
     config: { ...BOUNTY, ...overrides },
     emit: (type, payload) => events.push({ type, ...payload }),
     sites: {
-      lair: { pos: { x: 100, y: 0, z: 0 }, label: "地下体育场" },
+      lair: { pos: { x: 100, y: 0, z: 0 }, label: "地下掩体" },
       elites: [
         { id: "elite-N1", zone: "N1", pos: { x: 0, y: 0, z: 100 }, label: "研究站", perk: "swift", key: true },
         { id: "elite-W1", zone: "W1", pos: { x: 60, y: 0, z: 100 }, label: "阵列场", perk: "heart", key: true },

@@ -23,11 +23,12 @@ export async function createCampusWeather(context) {
     quality,
   });
   const materialStats = weather.applyMaterials(context.level.root);
-  const removePass = render.addPrePass((renderer, scene, camera) => {
+  const removePass = render.addPrePass((renderer, scene, camera, frame) => {
     if (!disposed && reflections)
       weather.renderReflection(renderer, scene, camera, {
         width: render.resolution.x,
         height: render.resolution.y,
+        defer: !!frame?.shadowFrame,
       });
   });
   console.info("[campus] rain", materialStats);

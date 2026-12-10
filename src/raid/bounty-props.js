@@ -1,4 +1,4 @@
-// What the bounty match puts into the world: the four bunker gates and their terminals, the keys
+// What the bounty match puts into the world: the eight bunker gates and their terminals, the keys
 // and perk chips our team knows about, our own way out, and a beacon over a bounty on the ground.
 // Driven by the rules; owns no rules itself. The gates are the one thing here with a body: while
 // they are shut each is a row of collision boxes that also stop bullets and sight.
@@ -138,11 +138,15 @@ export function createBountyProps(scene) {
       const inner = new Mesh(keep(new RingGeometry(radius * 0.42, radius * 0.42 + 0.06, 40)), ringMaterial);
       inner.rotation.x = -Math.PI / 2;
       inner.position.y = 0.06;
-      // Indoors: a short column instead of a sky beam, so it stays under the hall's roof.
+      // Out in the open: a sky beam our team can steer by from across the campus. Under a roof
+      // (the way out on the hall floor in tests) a short column instead.
       const columnMaterial = keep(glow(LIME, 0.22));
-      const column = new Mesh(shortBeamGeometry, columnMaterial);
-      column.scale.set(2.2, 1.6, 2.2);
-      column.position.y = 2.2;
+      const indoors = point.pos.y < -2;
+      const column = indoors ? new Mesh(shortBeamGeometry, columnMaterial) : beam(columnMaterial);
+      if (indoors) {
+        column.scale.set(2.2, 1.6, 2.2);
+        column.position.y = 2.2;
+      }
       group.add(ring, inner, column);
       root.add(group);
       pad = { group, inner, ringMaterial, columnMaterial, team: ownTeam };

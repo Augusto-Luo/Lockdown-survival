@@ -1,15 +1,20 @@
 import {
   Box3,
   BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   Group,
+  Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Vector3,
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
+import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import { carveGeometry } from "./map-cuts.js";
 import { decodeCampusNav, hashText } from "./campus-nav.js";
-import { zoneAt } from "./region-query.js";
+import { BUNKER_ROOMS, bunkerRoomAt, hallPoint } from "./bunker-rooms.js";
 
 
 export const CAMPUS_ARENA = Object.freeze({
@@ -187,6 +192,40 @@ export function createCampusGroundField(query, bounds, colliders = []) {
 }
 
 const GATE_STEP = [-5.688, -24]; // from one bunker door to the next (x, z)
+// Each of the four shafts (copies of one another) runs along GATE_STEP: a first flight from the
+// street door down to the -1 landing (y -3.6), a turn, then a second flight back under the first,
+// behind a centre wall, toward the hall. The gate shuts the head of that second flight, 0.45 m down
+// from the landing, jamb to jamb (centre wall to outer wall) and full height up to the underside of
+// the street slab, so the first flight and the landing stay open to everyone. The terminal stands
+// on the landing in front of it. Measured on UG01 (tests/bunker-shafts.test.mjs checks all four).
+const SHAFT_AXIS = GATE_STEP.map((n) => n / Math.hypot(...GATE_STEP)); // down the first flight
+const SHAFT_ACROSS = [-SHAFT_AXIS[1], SHAFT_AXIS[0]]; // from the first flight to the second
+const LANDING_GATE = { centre: [-29.126, -3.892], toCentreWall: 2.4, toOuterWall: 1.27, minY: -3.95, maxY: -0.45, terminal: 1.6, landingY: -3.6 };
+// The top of each east shaft's first flight: the street door (UG01; the others are GATE_STEP on).
+const STREET_DOOR = [-30.5, 11.8];
+// The four west doors (WG01-04), side by side in the cliff of the sunken terrace (W2), facing west
+// at terrace level: the gate is not sunk, it shuts the opening itself, in the middle of the cliff
+// wall, and the terminal stands on the paving in front. `centre` is the middle of the opening on the
+// wall's mid-plane, `out` the first standing point on the terrace (scripts/collision-fixes.json walks
+// from there down each shaft). Measured on the export: the openings run s -1.30..1.25 (WG03
+// -1.25..1.30) along the cliff and y -2.8..-0.14, so a leaf 1.45 m to each side covers the jambs.
+// Behind each door a flat passage runs up to 7.2 m into the cliff, to the head of a four-flight
+// stair that turns north (s -) down to the hall. The passage is no lower than the terrace, so it is
+// not behind the gates by BOUNTY.gate.belowY: each west gate carries its own `behind` box instead,
+// s -5.1..1.6 from the door, 8 m deep, lower than -1.5 (src/match/gates.js). That box stops short of
+// the straight stairs and the plant rooms beside the doors (s +4 and on).
+const WEST_GATE = {
+  along: [0.2309, 0.973], // along the cliff, north to south (the hall's s)
+  inward: [0.973, -0.2309], // through the door, into the cliff (the hall's r)
+  half: 1.45, minY: -2.8, maxY: -0.14, terminal: 1.3,
+  passage: { from: -5.1, to: 1.6, depth: 8, below: -1.5 },
+};
+const WEST_DOORS = [
+  { centre: [-95.57, 18.05], out: [-98, 18.5] },
+  { centre: [-102.67, -9.04], out: [-105, -8.5] },
+  { centre: [-109.8, -36.13], out: [-112.25, -35.5] },
+  { centre: [-116.94, -63.21], out: [-119.25, -62.5] },
+];
 
 export function createCampusRaidPoints(query) {
   function chooseOpen(x, z, maxY = 1, occupied = [], clearance = 0) {
@@ -195,17 +234,20 @@ export function createCampusRaidPoints(query) {
       for (let step = 0; step < steps; step++) {
         const angle = step * Math.PI / 8;
         const pos = query.supported(x + Math.cos(angle) * ring, z + Math.sin(angle) * ring, maxY, 0.45);
-        if (pos && occupied.every((other) => other.distanceToSquared(pos) >= clearance ** 2)) return pos;
+        // Spacing counts on one level only: a gate terminal on a -1 landing does not crowd the
+        // street above it.
+        if (pos && occupied.every((other) => Math.abs(other.y - pos.y) > 2.5 || other.distanceToSquared(pos) >= clearance ** 2)) return pos;
       }
     }
     return null;
   }
   const playerStarts = [
-    { id: "dock", label: "西侧装卸场", short: "A", x: -87, z: -3 },
-    { id: "gate", label: "西缘下沉台地", short: "B", x: -105, z: -22 },
-    { id: "boulevard", label: "北侧林荫道", short: "C", x: -11, z: -85 },
+    // W1's own insertion, at its south end: the west doors put its old one (西侧装卸场, -90 -3)
+    // 22 m from WG01. W2, the sunken terrace, has none any more: it is the forecourt of the four
+    // west doors, which stand 28 m apart along it, and nowhere on it is 30 m clear of them.
+    { id: "dock", label: "回收站南侧", short: "A", x: -71, z: -1 },
+    { id: "boulevard", label: "北侧林荫道", short: "C", x: -10.2, z: -84.5 },
     { id: "link", label: "B12 连廊", short: "D", x: 4, z: 73 },
-    { id: "research", label: "研究站北广场", short: "E", x: 12, z: -158 },
     { id: "grove", label: "西北林地", short: "F", x: -58, z: -121 },
     { id: "planetarium", label: "三教东翼", short: "G", x: 75, z: 1 },
     { id: "works", label: "二教南路", short: "H", x: 25, z: 76 },
@@ -213,28 +255,104 @@ export function createCampusRaidPoints(query) {
     { id: "treeline", label: "东缘林带", short: "J", x: 129, z: 76 },
     { id: "first-block", label: "一教西路", short: "K", x: -97, z: 88 },
     { id: "gardens", label: "南门花园", short: "L", x: 60, z: 112 },
+    // Picked off the 18 m ground field by farthest-point sampling over the twelve above: every one
+    // is walkable nav joined to the main graph, has room for a squad (3 m disc), stays 30 m from
+    // all eight bunker doors and outside the elite zones (N1, W1, E2). The old research-station start sat in
+    // the middle of N1, where no stronghold could keep 60 m from it, so it moved to N1's east tip. tests/match-sites.test.mjs holds
+    // them to that.
+    { id: "antenna-east", label: "天线场东端", short: "M", x: 97, z: -70 },
+    { id: "west-garden", label: "南门西侧花园", short: "N", x: -34.5, z: 124 },
+    { id: "west-terrace", label: "三教西端退台", short: "O", x: 19.5, z: -20 },
+    { id: "north-wing", label: "一教北翼", short: "P", x: -48.5, z: 70 },
+    { id: "courts", label: "北侧硬地球场", short: "Q", x: 37.5, z: -92 },
+    { id: "grove-south", label: "林地广场南缘", short: "R", x: -88.5, z: -92 },
+    { id: "antenna", label: "天线场", short: "S", x: 55.5, z: -56 },
+    { id: "deck-east", label: "停车楼东侧", short: "T", x: 113.5, z: -38 },
+    { id: "southeast-garden", label: "东南花园", short: "U", x: 91.5, z: 88 },
+    { id: "boundary", label: "东南边界林地", short: "V", x: 131.5, z: 34 },
+    { id: "complex-north", label: "综合楼北侧", short: "W", x: -80, z: 47 }, // 34 m from WG01
+    { id: "walkway", label: "教学区东西步道", short: "Y", x: 19, z: -55.3 },
+    { id: "south-gate", label: "南门", short: "1", x: 25.5, z: 95 },
+    { id: "avenue-north", label: "中央大道北段", short: "2", x: -30.5, z: -110 },
+    { id: "first-main", label: "一教主楼东侧", short: "3", x: -16.5, z: 52 },
+    { id: "east-wing", label: "三教东翼", short: "4", x: 55.5, z: -20 },
+    { id: "third-north", label: "三教东北角", short: "5", x: 77.5, z: -38 },
+    { id: "treeline-mid", label: "东缘林带中段", short: "6", x: 109.5, z: 52 },
+    { id: "garden-west", label: "南门花园西段", short: "7", x: -66.5, z: 106 },
+    { id: "treeline-south", label: "东缘林带南端", short: "8", x: 113.5, z: 106 },
+    // N1's own insertion, on its east tip: ten of its eleven stronghold spots stay 60 m away.
+    { id: "station-tip", label: "研究站东角", short: "9", x: 70, z: -108 },
   ].map((point) => {
     const pos = chooseOpen(point.x, point.z, point.maxY);
     if (!pos) return null;
     return { ...point, pos, yaw: Math.atan2(pos.x + 45, pos.z + 15) };
   }).filter(Boolean).filter((point, index, list) =>
     list.findIndex((other) => other.pos.distanceToSquared(point.pos) < 64) === index);
-  // The four bunker doors down to the stadium (UG01-04, copies of one another). `pos` is where a
-  // body stands to work the terminal; `door` is the opening the gate leaf closes, jamb to jamb.
-  const gates = [0, 1, 2, 3].map((n) => {
-    const dx = n * GATE_STEP[0], dz = n * GATE_STEP[1];
-    const pos = chooseOpen(-31.9 + dx, 12 + dz);
+  // The eight bunker gates down to the hall, one key opens them all. East (UG01-04): on the -1
+  // landing of each shaft. West (WG01-04): in the cliff door on the terrace, with the passage behind
+  // as their `behind` box. `pos` is where a body stands to work the terminal; `door` is the opening
+  // the gate leaf closes, jamb to jamb, from minY to maxY; `stow` is the jamb the leaf slides into.
+  const east = [0, 1, 2, 3].map((n) => {
+    const { centre, toCentreWall, toOuterWall, minY, maxY, terminal, landingY } = LANDING_GATE;
+    const cx = centre[0] + n * GATE_STEP[0], cz = centre[1] + n * GATE_STEP[1];
+    const pos = chooseOpen(cx + SHAFT_AXIS[0] * terminal, cz + SHAFT_AXIS[1] * terminal, landingY + 0.6);
     return pos && {
-      id: `UG0${n + 1}`, label: `地堡入口 UG0${n + 1}`, short: `${n + 1}`, pos,
-      door: { a: [-31.72 + dx, 10.92 + dz], b: [-29.28 + dx, 10.36 + dz], minY: 0.35, maxY: 2.72 },
+      id: `UG0${n + 1}`, side: "east", label: `地堡闸门 UG0${n + 1} · 东侧入口 -1 层`, short: `E${n + 1}`, pos,
+      door: {
+        a: [cx - SHAFT_ACROSS[0] * toCentreWall, cz - SHAFT_ACROSS[1] * toCentreWall],
+        b: [cx + SHAFT_ACROSS[0] * toOuterWall, cz + SHAFT_ACROSS[1] * toOuterWall],
+        minY, maxY, stow: "b",
+      },
     };
   }).filter(Boolean);
-  // Open floor of the stadium hall: where the Boss squad and each team's way out can be placed.
+  const west = WEST_DOORS.map(({ centre: [cx, cz] }, n) => {
+    const { along, inward, half, minY, maxY, terminal, passage } = WEST_GATE;
+    const pos = chooseOpen(cx - inward[0] * terminal, cz - inward[1] * terminal, minY + 0.6);
+    const middle = (passage.from + passage.to) / 2;
+    return pos && {
+      id: `WG0${n + 1}`, side: "west", label: `地堡闸门 WG0${n + 1} · 西缘台地`, short: `W${n + 1}`, pos,
+      door: {
+        a: [cx - along[0] * half, cz - along[1] * half],
+        b: [cx + along[0] * half, cz + along[1] * half],
+        minY, maxY, stow: "b",
+      },
+      behind: {
+        centre: [cx + along[0] * middle, cz + along[1] * middle], inward,
+        depth: passage.depth, halfWidth: (passage.to - passage.from) / 2, below: passage.below,
+      },
+    };
+  }).filter(Boolean);
+  const gates = [...east, ...west];
+  // Every way up out of the bunker. `door` is the ground just outside (the street at the top of an
+  // east shaft, the terrace in front of a west door); `inside` is where a carrier coming up from the
+  // hall has left the hall behind: the gate terminal, on the -1 landing in the east and on the
+  // terrace paving in the west, in front of the gate either way.
+  const shafts = [
+    ...east.map((gate) => {
+      const n = Number(gate.id.slice(-1)) - 1;
+      return {
+        id: gate.id, side: "east", gate: gate.id, inside: gate.pos,
+        door: chooseOpen(STREET_DOOR[0] + n * GATE_STEP[0], STREET_DOOR[1] + n * GATE_STEP[1], 1.5) ||
+          new Vector3(STREET_DOOR[0] + n * GATE_STEP[0], 0.4, STREET_DOOR[1] + n * GATE_STEP[1]),
+      };
+    }),
+    ...west.map((gate) => {
+      const [x, z] = WEST_DOORS[Number(gate.id.slice(-1)) - 1].out;
+      return { id: gate.id, side: "west", gate: gate.id, inside: gate.pos, door: chooseOpen(x, z, -1.5) || new Vector3(x, -2.7, z) };
+    }),
+  ];
+  // Where the Boss squad can be placed: the floor of the rooms big enough to hold it (the cold store,
+  // the core vault, the loading dock and its deck), 2 m in from their partitions, on a 2.5 m grid in
+  // the hall's own frame. The match picks a room first, then a spot (src/match/sites.js).
   const hall = [];
-  for (let x = -110; x <= -34; x += 4) {
-    for (let z = -88; z <= 24; z += 4) {
-      const pos = query.supported(x, z, -7, 0.45);
-      if (pos && pos.y < -12 && zoneAt(pos.x, pos.z, pos.y)?.code === "UG") hall.push({ id: `hall-${hall.length}`, pos });
+  for (const room of BUNKER_ROOMS.filter((entry) => entry.lair)) {
+    for (let s = room.s[0] + 2; s <= room.s[1] - 2; s += 2.5) {
+      for (let r = room.r[0] + 2; r <= room.r[1] - 2; r += 2.5) {
+        const [x, z] = hallPoint(s, r);
+        const pos = query.supported(x, z, -7, 0.45);
+        if (pos && pos.y < -12 && bunkerRoomAt(pos.x, pos.z, pos.y) === room && query.isClear(pos.x, pos.y, pos.z, 0.4, 1.8))
+          hall.push({ id: `hall-${hall.length}`, room: room.code, pos });
+      }
     }
   }
   const lootPoints = [];
@@ -280,18 +398,22 @@ export function createCampusRaidPoints(query) {
     ["hall-medical", "一教南路医疗箱", "medical", -22, 92],
     ["garden-salvage", "西花园回收箱", "salvage", -41, 114],
     ["garden-supply", "东花园补给箱", "supply", 73, 95],
-    // Cap the floor search below street level so the roof cannot capture a stadium crate.
-    ["stadium-ammo", "体育场西看台弹药箱", "ammo", -88, -38, -7],
-    ["stadium-medical", "体育场边线医疗箱", "medical", -60, -17, -7],
-    ["stadium-supply", "体育场南看台补给箱", "supply", -61, 2, -7],
-    ["stadium-military", "体育场北看台军规箱", "military", -64, -70, -7],
+    // UG, the bunker: one crate in each of six rooms, spread from the cold store to the dock deck
+    // (src/world/bunker-rooms.js). Spots checked against the game's physics by the map side. Cap the
+    // floor search below street level so the roof cannot capture a bunker crate.
+    ["bunker-military", "核心库军规箱", "military", -76.39, -20.31, -7],
+    ["bunker-medical", "实验室医疗箱", "medical", -61.17, -63.59, -7],
+    ["bunker-ammo", "配电室弹药箱", "ammo", -61.67, -5.1, -7],
+    ["bunker-supply", "北库补给箱", "supply", -65.98, -83.01, -7],
+    ["dock-military", "装卸平台军规箱", "military", -58.95, 14.2, -7],
+    ["barracks-medical", "营房医疗箱", "medical", -79.07, -15.15, -7],
   ]) {
     const pos = chooseOpen(x, z, maxY, occupied, 8);
     if (!pos) continue;
     lootPoints.push({ id, label, tier, x, z, maxY, container: containerModel[tier], pos, radius: 1.4 });
     occupied.push(pos);
   }
-  return { playerStarts, gates, hall, lootPoints };
+  return { playerStarts, gates, shafts, hall, lootPoints };
 }
 
 async function fetchJSON(url) {
@@ -330,6 +452,148 @@ export function attachBakedNav(mapConfig, mapText, buffer) {
   return true;
 }
 
+// Trees arrive as GPU instances, but nearly every tree is its own mesh (130 meshes of two or three
+// materials for 388 trees), so instancing saves nothing and each part is a draw call in the main,
+// shadow and reflection passes. They never move: their triangles are baked into one geometry per
+// material and TREE_CELL square, about twenty draws in all. Done at load rather than in the export,
+// where it would add 30 MB of repeated vertices to campus.glb.
+const TREE_CELL = 128;
+export function bakeInstancedScenery(scene) {
+  const instanced = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((object) => {
+    if (object.isInstancedMesh && !Array.isArray(object.material)) instanced.push(object);
+  });
+  const buckets = new Map();
+  const local = new Matrix4(),
+    world = new Matrix4();
+  for (const mesh of instanced) {
+    const source = mesh.geometry;
+    const kept = ["position", "normal", "uv"].filter((name) => source.attributes[name]);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, local);
+      world.multiplyMatrices(mesh.matrixWorld, local);
+      const cx = Math.floor(world.elements[12] / TREE_CELL),
+        cz = Math.floor(world.elements[14] / TREE_CELL);
+      const key = `${mesh.material.uuid}|${kept.join()}|${source.index ? "i" : "n"}|${cx}|${cz}`;
+      let bucket = buckets.get(key);
+      if (!bucket) buckets.set(key, (bucket = { material: mesh.material, cx, cz, parts: [] }));
+      const part = new BufferGeometry();
+      for (const name of kept) part.setAttribute(name, source.attributes[name].clone());
+      if (source.index) {
+        part.setIndex(source.index.clone());
+        if (world.determinant() < 0) {
+          // a mirrored tree: keep its faces outward
+          const index = part.index.array;
+          for (let k = 0; k < index.length; k += 3) [index[k], index[k + 2]] = [index[k + 2], index[k]];
+        }
+      }
+      part.applyMatrix4(world);
+      bucket.parts.push(part);
+    }
+  }
+  let baked = 0;
+  for (const bucket of buckets.values()) {
+    const geometry = mergeGeometries(bucket.parts);
+    for (const part of bucket.parts) part.dispose();
+    if (!geometry) continue;
+    const mesh = new Mesh(geometry, bucket.material);
+    mesh.name = `tree${TREE_CELL}_${bucket.cx}_${bucket.cz}_${bucket.material.name}`;
+    scene.add(mesh);
+    baked += bucket.parts.length;
+  }
+  for (const mesh of instanced) {
+    mesh.parent?.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.dispose();
+  }
+  return { trees: baked, meshes: buckets.size };
+}
+
+// The sun's shadow map is redrawn every other frame, and the light's frustum is long enough that
+// nearly every static caster's cell reaches into it: some two hundred draw calls for a depth-only
+// pass. The casters are merged into one geometry per face side, and that mesh casts in their place.
+// It is drawn in the shadow pass alone: its draw range is empty (three.js skips the draw) except
+// between onBeforeShadow and onAfterShadow. Casters whose depth depends on more than their side
+// (alpha-tested, displaced, material arrays) keep their own draw.
+export function buildShadowProxies(root) {
+  const groups = new Map();
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || !object.castShadow) return;
+    const material = object.material,
+      position = object.geometry.attributes.position;
+    if (!position || Array.isArray(material) || object.customDepthMaterial) return;
+    if (!material.visible || material.alphaTest > 0 || material.alphaMap || material.displacementMap)
+      return;
+    const key = `${material.side}|${material.shadowSide}`;
+    let group = groups.get(key);
+    if (!group)
+      groups.set(
+        key,
+        (group = { side: material.side, shadowSide: material.shadowSide, meshes: [], vertices: 0, indices: 0 }),
+      );
+    group.meshes.push(object);
+    group.vertices += position.count;
+    group.indices += object.geometry.index ? object.geometry.index.count : position.count;
+  });
+  const proxies = new Group();
+  proxies.name = "campus-shadow";
+  for (const group of groups.values()) {
+    const positions = new Float32Array(group.vertices * 3),
+      index = new Uint32Array(group.indices);
+    let v = 0,
+      k = 0;
+    for (const mesh of group.meshes) {
+      const source = mesh.geometry.attributes.position,
+        e = mesh.matrixWorld.elements,
+        flip = mesh.matrixWorld.determinant() < 0; // a mirrored mesh: keep its faces outward
+      for (let i = 0, o = v * 3; i < source.count; i++, o += 3) {
+        const x = source.getX(i),
+          y = source.getY(i),
+          z = source.getZ(i);
+        positions[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        positions[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        positions[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      }
+      const own = mesh.geometry.index,
+        count = own ? own.count : source.count;
+      for (let i = 0; i + 2 < count; i += 3) {
+        const a = own ? own.getX(i) : i,
+          b = own ? own.getX(i + 1) : i + 1,
+          c = own ? own.getX(i + 2) : i + 2;
+        index[k++] = v + a;
+        index[k++] = v + (flip ? c : b);
+        index[k++] = v + (flip ? b : c);
+      }
+      v += source.count;
+      mesh.castShadow = false;
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(positions, 3));
+    geometry.setIndex(new BufferAttribute(k === index.length ? index : index.subarray(0, k), 1));
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    geometry.drawRange.start = Infinity;
+    const material = new MeshBasicMaterial({ side: group.side });
+    material.shadowSide = group.shadowSide;
+    const proxy = new Mesh(geometry, material);
+    proxy.name = `shadow_${group.side}_${group.meshes.length}`;
+    proxy.userData.casters = group.meshes; // the meshes it casts for
+    proxy.castShadow = true;
+    proxy.matrixAutoUpdate = false;
+    proxy.raycast = () => {};
+    proxy.onBeforeShadow = () => {
+      geometry.drawRange.start = 0;
+    };
+    proxy.onAfterShadow = () => {
+      geometry.drawRange.start = Infinity;
+    };
+    proxies.add(proxy);
+  }
+  return proxies;
+}
+
 export function addCampusOriginalSolids(mapConfig) {
   const solids = [{
     id: "original-north-green-block",
@@ -363,6 +627,7 @@ export async function createCampusLevel(context) {
   gltf.scene.traverse((object) => {
     if (object.isMesh && !object.isInstancedMesh) carveGeometry(object.geometry);
   });
+  const bakedScenery = bakeInstancedScenery(gltf.scene);
   const root = new Group();
   root.name = "campus-level";
   root.add(gltf.scene);
@@ -390,6 +655,8 @@ export async function createCampusLevel(context) {
         new Vector3(...mapConfig.undergroundStadium.max),
       )
     : null;
+  if (stadium && mapConfig.undergroundStadium.probe)
+    stadium.probe = mapConfig.undergroundStadium.probe; // where the renderer captures the hall's ambient light
   const shadowBounds = new Box3(
     new Vector3(-132, stadium ? -16 : -5, -88),
     new Vector3(-18, 32, 37),
@@ -462,6 +729,64 @@ export async function createCampusLevel(context) {
     object.matrixWorldAutoUpdate = false;
   });
   stats.materials = materials.size;
+  stats.bakedTrees = bakedScenery.trees;
+
+  // Underground visibility sets. The export names the batches inside the hall shell "playh..." and the
+  // shafts and corridors around it "playu...". The hall is sealed under the yard: from inside it no
+  // surface batch can be on screen, and from above ground no hall batch can, so each set is switched
+  // off as a whole by where the camera is. The shafts are seen from both sides and always drawn.
+  const hallFrame = mapConfig.undergroundStadium?.hall || null;
+  // the hall's short axis, east-positive; older exports give the long axis only
+  const hallAcross =
+    hallFrame &&
+    (hallFrame.across ||
+      (hallFrame.axis[1] >= 0
+        ? [hallFrame.axis[1], -hallFrame.axis[0]]
+        : [-hallFrame.axis[1], hallFrame.axis[0]]));
+  const hallMeshes = [],
+    surfaceMeshes = [];
+  if (hallFrame)
+    root.traverse((object) => {
+      if (!object.isMesh) return;
+      if (object.name.startsWith("playh")) {
+        hallMeshes.push(object);
+        if (object.castShadow) stats.shadowCasters--;
+        object.castShadow = false; // the roof slab above shadows all of it
+      } else if (!object.name.startsWith("playu")) surfaceMeshes.push(object);
+    });
+  stats.hallMeshes = hallMeshes.length;
+  // Outside `root`: nothing that walks the level's meshes (weather materials, visibility) sees them.
+  const shadowProxies = buildShadowProxies(root);
+  context.scene.add(shadowProxies);
+  stats.shadowProxies = shadowProxies.children.length;
+  const visibility = { inHall: false, hall: true, surface: true };
+  function updateVisibility(camera, showAll = false) {
+    if (!hallFrame) return;
+    const p = camera.position;
+    const dx = p.x - hallFrame.centre[0],
+      dz = p.z - hallFrame.centre[1];
+    const s = dx * hallFrame.axis[0] + dz * hallFrame.axis[1],
+      r = dx * hallAcross[0] + dz * hallAcross[1];
+    const within = (margin) =>
+      s > hallFrame.s[0] - margin &&
+      s < hallFrame.s[1] + margin &&
+      r > hallFrame.r[0] - margin &&
+      r < hallFrame.r[1] + margin;
+    // inside the shell and under the roof: the surface is out of sight
+    const inHall = !showAll && p.y < hallFrame.top - 0.6 && within(0.5);
+    // The hall shows from inside and from the eight shafts around it. An eye below -2.4 m is in a
+    // shaft or the hall: on the sunken west terrace (-3 m) even a crouched eye is higher than that.
+    const hall = showAll || (p.y < -2.4 && within(16));
+    visibility.inHall = inHall;
+    if (hall !== visibility.hall) {
+      visibility.hall = hall;
+      for (const mesh of hallMeshes) mesh.visible = hall;
+    }
+    if (inHall === visibility.surface) {
+      visibility.surface = !inHall;
+      for (const mesh of surfaceMeshes) mesh.visible = !inHall;
+    }
+  }
 
   const choose = (x, z, maxY = 1, search = 3) =>
     query.findSupport(x, z, maxY, 0.38, search);
@@ -593,7 +918,7 @@ export async function createCampusLevel(context) {
   }
   const groundField = createCampusGroundField(query, worldBounds);
   enemySpawns.push(...groundField);
-  const { playerStarts, gates, hall, lootPoints } = createCampusRaidPoints(query);
+  const { playerStarts, gates, shafts, hall, lootPoints } = createCampusRaidPoints(query);
   supplyPoints.push(...lootPoints);
   stats.loadedMs = performance.now() - started;
   stats.enemySpawns = enemySpawns.length;
@@ -611,6 +936,7 @@ export async function createCampusLevel(context) {
     playerStart: playerStarts[0] || { pos: playerPos, yaw: -Math.PI / 2 },
     playerStarts,
     gates,
+    shafts,
     hall,
     enemySpawns,
     coverPoints,
@@ -651,9 +977,15 @@ export async function createCampusLevel(context) {
     isSpawnClear: query.isClear,
     groundSurfaceAt: () => "concrete",
     stats,
+    visibility,
+    updateVisibility,
     update() {},
     dispose() {
-      context.scene.remove(root, supplyRoot);
+      context.scene.remove(root, supplyRoot, shadowProxies);
+      for (const proxy of shadowProxies.children) {
+        proxy.geometry.dispose();
+        proxy.material.dispose();
+      }
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const texture of textures) texture.dispose();

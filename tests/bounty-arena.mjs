@@ -14,9 +14,10 @@ import { createRoster } from "../src/match/teams.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { createBountyRules } from "../src/match/bounty-rules.js";
 import { createHunterBots } from "../src/enemies/hunter-bots.js";
-import { isSafeGroundPoint } from "../src/raid/spawning.js";
-import { chooseMatchSites } from "../src/match/sites.js";
+import { formationFits, isSafeGroundPoint } from "../src/raid/spawning.js";
+import { chooseMatchSites, clearDisc } from "../src/match/sites.js";
 import { zoneAt, locationLabel } from "../src/world/region-query.js";
+import { createThrowables } from "../src/weapons/throwables.js";
 
 export const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 
@@ -44,9 +45,9 @@ export async function campus(seed) {
   context.physics = createCampusPhysics(context, map, JSON.parse(asset('ballistic.json')));
   context.physics.build();
   const floors = createCampusFloorQuery(map, map.bounds);
-  const { playerStarts, lootPoints, gates, hall } = createCampusRaidPoints(floors);
+  const { playerStarts, lootPoints, gates, shafts, hall } = createCampusRaidPoints(floors);
   context.level = { enemySpawns: createCampusGroundField(floors, map.bounds), coverPoints: [],
-    supplyPoints: lootPoints, boundary: map.boundary, playerStarts, gates, hall };
+    supplyPoints: lootPoints, boundary: map.boundary, playerStarts, gates, shafts, hall };
   context.player.pos.copy(playerStarts[0].pos);
   context.player.eye.copy(context.player.pos).y += 1.68;
   context.camera = new PerspectiveCamera(75, 16 / 9, 0.1, 400);
@@ -60,10 +61,16 @@ export function campusSetup(ctx, config = BOUNTY) {
   const { level, physics, rng } = ctx;
   const sites = chooseMatchSites({
     starts: level.playerStarts.filter(p => isSafeGroundPoint(physics, p.pos)),
-    candidates: level.enemySpawns.filter(p => isSafeGroundPoint(physics, p.pos || p)),
-    hall: level.hall, gates: level.gates,
+    // As in a raid: only ground joined to the insertions (no roof islands for a way out).
+    candidates: level.enemySpawns.filter(p => isSafeGroundPoint(physics, p.pos || p) &&
+      (!physics.nav?.canReach || physics.nav.canReach(level.playerStarts[0].pos, p.pos || p))),
+    hall: level.hall, gates: level.gates, shafts: level.shafts,
     zoneOf: p => zoneAt(p.x, p.z, p.y)?.code,
     labelOf: p => locationLabel(p.x, p.z, p.y), rng, config,
+    // As in a raid: room for the squads.
+    squadFits: p => clearDisc(q => isSafeGroundPoint(physics, q), p),
+    lairFits: p => clearDisc(q => isSafeGroundPoint(physics, q), p, config.lairClear ?? 1.6) &&
+      formationFits(physics, p, config.garrison.bossSquad.length),
   });
   const teams = config.teams.map(team => ({ ...team, start: sites.teams.find(t => t.id === team.id).start,
     members: (team.id === "alpha" ? ["vanguard", "sentinel"] : team.members).map((slot, i) =>
@@ -95,12 +102,18 @@ export function startMatch(context, { teams, sites }, config = BOUNTY) {
     log.push({ time: rules.state.time, ...event });
     context.events.emit("bounty:event", event);
   } });
+  // As in a raid: a clock the blinding reads, the roster a bot's frag is credited to, and grenades.
+  context.time = { t: 0 };
+  context.raid = { roster };
+  context.throwables ??= createThrowables(context);
   const bots = createHunterBots(context);
   const counts = bots.begin({ teams, sites, rules, roster, config, rng: context.rng });
   function step(dt = 0.05) {
+    context.time.t = rules.state.time;
     const intents = bots.update(dt);
     rules.update(dt, intents);
     context.enemies.update(dt);
+    context.throwables.update(dt);
     return intents;
   }
   return { context, rules, roster, teams, sites, log, bots, counts, step };

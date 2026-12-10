@@ -1,5 +1,6 @@
 // Bounty extraction match: three teams insert, take a gate key off an elite squad, open the bunker
-// gates, kill the Boss in the hall below and carry its core to their own way out.
+// gates, kill the Boss in the hall below and carry its core up out of the bunker to their own way
+// out on the surface.
 // This file is the glue: it picks the sites, builds the roster and the rules, feeds them the
 // player's intent, and turns what the rules announce into HUD, props and the end screens.
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "../vendor/three-r180.js";
@@ -13,7 +14,7 @@ import { createArmorState, equipVest, absorbDamage, repairArmor } from "./armor.
 import { characterDef } from "./characters.js";
 import { kitDef } from "./kits.js";
 import { moveRaidItem } from "./equipment.js";
-import { isSafeGroundPoint } from "./spawning.js";
+import { formationFits, isSafeGroundPoint } from "./spawning.js";
 import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
 import { createUseAction } from "./use-action.js";
 import { sortItems } from "./item-stacks.js";
@@ -31,6 +32,7 @@ import { locationLabel, zoneAt } from "../world/region-query.js";
 import { createLocalTransport } from "../net/local-transport.js";
 import { applyAction, createRoom, matchSetup, seatOf } from "../net/room.js";
 import { forgetPlayerSaves } from "../app/forget-saves.js";
+import { behindGates } from "../match/gates.js";
 
 const TUNE = {
   searchSeconds: 1.8,
@@ -314,7 +316,7 @@ function createRaidFlow(context) {
     const { state } = rules, view = rules.view(OWN);
     const carrying = state.bounties.some((bounty) => bounty.state === "carried" && bounty.team === OWN);
     const holdsKey = view.keys.length > 0, sealed = view.gate.state === "sealed", open = view.gate.state === "open";
-    const below = player.pos.y < -2;
+    const below = behindGates(raid.sites.gates, player.pos); // past the gates
     const mate = raid.mateId && raid.roster.get(raid.mateId);
     const mateStatus = mate ? rules.statusOf(mate.id) : "dead";
     const key = [
@@ -333,13 +335,13 @@ function createRaidFlow(context) {
         markers.push({ id: elite.id, kind: "elite", short: `精英·${perkName(elite.perk)}`, label: `精英据点 · ${elite.label}`, pos: elite.pos, compassOnly: holdsKey || !sealed });
       }
       // the doors matter once somebody can open them
-      if (holdsKey || !sealed) for (const gate of view.gate.points) markers.push({ id: gate.id, kind: "gate", short: `入口${gate.short || ""}`, label: gate.label, pos: gate.pos });
+      if (holdsKey || !sealed) for (const gate of view.gate.points) markers.push({ id: gate.id, kind: "gate", short: `闸门${gate.short || ""}`, label: gate.label, pos: gate.pos });
     }
     for (const item of view.items) {
       if (item.kind === "key" ? !sealed : view.perks.includes(item.perk)) continue;
       markers.push({ id: item.id, kind: item.kind === "key" ? "key" : "chip", short: item.kind === "key" ? "密钥" : perkName(item.perk), label: item.kind === "key" ? "闸门密钥" : `特性芯片 · ${perkName(item.perk)}`, pos: item.pos });
     }
-    if (open && state.boss.alive) markers.push({ id: "lair", kind: "lair", short: "BOSS", label: "Boss · 地下体育场", pos: state.boss.pos, compassOnly: !below });
+    if (open && state.boss.alive) markers.push({ id: "lair", kind: "lair", short: "BOSS", label: `Boss · ${state.boss.label || "地下掩体"}`, pos: state.boss.pos, compassOnly: !below });
     for (const bounty of state.bounties) {
       if (bounty.state === "ground") markers.push({ id: bounty.id, kind: "prize", short: "赏金", label: bounty.name, pos: bounty.pos });
       // someone else's: the spot where they were last given away
@@ -472,8 +474,11 @@ function createRaidFlow(context) {
 
   // ---------------------------------------------------------------- match setup
 
-  // Three insertions and the elite strongholds on the surface, the lair and a way out per team in
-  // the hall, all on ground a body can reach (the nav mesh is baked with the gates open).
+  // Three insertions and the elite strongholds on the surface, the lair in the hall and a way out
+  // per team back on the surface, all on ground a body can reach (the nav mesh is baked with the
+  // gates open).
+  // Where our squad went in over the last few matches of this page: the next insertion is elsewhere.
+  const recentStarts = [];
   function pickSites(rng) {
     const physics = context.physics;
     const anchor = level.playerStart?.pos;
@@ -485,10 +490,15 @@ function createRaidFlow(context) {
       candidates,
       hall: (level.hall || []).filter((point) => reachable(point.pos)),
       gates: level.gates || [],
+      shafts: level.shafts || [],
       zoneOf: (pos) => zoneAt(pos.x, pos.z, pos.y)?.code,
       labelOf: (pos) => locationLabel(pos.x, pos.z, pos.y),
-      lairFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos),
+      squadFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos),
+      lairFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos, BOUNTY.lairClear) &&
+        formationFits(physics, pos, BOUNTY.garrison.bossSquad.length),
       rng,
+      own: OWN,
+      recent: recentStarts,
     });
   }
 
@@ -510,7 +520,7 @@ function createRaidFlow(context) {
       });
       return { id, opening: squad.opening, start: { ...start, pos: start.pos.clone() }, members };
     });
-    const sites = { lair: picked.lair, elites: picked.elites, gates: picked.gates, extractions: picked.extractions };
+    const sites = { lair: picked.lair, elites: picked.elites, gates: picked.gates, shafts: picked.shafts, extractions: picked.extractions };
     const rules = createBountyRules({ roster, sites, config: BOUNTY, emit: onRulesEvent });
     Object.assign(raid, {
       rules, roster, sites, teams,
@@ -518,7 +528,10 @@ function createRaidFlow(context) {
     });
     bots.begin({ roster, rules, teams, sites, rng, config: BOUNTY });
     props.begin(sites, { team: OWN, physics: context.physics });
-    return teams.find((team) => team.id === OWN).start;
+    const ours = teams.find((team) => team.id === OWN).start;
+    recentStarts.unshift(ours.pos.clone());
+    recentStarts.length = Math.min(recentStarts.length, 3);
+    return ours;
   }
 
   // setup: matchSetup() of the room that launched. Anything else (the boot's autostart options)
@@ -580,7 +593,7 @@ function createRaidFlow(context) {
     setState("playing");
     const where = locationLabel(raid.spawnPoint.pos.x, raid.spawnPoint.pos.z, raid.spawnPoint.pos.y);
     const mate = raid.mateId && raid.roster.get(raid.mateId);
-    hud.radio(`已插入${where ? " " + where : ""}。${mate ? `${mate.name}跟着你。` : ""}三处精英据点里藏着两把闸门密钥，Boss 在地下体育场`, 8);
+    hud.radio(`已插入${where ? " " + where : ""}。${mate ? `${mate.name}跟着你。` : ""}三处精英据点里藏着两把闸门密钥，Boss 在地下掩体，撤离点在地面`, 8);
   }
 
   // ---------------------------------------------------------------- downed, revived, dead
@@ -687,7 +700,7 @@ function createRaidFlow(context) {
     } else if (type === "item:picked" && mine && payload.kind === "key") {
       if (payload.by === PLAYER) {
         hud.warn("密钥到手");
-        hud.radio("去任意一个地堡入口，在终端按住 F 插入密钥。别的队伍不知道密钥在你手里", 7);
+        hud.radio("去任意一道地堡闸门：东侧入口下到 -1 层平台，或西缘台地的崖壁门。在闸门终端按住 F 插入密钥。别的队伍不知道密钥在你手里", 7);
       } else hud.radio(`${raid.roster.get(payload.by).name}拿到了闸门密钥`, 5);
     } else if (type === "item:dropped" && mine && payload.kind === "key") {
       hud.radio("闸门密钥掉了，就在倒下的位置", 5);
@@ -699,14 +712,14 @@ function createRaidFlow(context) {
       raid.gateOurs = true;
     } else if (type === "gate:opening") {
       hud.warn("地下闸门开启中");
-      hud.radio(raid.gateOurs ? `密钥已插入。${payload.seconds} 秒后四个入口同时打开，全图都听得到警报` : `有队伍插入了密钥。${payload.seconds} 秒后四个地堡入口同时打开`, 7);
+      hud.radio(raid.gateOurs ? `密钥已插入。${payload.seconds} 秒后八道闸门同时打开，全图都听得到警报` : `有队伍插入了密钥。${payload.seconds} 秒后八道地堡闸门同时打开`, 7);
     } else if (type === "gate:open") {
       hud.warn("地下闸门已开启");
-      hud.radio("四个地堡入口已打开。Boss 在地下体育场，杀掉它拿赏金核心", 7);
+      hud.radio("八道地堡闸门已打开。Boss 在地下掩体，杀掉它拿赏金核心", 7);
     } else if (type === "bounty:picked" && mine) {
       if (payload.by === PLAYER) raid.held++;
       hud.warn("赏金到手");
-      hud.radio("你的位置每 5 秒暴露一次。去本队撤离点，站满 10 秒", 6);
+      hud.radio(`你的位置每 5 秒暴露一次。从任意一个地堡出口冲回地面，去本队撤离点站满 ${BOUNTY.extraction.seconds} 秒`, 7);
     } else if (type === "bounty:dropped" && mine) {
       hud.radio("赏金掉了，谁都能捡", 5);
     } else if (type === "extract:started" && mine) {
@@ -731,6 +744,8 @@ function createRaidFlow(context) {
       const leaving = state.extracting.get(OWN);
       if (leaving) return `撤离中 · 还要守 ${Math.ceil((1 - leaving.progress) * BOUNTY.extraction.seconds)} 秒`;
       const carrier = raid.roster.get(ours[0].carrier);
+      // The way out is on the surface: from the bunker, any door up will do.
+      if (carrier.id === PLAYER && behindGates(raid.sites.gates, player.pos)) return `带着赏金冲回地面 · 撤离点在地面 ${metres(view.extraction.pos)}`;
       return carrier.id === PLAYER ? `带着赏金去本队撤离点 · ${metres(view.extraction.pos)}` : `护送${carrier.name}去本队撤离点`;
     }
     const theirs = state.bounties.find((bounty) => bounty.state === "carried");
@@ -738,10 +753,10 @@ function createRaidFlow(context) {
     const loose = state.bounties.find((bounty) => bounty.state === "ground");
     if (loose) return `${loose.name}在地上 · 去捡`;
     const door = closest(view.gate.points);
-    if (view.gate.state === "open") return player.pos.y < -2 ? `击杀 Boss · ${metres(state.boss.pos)}` : `从地堡入口下到地下体育场 · 最近入口 ${metres(door.pos)}`;
-    if (view.gate.state === "opening") return `闸门开启中 · ${Math.ceil(view.gate.left)} 秒 · 最近入口 ${metres(door.pos)}`;
+    if (view.gate.state === "open") return behindGates(raid.sites.gates, player.pos) ? `击杀 Boss · ${metres(state.boss.pos)}` : `穿过闸门下到地下掩体 · 最近闸门 ${metres(door.pos)}`;
+    if (view.gate.state === "opening") return `闸门开启中 · ${Math.ceil(view.gate.left)} 秒 · 最近闸门 ${metres(door.pos)}`;
     const holder = view.keys[0] && raid.roster.get(view.keys[0].carrier);
-    if (holder) return holder.id === PLAYER ? `把密钥插进地堡终端 · 最近入口 ${metres(door.pos)}` : `护送${holder.name}去地堡入口`;
+    if (holder) return holder.id === PLAYER ? `去最近的地堡闸门，把密钥插进终端 · ${metres(door.pos)}` : `护送${holder.name}去地堡入口`;
     const key = view.items.find((item) => item.kind === "key");
     if (key) return `闸门密钥在地上 · ${metres(key.pos)}`;
     const stronghold = closest(view.elites.filter((elite) => !elite.cleared));
@@ -771,7 +786,7 @@ function createRaidFlow(context) {
       else if (bounty.state === "carried") rows.push(bounty.team === OWN
         ? { id: bounty.id, name: bounty.name, text: bounty.carrier === PLAYER ? "在你手里" : `在${raid.roster.get(bounty.carrier).name}手里`, tone: "own" }
         : { id: bounty.id, name: bounty.name, text: `${teamName(bounty.team)}持有 · 上次暴露 ${far}`, tone: "hot" });
-      else rows.push({ id: bounty.id, name: bounty.name, text: view.gate.state === "open" ? `Boss 存活 · ${far}` : "Boss 在地下体育场", tone: "" });
+      else rows.push({ id: bounty.id, name: bounty.name, text: view.gate.state === "open" ? `Boss 存活 · ${far}` : "Boss 在地下掩体", tone: "" });
     }
     return rows;
   }

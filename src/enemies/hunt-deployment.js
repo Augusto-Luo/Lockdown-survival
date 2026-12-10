@@ -33,6 +33,10 @@ function equip(enemy, role) {
   enemy.issuedWeapon = ARSENAL.find(def => def.id === kit.primary);
   enemy.medical = kit.supplies.filter(item => item.id === "bandage" || item.id === "medkit").flatMap(item =>
     Array.from({ length: item.qty }, () => item.id));
+  // The rest of the kit a bot can use: armour kits between fights, grenades in them.
+  const count = id => kit.supplies.filter(item => item.id === id).reduce((sum, item) => sum + item.qty, 0);
+  enemy.repairs = count("armor_kit");
+  enemy.grenades = { flashbang: count("flashbang"), frag: count("frag") };
   enemy.weaponId = kit.primary;
   enemy.setWeapon?.(kit.primary);
   enemy.maxArmor = enemy.armorDurability = armor.durability;

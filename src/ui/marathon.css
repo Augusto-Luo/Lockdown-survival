@@ -1143,7 +1143,7 @@
 .bh-down-bar i { display: block; height: 100%; background: var(--mx-red); transform-origin: left; }
 .bh-big { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5, 5, 5, 0.5); }
 .bh-big[hidden] { display: none; }
-.bh-big-frame { position: relative; height: min(82vh, 92vw); aspect-ratio: 1100 / 1235; border: 1px solid var(--mx-faint); background: var(--mx-black); line-height: 0; }
+.bh-big-frame { position: relative; height: min(82vh, 92vw); aspect-ratio: 1100 / 1206; border: 1px solid var(--mx-faint); background: var(--mx-black); line-height: 0; }
 .bh-big canvas { width: 100%; height: 100%; }
 .bh-big header, .bh-big footer { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 16px; padding: 10px 14px; line-height: 1.2; background: rgba(5, 5, 5, 0.78); }
 .bh-big header { top: 0; justify-content: space-between; }

@@ -51,6 +51,10 @@ FOLD_STALE = 7.0
 POLY = load_boundary()
 STADIUM_ROOTS = ("25_V10_地下体育场", "UG_STADIUM")
 PLAY_CELL, DECOR_CELL = 32.0, 96.0
+# Draw calls, not triangles, set the frame time on a desktop GPU: the 32 m cells are only the first
+# sort. Play batches are then joined per material into MERGE_CELL squares, and a material with fewer
+# than SMALL_TRIS triangles on its level into SMALL_CELL squares (most materials are that small).
+MERGE_CELL, SMALL_CELL, SMALL_TRIS = 64.0, 128.0, 20000
 DECOR_SKIP_WORDS = ("座椅", "扶手", "栏杆", "护栏", "栏板", "窗框", "窗格", "格栅", "百叶", "分缝", "场线", "边线",
                     "端线", "中线", "发球", "标线", "编号", "螺栓", "灯罩", "灯杆", "排水", "检修", "铭牌", "标识",
                     "_座", "支座", "浮标", "警示线", "立柱", "柱脚", "竖梃", "支架", "横槽", "窗带", "rope", "踏步")
@@ -466,6 +470,36 @@ def is_open(pos, tris):
 # ---------------------------------------------------------------- batch fresh geometry
 batches = defaultdict(lambda: {"pos": [], "nrm": [], "uv": [], "idx": [], "count": 0, "has_uv": False})
 new_floors, new_ceilings, new_colliders = [], [], []
+# Underground visibility sets. The hall is sealed under the array yard: nothing on the surface can be
+# seen from inside it, and it cannot be seen from the surface. Triangles of the stadium and west-shaft
+# objects below the hall roof therefore go to batches of their own, so the game can drop a whole set by
+# where the camera is: level 1 "h" inside the hall shell, level 2 "u" in the shafts and corridors around
+# it (seen from both sides, always drawn). Batch names carry the letter: playh..., playu....
+HALL = None
+if any(f["stadium"] for f in fresh) and bpy.data.objects.get("H10_主馆整片基础地坪") is not None:
+    from ug_layout import Hall  # noqa: E402
+    HALL = Hall()
+UG_TOP = -0.9   # the underside of the hall roof is at -1.0
+UG_REACH = 16.0  # shafts, corridors and the cliff doorways lie within this of the hall shell
+
+
+def level_of(cent):
+    """0 surface, 1 inside the hall shell (hidden from the surface), 2 shafts and corridors around it
+    (always drawn). By triangle centre, whatever object it belongs to: the old stair wells count too."""
+    lv = np.zeros(len(cent), np.int8)
+    if HALL is None or not len(cent):
+        return lv
+    below = cent[:, 1] < UG_TOP
+    q = cent[:, [0, 2]] - HALL.C
+    s_, r_ = q @ HALL.A, q @ HALL.B
+
+    def within(m):
+        return (s_ > HALL.S0 - m) & (s_ < HALL.S1 + m) & (r_ > HALL.R0 - m) & (r_ < HALL.R1 + m)
+    lv[below & within(UG_REACH)] = 2
+    lv[below & within(0.05)] = 1
+    return lv
+
+
 phys_objects = 0
 for item in fresh:
     d, name = item["data"], item["name"]
@@ -473,6 +507,7 @@ for item in fresh:
     decor = not item["play"]
     cell = DECOR_CELL if decor else PLAY_CELL
     cent = pos[tris].mean(1)
+    level = level_of(cent)
     sheet = None
     for slot in (np.unique(mi) if item["render"] else []):
         sel = np.flatnonzero(mi == slot)
@@ -492,8 +527,9 @@ for item in fresh:
             backs = sheet
         cx = np.floor(cent[sel, 0] / cell).astype(int)
         cz = np.floor(cent[sel, 2] / cell).astype(int)
-        for key in set(zip(cx.tolist(), cz.tolist())):
-            part = sel[(cx == key[0]) & (cz == key[1])]
+        lv = level[sel]
+        for key in set(zip(cx.tolist(), cz.tolist(), lv.tolist())):
+            part = sel[(cx == key[0]) & (cz == key[1]) & (lv == key[2])]
             corners = (part[:, None] * 3 + np.arange(3)[None]).reshape(-1)
             p = pos[tris[part]].reshape(-1, 3)
             n = nrm[corners]
@@ -512,7 +548,7 @@ for item in fresh:
             uniq, inv = np.unique(q, axis=0, return_inverse=True)
             first = np.zeros(len(uniq), np.int64)
             first[inv.reshape(-1)] = np.arange(len(inv))
-            b = batches[(decor, key, mat)]
+            b = batches[(decor, key, mat, bool(need_uv))]
             b["pos"].append(p[first])
             b["nrm"].append(n[first])
             b["uv"].append(u[first] if need_uv else None)
@@ -545,15 +581,54 @@ for item in fresh:
 log(f"fresh batches {len(batches)}, physics objects {phys_objects}, colliders +{len(new_colliders)}")
 
 # ---------------------------------------------------------------- write geometry
+# the legacy runtime's own cells go into the same sort, so one material is one batch per square
+n_fresh = len(batches)
+TEXTURED = [("Texture" in json.dumps(m)) or i in RECIPE_PAINT for i, m in enumerate(gj["materials"])]
 for p in legacy_prims:
-    writer.add_primitive_mesh(p["name"], legacy_material_remap[p["material"]], p["pos"], p["nrm"], p["idx"], p["uv"])
-for (decor, key, mat), b in sorted(batches.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
-    pos = np.concatenate(b["pos"])
-    nrm = np.concatenate(b["nrm"])
-    idx = np.concatenate(b["idx"])
-    uv = np.concatenate([u for u in b["uv"] if u is not None]) if b["has_uv"] and all(u is not None for u in b["uv"]) else None
-    tag = "decor" if decor else "play"
-    writer.add_primitive_mesh(f"{tag}{key[0]}_{key[1]}_m{mat}", mat, pos, nrm, idx, uv)
+    mat = legacy_material_remap[p["material"]]
+    if p["uv"] is not None and not TEXTURED[mat]:
+        p["uv"] = None   # nothing samples it; without it the triangles join the fresh batch of the material
+    tri = p["idx"]
+    cent = p["pos"][tri].mean(1)
+    cx = np.floor(cent[:, 0] / PLAY_CELL).astype(int)
+    cz = np.floor(cent[:, 2] / PLAY_CELL).astype(int)
+    lv = level_of(cent)
+    for key in set(zip(cx.tolist(), cz.tolist(), lv.tolist())):
+        part = tri[(cx == key[0]) & (cz == key[1]) & (lv == key[2])]
+        used, inv = np.unique(part, return_inverse=True)
+        b = batches[(False, key, mat, p["uv"] is not None)]
+        b["pos"].append(p["pos"][used])
+        b["nrm"].append(p["nrm"][used])
+        b["uv"].append(p["uv"][used] if p["uv"] is not None else None)
+        b["idx"].append(inv.reshape(-1, 3) + b["count"])
+        b["count"] += len(used)
+        b["has_uv"] |= p["uv"] is not None
+level_tris = defaultdict(int)
+for (decor, key, mat, has_uv), b in batches.items():
+    if not decor:
+        level_tris[(key[2], mat, has_uv)] += sum(len(i) for i in b["idx"])
+merged = defaultdict(lambda: {"pos": [], "nrm": [], "uv": [], "idx": [], "count": 0})
+for (decor, key, mat, has_uv), b in sorted(batches.items(), key=lambda kv: kv[0]):
+    if decor:
+        mk = (True, 0, key[0], key[1], int(DECOR_CELL), mat, has_uv)
+    else:
+        size = MERGE_CELL if level_tris[(key[2], mat, has_uv)] > SMALL_TRIS else SMALL_CELL
+        step = int(size // PLAY_CELL)
+        mk = (False, key[2], key[0] // step, key[1] // step, int(size), mat, has_uv)
+    m = merged[mk]
+    m["pos"] += b["pos"]
+    m["nrm"] += b["nrm"]
+    m["uv"] += b["uv"]
+    m["idx"].append(np.concatenate(b["idx"]) + m["count"])
+    m["count"] += b["count"]
+for (decor, lv, cx, cz, size, mat, has_uv), m in sorted(merged.items(), key=lambda kv: kv[0]):
+    uv = np.concatenate(m["uv"]) if has_uv else None
+    tag = "decor" if decor else "play" + ("", "h", "u")[lv]
+    writer.add_primitive_mesh(f"{tag}{size}_{cx}_{cz}_m{mat}{'t' if has_uv else ''}", mat,
+                              np.concatenate(m["pos"]), np.concatenate(m["nrm"]), np.concatenate(m["idx"]), uv)
+log(f"batches: {n_fresh} fresh + {len(legacy_prims)} legacy primitives -> {len(batches)} cells -> {len(merged)} drawn "
+    f"(surface {sum(1 for k in merged if not k[0] and k[1] == 0)}, hall {sum(1 for k in merged if k[1] == 1)}, "
+    f"shafts {sum(1 for k in merged if k[1] == 2)}, decor {sum(1 for k in merged if k[0])})")
 
 gj.setdefault("extensionsUsed", [])
 if any("KHR_materials_emissive_strength" in m.get("extensions", {}) for m in gj["materials"]):
@@ -685,6 +760,13 @@ blend_path = bpy.data.filepath
 blend_sha = hashlib.sha256(open(blend_path, "rb").read()).hexdigest()
 out = dict(legacy_map)
 out["source"] = "lockdown-source/" + os.path.basename(blend_path)
+# the play ring is common.load_boundary() (legacy ring + the WG04 bump); bounds follow it
+out["boundary"] = [{"x": round(float(x), 3), "z": round(float(z), 3)} for x, z in POLY]
+out["bounds"] = {**legacy_map["bounds"],
+                 "minX": round(min(legacy_map["bounds"]["minX"], min(x for x, _ in POLY)), 4),
+                 "maxX": round(max(legacy_map["bounds"]["maxX"], max(x for x, _ in POLY)), 4),
+                 "minZ": round(min(legacy_map["bounds"]["minZ"], min(z for _, z in POLY)), 4),
+                 "maxZ": round(max(legacy_map["bounds"]["maxZ"], max(z for _, z in POLY)), 4)}
 # boxes outside the boundary ring or wholly inside another box of the same kind never touch anything
 colliders, pruned = prune_colliders(colliders, out["boundary"])
 log(f"colliders pruned (unreachable / redundant): {pruned} -> {len(colliders)}")
@@ -697,6 +779,14 @@ out["ladders"] = legacy_map["ladders"]
 out["navMinY"] = -15 if stadium_items else -5
 if out_stadium_box:
     out["undergroundStadium"] = {k: [round(v, 3) for v in out_stadium_box[k]] for k in ("min", "max")}
+    if HALL is not None:       # the hall shell in its own frame: the game culls by it (campus-level.js)
+        out["undergroundStadium"]["hall"] = {
+            "centre": [round(float(v), 3) for v in HALL.C], "axis": [round(float(v), 5) for v in HALL.A],
+            "across": [round(float(v), 5) for v in HALL.B],
+            "s": [round(HALL.S0, 2), round(HALL.S1, 2)], "r": [round(HALL.R0, 2), round(HALL.R1, 2)], "top": UG_TOP}
+    probe = (bpy.data.collections.get("UG_STADIUM") or {}).get("lockdown_probe")
+    if probe is not None:      # ug_layout.py: the point the game captures the hall's ambient light from
+        out["undergroundStadium"]["probe"] = [round(float(v), 2) for v in probe]
 out["build"] = {
     "pipeline": "tools/map/export_runtime.py (delta on legacy-runtime)",
     "sourceSHA256": blend_sha,

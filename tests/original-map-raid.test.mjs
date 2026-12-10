@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Group } from "../src/vendor/three-r180.js";
 import { addCampusOriginalSolids, createCampusFloorQuery, createCampusGroundField, createCampusRaidPoints } from "../src/world/campus-level.js";
 import { createCampusPhysics, insidePolygon } from "../src/world/campus-physics.js";
-import { isSafeGroundPoint, placeSquad } from "../src/raid/spawning.js";
+import { formationFits, isSafeGroundPoint, placeSquad } from "../src/raid/spawning.js";
 import { mountContainer } from "../src/raid/container-models.js";
 import { REGIONS } from "../src/world/regions.js";
 import { zoneAt } from "../src/world/region-query.js";
@@ -13,28 +13,40 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { chooseMatchSites, clearDisc } from "../src/match/sites.js";
 import { createRandom } from "../src/core/random.js";
 import { LOOT } from "../src/raid/items.js";
+import { behindGates } from "../src/match/gates.js";
+import { BUNKER_ROOMS, bunkerRoomAt } from "../src/world/bunker-rooms.js";
 
 const asset = (name) => JSON.parse(readFileSync(new URL(`../public/campus/${name}`, import.meta.url), "utf8"));
 const map = asset("map.json");
 addCampusOriginalSolids(map);
 const query = createCampusFloorQuery(map, map.bounds);
-const { playerStarts, gates, hall, lootPoints } = createCampusRaidPoints(query);
+const { playerStarts, gates, shafts, hall, lootPoints } = createCampusRaidPoints(query);
 const field = createCampusGroundField(query, map.bounds);
 
 test("official campus arena has clear insertion, bunker door, hall and loot positions", () => {
   assert.equal(map.shelters.length, map.build.shelters);
   assert.ok(playerStarts.length >= 12);
   assert.ok(lootPoints.length >= 30 && lootPoints.length <= 40);
-  // four bunker doors on the surface, each with the frame its gate closes
-  assert.equal(gates.length, 4);
+  // eight bunker gates: the east four on the -1 landing of their shafts (street door and first
+  // flight open), the west four in the cliff doors at terrace level; each with the frame its leaf
+  // closes and a terminal in front of it
+  assert.deepEqual(gates.map((gate) => gate.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
   for (const gate of gates) {
-    assert.ok(gate.pos.y > 0 && gate.door.maxY - gate.door.minY > 2, gate.id);
+    if (gate.side === "east") assert.ok(gate.pos.y < -3.2 && gate.pos.y > BOUNTY.gate.belowY && !gate.behind, gate.id);
+    else assert.ok(gate.pos.y > -3.2 && gate.pos.y < -2 && gate.behind, `${gate.id} on the terrace, with its passage behind`);
+    assert.ok(gate.door.maxY - gate.door.minY > 2, gate.id);
+    assert.equal(behindGates(gates, gate.pos), false, `${gate.id}: the terminal is in front of the gates`);
     const mid = { x: (gate.door.a[0] + gate.door.b[0]) / 2, z: (gate.door.a[1] + gate.door.b[1]) / 2 };
     assert.ok(Math.hypot(gate.pos.x - mid.x, gate.pos.z - mid.z) < BOUNTY.gate.range, `${gate.id}: the terminal is within reach of the door`);
   }
-  // the hall floor, where the lair and the ways out are dealt
-  assert.ok(hall.length >= 150, `hall points ${hall.length}`);
-  assert.ok(hall.every((point) => point.pos.y < -12 && zoneAt(point.pos.x, point.pos.z, point.pos.y)?.code === BOUNTY.lairZone));
+  // the floor of the rooms that can hold the Boss squad, where the lair is dealt
+  const lairRooms = BUNKER_ROOMS.filter((room) => room.lair).map((room) => room.code);
+  for (const code of lairRooms) assert.ok(hall.filter((point) => point.room === code).length >= 40, `lair floor in ${code}`);
+  assert.ok(hall.every((point) => point.pos.y < -12 && zoneAt(point.pos.x, point.pos.z, point.pos.y)?.code === BOUNTY.lairZone &&
+    bunkerRoomAt(point.pos.x, point.pos.z, point.pos.y)?.code === point.room && lairRooms.includes(point.room)));
+  // a crate in six of the bunker's rooms
+  const bunkerCrates = lootPoints.filter((point) => zoneAt(point.pos.x, point.pos.z, point.pos.y)?.code === "UG");
+  assert.equal(new Set(bunkerCrates.map((point) => bunkerRoomAt(point.pos.x, point.pos.z, point.pos.y)?.code)).size, 6);
   for (const point of [...playerStarts, ...gates, ...hall, ...lootPoints]) {
     assert.ok(query.isClear(point.pos.x, point.pos.y, point.pos.z, 0.4, 1.8), point.label || point.id);
   }
@@ -50,8 +62,9 @@ test("each region has an insertion and appropriately stocked searchable fixtures
     // The two authored cases mounted directly by createCampusLevel.
     ...[[-89, -14], [-56, 15]].map(([x, z]) => ({ pos: query.findSupport(x, z, 1, 0.38, 3) })),
   ];
-  // every surface region has an insertion; nobody starts in the hall
-  assert.deepEqual(new Set(playerStarts.map(regionOf)), new Set(REGIONS.zones.map((region) => region.code)));
+  // every surface region has an insertion but W2, the sunken terrace in front of the four west
+  // doors (no spot on it is 30 m clear of them); nobody starts in the hall
+  assert.deepEqual(new Set(playerStarts.map(regionOf)), new Set(REGIONS.zones.map((region) => region.code).filter((code) => code !== "W2")));
   assert.deepEqual(new Set(lootPoints.map(regionOf)), new Set(regions));
   assert.deepEqual(new Set(Object.keys(BOUNTY.zoneTiers)), new Set(regions));
   const areaByTier = [0, 0, 0], cratesByTier = [0, 0, 0];
@@ -109,8 +122,10 @@ test("every original raid point is safe and reachable from every spawn", (t) => 
   const fits = (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos);
   for (let seed = 1; seed <= 24; seed++) {
     const sites = chooseMatchSites({
-      starts: playerStarts, candidates: reachable, hall, gates, rng: createRandom(seed),
-      zoneOf: (pos) => zoneAt(pos.x, pos.z, pos.y)?.code, lairFits: fits,
+      starts: playerStarts, candidates: reachable, hall, gates, shafts, rng: createRandom(seed),
+      zoneOf: (pos) => zoneAt(pos.x, pos.z, pos.y)?.code, squadFits: fits,
+      lairFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos, BOUNTY.lairClear) &&
+        formationFits(physics, pos, BOUNTY.garrison.bossSquad.length),
     });
     assert.deepEqual(sites.elites.map((site) => site.zone), BOUNTY.elites.zones);
     assert.equal(sites.elites.filter((site) => site.key).length, BOUNTY.elites.keys);
@@ -121,13 +136,16 @@ test("every original raid point is safe and reachable from every spawn", (t) => 
       for (const goal of goals) assert.ok(physics.nav.canReach(team.start.pos, goal.pos), `seed ${seed}: ${team.start.label} -> ${goal.id || goal.zone}`);
     }
     for (const exit of sites.extractions) {
-      assert.ok(Math.hypot(exit.pos.x - sites.lair.pos.x, exit.pos.z - sites.lair.pos.z) >= BOUNTY.extraction.clearOfLair * 0.5, `seed ${seed}: ${exit.id} clear of the lair`);
-      assert.ok(exit.pos.y < -12, `seed ${seed}: ${exit.id} is in the hall`);
+      assert.ok(exit.pos.y > -2 && zoneAt(exit.pos.x, exit.pos.z, exit.pos.y)?.code !== "UG", `seed ${seed}: ${exit.id} is on the surface`);
+      assert.ok(fits(exit.pos), `seed ${seed}: room for a squad at ${exit.id}`);
+      for (const shaft of shafts) assert.ok(Math.hypot(exit.pos.x - shaft.door.x, exit.pos.z - shaft.door.z) >= BOUNTY.extraction.clearOfShafts, `seed ${seed}: ${exit.id} clear of ${shaft.id}`);
     }
     // whatever way the formation is turned
     for (let turn = 0; turn < 6; turn++) {
       const rng = createRandom(seed * 31 + turn), from = sites.teams[0].start.pos;
-      const boss = placeSquad([sites.lair], from, rng, physics, { size: BOUNTY.garrison.bossSquad.length, minPlayerDistance: 20 });
+      // The Boss squad is deployed with no distance to anyone (deploySquad): an insertion can sit
+      // on the slab right above the lair.
+      const boss = placeSquad([sites.lair], from, rng, physics, { size: BOUNTY.garrison.bossSquad.length, minPlayerDistance: 0 });
       assert.equal(boss.length, BOUNTY.garrison.bossSquad.length, `seed ${seed}: room for the Boss squad in the hall`);
       for (const site of sites.elites) {
         const squad = placeSquad([site], from, rng, physics, { size: BOUNTY.garrison.eliteSquad.length, minPlayerDistance: 15 });

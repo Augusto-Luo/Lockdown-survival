@@ -664,6 +664,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
   function finishTravel() {
     wakeFeet();
     m.hunt.moving = false;
+    m.hunt.footing = null; // it moves under physics now: the last travel node no longer joins it up
     m.path = null;
     m.hasGoal = false;
     m.modeSeen = null;

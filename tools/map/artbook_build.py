@@ -42,8 +42,9 @@ data = {
         **{k: regions["underground"][k] for k in ("code", "name", "tag", "src")},
         "corners": stadium["corners"],
         "entries": stadium["entries"],
-        "sectors": [{"code": s["code"], "name": names.get(s["code"], s["name"]), "light": s["light"],
-                     "corners": s["corners"], "cover": s["cover"]} for s in style["stadiumSectors"]],
+        # rooms of the hall (tools/map/ug_layout.py); the book prints them as UG-<code>
+        "sectors": [{"code": s["code"].replace("UG-", ""), "name": names.get(s["code"], s["name"]), "tag": s.get("tag", ""),
+                     "light": s["light"], "corners": s["corners"], "cover": s["cover"]} for s in style["stadiumSectors"]],
     },
     "signs": [{"code": s["code"], "x": s["x"], "z": s["z"], "building": s["building"]} for s in style["signs"]],
     "stats": {

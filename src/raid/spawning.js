@@ -18,6 +18,18 @@ export function chooseSpawnPoint(points, rng, physics) {
   return { ...chosen, pos: chosen.pos.clone() };
 }
 
+// True when a squad of `size` takes up placeSquad's formation around `pos` however it is turned
+// (`turns` evenly spaced turns): the bunker rooms are full of cover, and a clear disc alone let
+// spots through where some turns of the formation hit a crate.
+export function formationFits(physics, pos, size, turns = 24) {
+  for (let turn = 0; turn < turns; turn++) {
+    let calls = 0;
+    const rng = () => (calls++ === 0 ? 0 : turn / turns); // the one centre, then this turn
+    if (placeSquad([{ pos }], pos, rng, physics, { size, minPlayerDistance: 0 }).length !== size) return false;
+  }
+  return true;
+}
+
 // A formation of `size` valid, separated positions around one candidate, clear of `playerPos`.
 export function placeSquad(candidates, playerPos, rng, physics, options = {}) {
   const size = options.size ?? 3;

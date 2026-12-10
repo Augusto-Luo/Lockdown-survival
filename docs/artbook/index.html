@@ -71,7 +71,7 @@ footer{font-size:13px;color:var(--mute)}
 <header class="band top"><div class="wrap">
   <div>
     <h1>Lockdown 全图区域设定集</h1>
-    <p>地图已补全到 campus 全量，游玩区内做了 Marathon 风格化改造。本册把游玩区切成 12 个大区和 1 个地下体育场，再钉出具体地点，供团队对齐命名。下面的名字都是工作名，定名请写在最后的命名对齐表里。</p>
+    <p>地图已补全到 campus 全量，游玩区内做了 Marathon 风格化改造。本册把游玩区切成 12 个大区和 1 个地下掩体，再钉出具体地点，供团队对齐命名。下面的名字都是工作名，定名请写在最后的命名对齐表里。</p>
   </div>
   <div>
     <div class="figs" id="figs"></div>
@@ -90,9 +90,9 @@ footer{font-size:13px;color:var(--mute)}
 </div></section>
 
 <section class="band dark" id="ug-sec"><div class="wrap">
-  <h2>地下体育场 · 四色分区</h2>
-  <p class="mute">相机放在顶板下方（y −4 m）向下看并旋转到大厅长轴。每个色区对应一个场地组和一部入口楼梯：顶棚灯带、墙面色带、地面大号编号和掩体都按大厅自身坐标系布置。</p>
-  <div class="ugbox"><svg id="ug" role="img" aria-label="地下体育场平面"></svg></div>
+  <h2>地下掩体 · 九个房间、两条侧廊</h2>
+  <p class="mute">相机放在顶板下方（y −4 m）向下看并旋转到大厅长轴。球场已清空，大厅改成设施：东墙四部梯井 UG01–04、西墙四部梯井 WG01–04 各通一条侧廊，两廊之间由北向南是北库、机修间与实验室、核心库（两翼为泵房和中控室）、营房与配电室、装卸坞，中轴走廊把南北两端接到核心库。每个房间一种灯色，墙面色带、门框灯和地面编号跟着走。</p>
+  <div class="ugbox"><svg id="ug" role="img" aria-label="地下掩体平面"></svg></div>
   <div class="sects" id="sects"></div>
 </div></section>
 
@@ -144,7 +144,7 @@ function build(D) {
   const zoneOf = Object.fromEntries(zones.map((z) => [z.code, z]));
   const playArea = area(D.boundary);
   // ---- figures
-  const figs = [[fmt(playArea), "游玩区面积 m²"], [zones.length + " + 1", "大区 + 地下体育场"], [sites.length, "具名地点"],
+  const figs = [[fmt(playArea), "游玩区面积 m²"], [zones.length + " + 1", "大区 + 地下掩体"], [sites.length, "具名地点"],
     [D.stats.facades, "改造立面段"], [D.stats.numerals, "立面大号编号"], [D.stats.roofModules, "屋顶设备模块"],
     [D.stats.cuts, "体块切削"], [D.stats.bridges + " + " + D.stats.curtainWalls, "新增连廊 + 幕墙"], [fmt(Math.round(D.stats.groundArea)), "地面找平 m²"]];
   $("#figs").innerHTML = figs.map(([v, l]) => `<div class="fig"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
@@ -196,7 +196,7 @@ function build(D) {
     r.addEventListener("pointerleave", hideTip);
   }
   // layer toggles
-  const layers = [["大区", [gZ, gL]], ["地点", [gS]], ["立面编号", [gF]], ["地下体育场轮廓", [gUG]]];
+  const layers = [["大区", [gZ, gL]], ["地点", [gS]], ["立面编号", [gF]], ["地下掩体轮廓", [gUG]]];
   $("#layers").innerHTML = layers.map(([n], i) => `<button class="chip" type="button" aria-pressed="true" data-i="${i}">${n}</button>`).join("") + `<button class="chip solid" type="button" id="reset">全图</button>`;
   $("#layers").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -249,8 +249,9 @@ function build(D) {
   }
   for (const e of ug.entries) {
     const [u, v] = toU([e.x, e.z]);
-    el("rect", {x: u - 4.6, y: v - 5.4, width: 9.2, height: 3.6, fill: "#14C2B3"}, us);
-    const t = el("text", {x: u, y: v - 3.0, "font-size": 2.6, "text-anchor": "middle", "font-family": "Barlow Condensed, sans-serif", "font-weight": 700, fill: "#101113", "dominant-baseline": "central"}, us); t.textContent = e.code;
+    const west = e.code.startsWith("WG");     // west doors are labelled below the hall, east doors above
+    el("rect", {x: u - 4.6, y: west ? v + 1.8 : v - 5.4, width: 9.2, height: 3.6, fill: "#14C2B3"}, us);
+    const t = el("text", {x: u, y: west ? v + 4.2 : v - 3.0, "font-size": 2.6, "text-anchor": "middle", "font-family": "Barlow Condensed, sans-serif", "font-weight": 700, fill: "#101113", "dominant-baseline": "central"}, us); t.textContent = e.code;
   }
   $("#sects").innerHTML = ug.sectors.map((s) => { const ent = ug.entries.slice().sort((a, b) => { const c = centroid(s.corners); return Math.hypot(a.x - c[0], a.z - c[1]) - Math.hypot(b.x - c[0], b.z - c[1]); })[0];
     return `<div class="sc" style="--c:${esc(s.light)}"><span class="code">UG-${esc(s.code)}</span><p><b>${esc(s.name)}</b></p><p class="mute">主灯色 ${esc(s.light)} · 掩体 ${s.cover} 组 · 就近入口 ${esc(ent.code)}</p></div>`; }).join("");
@@ -280,7 +281,7 @@ function build(D) {
   const rows = [
     ...zones.map((z) => ({id: z.code, level: "大区", name: z.name, src: z.src, at: centroid(z.poly), c: COL[z.color]})),
     {id: "UG", level: "大区", name: ug.name, src: ug.src, at: centroid(ug.corners), c: "#E7E5DC"},
-    ...ug.sectors.map((s) => ({id: "UG-" + s.code, level: "分区", name: s.name, src: "H10_05_标准球场与场线 · MX_UG" + s.code, at: centroid(s.corners), c: s.light})),
+    ...ug.sectors.map((s) => ({id: "UG-" + s.code, level: "分区", name: s.name, src: "tools/map/ug_layout.py · " + (s.tag || "MX_UG"), at: centroid(s.corners), c: s.light})),
     ...sites.map((s) => ({id: s.id, level: "地点", name: s.name, src: s.src, at: s.at, c: COL[zoneOf[s.zone].color]})),
   ];
   const tb = $("#sheet tbody");

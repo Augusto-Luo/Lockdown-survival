@@ -46,6 +46,9 @@ export function chooseTarget(enemy, context, order) {
         dx * Math.sin(enemy.yaw) + dz * Math.cos(enemy.yaw) < -0.17 * Math.hypot(dx, dz)) continue;
     let score = dist * (body === target ? 0.72 : 1);
     if (aiming || threatening || body === order) score *= 0.25;
+    // Against the garrison a duo focuses fire: what the partner is already shooting comes first.
+    if (enemy.hunter && !companion && !body.hunter && match.roster.members(enemy.hunter.team).some(member =>
+      member.body !== enemy && member.body.alive && member.body.hunt?.target === body)) score *= 0.35;
     if (body.squadRole === "leader" && enemy.hunt.plan === "hunt") score *= 0.08;
     if (!match.rules.isUp(other.id)) score += 100000;
     candidates.push({ body, score });

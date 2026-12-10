@@ -14,6 +14,8 @@
 //
 // Hand corrections live in scripts/collision-fixes.json: boxes to drop or trim by id and bounds.
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
 import { addCampusOriginalSolids, CAMPUS_ARENA } from "../src/world/campus-level.js";
@@ -21,7 +23,10 @@ import { locationLabel, zoneAt } from "../src/world/region-query.js";
 import { carveBallistic } from "../src/world/map-cuts.js";
 
 const APPLY = process.argv.includes("--apply");
-const folder = new URL("../public/campus/", import.meta.url);
+// LOCKDOWN_RUNTIME_DIR (absolute, or relative to the working directory) points at a staged export
+const folder = process.env.LOCKDOWN_RUNTIME_DIR
+  ? pathToFileURL(resolve(process.env.LOCKDOWN_RUNTIME_DIR) + "/")
+  : new URL("../public/campus/", import.meta.url);
 const fixesUrl = new URL("collision-fixes.json", import.meta.url);
 const text = readFileSync(new URL("map.json", folder), "utf8");
 const map = JSON.parse(text);
@@ -580,7 +585,7 @@ log(`walk check after prune: ${reach.nodes.length / 3} -> ${after.nodes.length /
 if (after.nodes.length !== reach.nodes.length) throw new Error("pruning changed where a body can walk");
 
 }
-if (!CONFINED) writeFileSync(new URL("../public/campus/collision-audit.json", import.meta.url), `${JSON.stringify(report, null, 1)}\n`);
+if (!CONFINED) writeFileSync(new URL("collision-audit.json", folder), `${JSON.stringify(report, null, 1)}\n`);
 if (CONFINED) writeFileSync("/private/tmp/claude-502/s/874999666970/scratchpad/br/only-fill.json", JSON.stringify({ filled, lost: report.cutOff }));
 if (APPLY && !CONFINED) {
   map.colliders = keptBoxes;

@@ -1,6 +1,6 @@
 {
   "pipeline": "tools/map/export_runtime.py (delta on legacy-runtime)",
-  "sourceSHA256": "cc615ff4ea128e1e4d9f9d5f83e9b720c2c2e390ba5ff20402d307c7baa932ce",
+  "sourceSHA256": "58df6a1f1f805884f4cc5325b90dc6a882bf576126c36f80f5495a0bbd5912d5",
   "legacySourceSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277",
   "legacyModelSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
   "runtimeAdaptation": {
@@ -8,7 +8,7 @@
     "script": "tools/map/export_runtime.py",
     "reason": "Full campus restored around the Lockdown play polygon; perimeter walls removed; underground stadium joined; Marathon-style restyle of the play area.",
     "upstreamGLBSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
-    "modelSHA256": "a233cafe2e447bb6a945f6a82a08a870bcf476ba54b155bae361e06d3b62f16d",
+    "modelSHA256": "83a11891c1f36e4d433d5c3090b931cd5c5c02d6fb6f3d0734d20b17ab21295f",
     "legacy": {
       "id": "r05-east-ladder-clearance-v1",
       "script": "scripts/adapt-upperdeck.py",
@@ -47,18 +47,18 @@
     }
   },
   "prunedColliders": {
-    "outside": 22,
-    "contained": 1197
+    "outside": 15,
+    "contained": 1326
   },
-  "keptLegacyObjects": 4458,
-  "replacedLegacyObjects": 2463,
-  "freshObjects": 4791,
+  "keptLegacyObjects": 4457,
+  "replacedLegacyObjects": 2464,
+  "freshObjects": 5544,
   "freshTreeInstances": 272,
-  "legacyTrianglesCut": 257280,
-  "collisionBoxes": 22097,
-  "floorTriangleCount": 73784,
-  "ceilingTriangleCount": 16807,
+  "legacyTrianglesCut": 257328,
+  "collisionBoxes": 25518,
+  "floorTriangleCount": 73990,
+  "ceilingTriangleCount": 18265,
   "shelters": 46,
-  "bytes": 64189808,
-  "modelSHA256": "a233cafe2e447bb6a945f6a82a08a870bcf476ba54b155bae361e06d3b62f16d"
+  "bytes": 63931880,
+  "modelSHA256": "83a11891c1f36e4d433d5c3090b931cd5c5c02d6fb6f3d0734d20b17ab21295f"
 }

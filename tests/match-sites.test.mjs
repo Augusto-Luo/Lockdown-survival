@@ -2,20 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { addCampusOriginalSolids, createCampusFloorQuery, createCampusGroundField, createCampusRaidPoints } from "../src/world/campus-level.js";
-import { chooseMatchSites, spreadStarts } from "../src/match/sites.js";
+import { chooseMatchSites, spreadStarts, offSegment } from "../src/match/sites.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { zoneAt, locationLabel } from "../src/world/region-query.js";
 import { createRandom } from "../src/core/random.js";
+import { bunkerRoomAt } from "../src/world/bunker-rooms.js";
+import { behindGates } from "../src/match/gates.js";
 
 const map = JSON.parse(readFileSync(new URL("../public/campus/map.json", import.meta.url), "utf8"));
 addCampusOriginalSolids(map);
 const query = createCampusFloorQuery(map, map.bounds);
-const { playerStarts, gates, hall } = createCampusRaidPoints(query);
+const { playerStarts, gates, shafts, hall } = createCampusRaidPoints(query);
 const field = createCampusGroundField(query, map.bounds);
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const zoneOf = (pos) => zoneAt(pos.x, pos.z, pos.y)?.code;
 const pick = (seed) => chooseMatchSites({
-  starts: playerStarts, candidates: field, hall, gates, zoneOf,
+  starts: playerStarts, candidates: field, hall, gates, shafts, zoneOf,
   labelOf: (pos) => locationLabel(pos.x, pos.z, pos.y), rng: createRandom(seed),
 });
 
@@ -57,21 +59,46 @@ test("one elite squad per surface zone, two of them keyed, each with its own per
   assert.equal(perks.size, Object.keys(BOUNTY.perks).length, "every perk turns up");
 });
 
-test("the Boss and every team's way out are in the hall, apart from each other; the four doors are passed through", () => {
-  const lairs = new Set();
+test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all eight bunker doors, the strongholds and each other", () => {
+  const lairs = new Set(), rooms = new Set(), exits = new Set();
+  assert.deepEqual(shafts.map((shaft) => shaft.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
+  // every way up has its gate, and comes out in front of it
+  for (const shaft of shafts) {
+    assert.equal(shaft.gate, shaft.id);
+    assert.ok(shaft.inside && !behindGates(gates, shaft.inside) && !behindGates(gates, shaft.door), shaft.id);
+  }
+  const { clearOfShafts, nearShafts, clearOfElites, clearRun, apart } = BOUNTY.extraction;
   for (let seed = 1; seed <= 40; seed++) {
     const sites = pick(seed);
     assert.equal(zoneOf(sites.lair.pos), "UG");
+    const room = bunkerRoomAt(sites.lair.pos.x, sites.lair.pos.z, sites.lair.pos.y);
+    assert.ok(room?.lair, `seed ${seed}: the Boss in ${room?.code}`);
+    rooms.add(room.code);
     assert.deepEqual(sites.extractions.map((point) => point.team), BOUNTY.teams.map((team) => team.id));
+    const runs = [];
     for (const [index, point] of sites.extractions.entries()) {
-      assert.equal(zoneOf(point.pos), "UG");
-      assert.ok(flat(point.pos, sites.lair.pos) >= BOUNTY.extraction.clearOfLair, `seed ${seed}`);
-      for (const other of sites.extractions.slice(index + 1)) assert.ok(flat(point.pos, other.pos) >= BOUNTY.extraction.apart, `seed ${seed}`);
+      assert.notEqual(zoneOf(point.pos), "UG");
+      assert.ok(point.pos.y > -2, `seed ${seed}: ${point.id} on the surface`);
+      const door = shafts.reduce((best, shaft) => !best || flat(shaft.door, point.pos) < flat(best.door, point.pos) ? shaft : best, null).door;
+      const run = flat(door, point.pos);
+      assert.ok(run >= clearOfShafts && run <= nearShafts, `seed ${seed}: ${point.id} ${run.toFixed(0)} m from the nearest door`);
+      runs.push(run);
+      for (const elite of sites.elites) {
+        assert.ok(flat(point.pos, elite.pos) >= clearOfElites, `seed ${seed}: ${point.id} clear of ${elite.zone}`);
+        assert.ok(offSegment(elite.pos, door, point.pos) >= clearRun, `seed ${seed}: the run home to ${point.id} passes ${elite.zone}`);
+      }
+      for (const other of sites.extractions.slice(index + 1)) assert.ok(flat(point.pos, other.pos) >= apart, `seed ${seed}`);
+      assert.match(point.label, /^本队撤离点/);
+      exits.add(`${Math.round(point.pos.x / 18)},${Math.round(point.pos.z / 18)}`);
     }
-    assert.deepEqual(sites.gates.map((gate) => gate.id), ["UG01", "UG02", "UG03", "UG04"]);
+    assert.ok(Math.max(...runs) - Math.min(...runs) <= 40, `seed ${seed}: fair runs ${runs.map(Math.round)}`);
+    assert.deepEqual(sites.gates.map((gate) => gate.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
+    assert.equal(sites.shafts.length, 8);
     lairs.add(`${Math.round(sites.lair.pos.x / 8)},${Math.round(sites.lair.pos.z / 8)}`);
   }
   assert.ok(lairs.size >= 10, "the Boss moves around the hall");
+  assert.deepEqual([...rooms].sort(), ["UG-C", "UG-N", "UG-S"], "and through all three rooms that can hold it");
+  assert.ok(exits.size >= 25, `the ways out move around the map (${exits.size})`);
 });
 
 test("when the map cannot give the asked spread, the widest starts are used", () => {

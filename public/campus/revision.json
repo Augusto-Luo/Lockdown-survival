@@ -1,15 +1,15 @@
 {
   "revision": "lockdown-full-campus-marathon-v2-fold",
   "source": "lockdown-source/lockdown-fold.blend",
-  "sourceSHA256": "cc615ff4ea128e1e4d9f9d5f83e9b720c2c2e390ba5ff20402d307c7baa932ce",
+  "sourceSHA256": "58df6a1f1f805884f4cc5325b90dc6a882bf576126c36f80f5495a0bbd5912d5",
   "files": {
-    "campus.glb": "a233cafe2e447bb6a945f6a82a08a870bcf476ba54b155bae361e06d3b62f16d",
-    "map.json": "0abd3fa29ef77a2b0afbb8372463f1a0a950bed9f8130cc97aa521e40f79a8a7",
-    "floor-sources.json": "d951100879a79d4f4111f292d0c6f61da1ed33c9337e33e310d3512cd1a0025f",
-    "build-report.json": "2f4976ae50c41bd3f5344f17a42ce11afc078071c8742ac6dd3c1f6b1b09196f",
-    "ballistic.json": "23186508b81687e711996664bc52334ef29da41825dd96f2c38b77559c2b669e",
-    "collision-audit.json": "1da8654fc6c194d5192790dc01110757e7f074ee15210e46d961aeab95355737",
-    "nav.bin": "ed3f3fe39e591c6942669a31ab4c2551ba8f31820d3466d6e354b07f342e782a"
+    "campus.glb": "83a11891c1f36e4d433d5c3090b931cd5c5c02d6fb6f3d0734d20b17ab21295f",
+    "map.json": "d1de5651ad6031833861023969e0cd59a97e7cef1b3425289bd0e1bb9e5d68ed",
+    "floor-sources.json": "49fa13dff5e17fbf6170d2ab6d0ef08df57785caeb8f9d7f998faee589297ced",
+    "build-report.json": "473600b6ab4216ce49833b86487e8bef88fe49e30cb3036bbd2cd49c9e3dc92c",
+    "ballistic.json": "14c8ffbe012319463edc87b219b7832bbdca1cb3353a7d8090271d8459ffac65",
+    "collision-audit.json": "240b1ff9e78236fa8f03f56c40a6473173b0d86fa5b79892047541e742c600cd",
+    "nav.bin": "33ebcc0062794f15324dcf0daefd801836672290bc8dd85fd2a445944ee1e49e"
   },
   "runtimeAdaptation": "lockdown-full-campus-marathon-v2-fold",
   "upstreamGLBSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690"

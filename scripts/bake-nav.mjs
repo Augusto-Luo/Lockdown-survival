@@ -7,12 +7,17 @@
 // The graph is tied to the map.json text (hash) and to the nav parameters
 // (signature); a mismatch at boot falls back to the normal build.
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
 import { addCampusOriginalSolids, CAMPUS_ARENA } from "../src/world/campus-level.js";
 import { decodeCampusNav, encodeCampusNav, hashText } from "../src/world/campus-nav.js";
 
-const folder = new URL("../public/campus/", import.meta.url);
+// LOCKDOWN_RUNTIME_DIR (absolute, or relative to the working directory) points at a staged export
+const folder = process.env.LOCKDOWN_RUNTIME_DIR
+  ? pathToFileURL(resolve(process.env.LOCKDOWN_RUNTIME_DIR) + "/")
+  : new URL("../public/campus/", import.meta.url);
 const text = readFileSync(new URL("map.json", folder), "utf8");
 // the same config the runtime hands createCampusPhysics (campus-level.js, runtime.js)
 const map = JSON.parse(text);

@@ -135,8 +135,8 @@ export function createPrepUI(context, { session, onBack, menus }) {
             <li><b>插入</b><span>三支双人队从相距最远的三处进场</span></li>
             <li><b>夺钥</b><span>${elites.zones.length} 处精英据点里有 ${elites.keys} 把${BOUNTY_NAMES.key}，每处还掉一种全队特性。这一段没有任何播报</span></li>
             <li><b>开闸</b><span>把密钥插进任一地堡终端，${gate.openSeconds} 秒后四个入口同时打开，全图警报</span></li>
-            <li><b>地下</b><span>击杀地下体育场的 Boss 掉${BOUNTY_NAMES.boss}，持有者每 ${BOUNTY.bounty.revealEvery} 秒在地图上现形</span></li>
-            <li class="hot"><b>撤离</b><span>带着赏金在本队的地下撤离点站满 ${extraction.seconds} 秒。别的队伍看不到你的撤离点</span></li>
+            <li><b>地下</b><span>击杀地下掩体的 Boss 掉${BOUNTY_NAMES.boss}，持有者每 ${BOUNTY.bounty.revealEvery} 秒在地图上现形</span></li>
+            <li class="hot"><b>撤离</b><span>带着赏金从任意一个地堡出口冲回地面，在本队的地面撤离点站满 ${extraction.seconds} 秒。别的队伍看不到你的撤离点</span></li>
           </ol>
           <ol class="mx-risks mx-squads">
             ${state.squads.map((squad) => `<li data-level="${squad.id === ownId ? 1 : 3}"><i>${squad.id === ownId ? "◆" : "▲"}</i><b>${squad.name}</b><span>${squad.callsign}</span><p>${squad.seats.map((seat) => seat.player ? escape(state.players[seat.player].name) : `${BOUNTY.archetypes[seat.bot.archetype].name}（AI）`).join(" + ")}。${squad.id === ownId ? "你的小队，你来决定先打哪处据点。" : OPENING[squad.opening] || OPENING.elite}</p></li>`).join("")}

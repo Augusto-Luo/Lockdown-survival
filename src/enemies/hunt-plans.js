@@ -1,6 +1,8 @@
 import { Vector3 } from "../vendor/three-r180.js";
 import { groundPoint } from "./tactical-navigation.js";
 import { nearestTo } from "./hunt-navigation.js";
+import { behindGates } from "../match/gates.js";
+import { offSegment } from "../match/sites.js";
 
 const point = p => new Vector3().copy(p);
 const go = (plan, pos, speed, extra) => ({ plan, destination: pos && point(pos), travelSpeed: speed, hold: false, watch: null, interact: null, ...extra });
@@ -51,6 +53,58 @@ function holdPost(enemy, plan, subject, distance, speed = 2.2) {
   return go(plan, post(enemy, subject, distance), speed, { hold: true, watch: point(subject) });
 }
 
+// A surface garrison body: an elite squad or a patrol, not a hunter and not the Boss's hall.
+const surfaceGarrison = body => !!body && !body.hunter && !!body.hunt && body.squadId !== "lair";
+const eliteBody = body => surfaceGarrison(body) && typeof body.squadId === "string" && body.squadId.startsWith("elite-");
+// Hurt or with broken armour, and still carrying what fixes it.
+export function needsCare(body) {
+  return body.hp < body.maxHp * 0.75 && body.medical?.length > 0 ||
+    body.maxArmor > 0 && body.armorDurability < body.maxArmor * 0.4 && body.repairs > 0;
+}
+// Losing a fight: low on health, or hurt with nothing left on the vest.
+export function losing(body) {
+  const health = body.hp / body.maxHp, armour = body.maxArmor > 0 ? body.armorDurability / body.maxArmor : 0;
+  return health < 0.4 || health < 0.6 && armour < 0.15;
+}
+const partnerOf = enemy => enemy.hunt.match.roster.members(enemy.hunter.team)
+  .find(member => member.body !== enemy && enemy.hunt.match.rules.isUp(member.id))?.body || null;
+
+// Back away from `threat` to about `distance`, preferring ground it cannot see. Kept a few seconds
+// so a retreating bot does not turn on the spot every think.
+function fallBack(enemy, threat, distance) {
+  const hunt = enemy.hunt, match = hunt.match;
+  const cache = hunt.fallback;
+  if (cache && cache.threat.distanceToSquared(threat) < 16 && match.rules.state.time < cache.until) return cache.pos;
+  const away = Math.atan2(enemy.pos.z - threat.z, enemy.pos.x - threat.x);
+  const eye = point(threat);
+  eye.y += 1.4;
+  let best = null, score = Infinity;
+  for (const offset of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]) {
+    for (const reach of [distance, distance * 0.7]) {
+      const raw = new Vector3(threat.x + Math.cos(away + offset) * reach, enemy.pos.y, threat.z + Math.sin(away + offset) * reach);
+      const station = groundPoint(match.physics, enemy.pos, raw, 2.5);
+      if (!station) continue;
+      const head = station.clone();
+      head.y += 1.4;
+      const cost = station.distanceTo(enemy.pos) * 0.3 + Math.abs(offset) * 4 + (match.physics.lineOfSight(eye, head) ? 40 : 0);
+      if (cost < score) { best = station; score = cost; }
+    }
+  }
+  hunt.fallback = { pos: best || enemy.pos.clone(), threat: point(threat), until: match.rules.state.time + 4 };
+  return hunt.fallback.pos;
+}
+
+// A bot losing to the surface garrison breaks contact and falls back out of sight; it heals and
+// patches its vest once nothing is shooting (hunter-bots.js) and only then goes back in.
+function retreat(enemy) {
+  const hunt = enemy.hunt, now = hunt.match.rules.state.time, threat = hunt.target;
+  if (surfaceGarrison(threat) && losing(enemy)) hunt.retreat = { from: point(threat.pos), until: now + 7 };
+  if (hunt.retreat && (now < hunt.retreat.until || hunt.target && losing(enemy) || needsCare(enemy) && enemy.pos.distanceTo(hunt.retreat.from) < 30))
+    return go("retreat", fallBack(enemy, hunt.retreat.from, 34), 3.4);
+  hunt.retreat = null;
+  return null;
+}
+
 function formation(enemy, plan, lead, band) {
   const d = enemy.pos.distanceTo(lead);
   if (d >= band[0] && d <= band[1] && enemy.hunt.match.physics.lineOfSight(enemy.eye, point(lead).add(new Vector3(0, 1.4, 0)))) {
@@ -71,21 +125,86 @@ function coverAdvance(enemy, lead, focus, plan) {
   return holdPost(enemy, plan, focus, 32, 1.25);
 }
 
+// Against an elite squad (three guns behind a stronghold) nobody brawls: the point man fights from
+// mid range and does not push on while its cover is far behind, the marksman closes to where its
+// rounds still land.
+const ELITE_ENGAGE = { vanguard: [10, 20], sentinel: [20, 34], vulture: [10, 22] };
+
 function combatMove(enemy, objective) {
   const { target, match } = enemy.hunt;
   if (!target) return objective;
   const role = match.config.archetypes[enemy.hunter.archetype], d = enemy.pos.distanceTo(target.pos);
+  const elite = eliteBody(target);
+  const engage = elite ? ELITE_ENGAGE[enemy.hunter.archetype] || role.engage : role.engage;
   if (enemy.hunter.archetype === "sentinel") {
-    if (d < role.retreatWithin || d < role.engage[0] || d > role.engage[1])
-      return holdPost(enemy, objective.plan, target.pos, (role.engage[0] + role.engage[1]) / 2);
+    if (d < role.retreatWithin || d < engage[0] || d > engage[1])
+      return holdPost(enemy, objective.plan, target.pos, (engage[0] + engage[1]) / 2);
     return go(objective.plan, null, 0, { hold: true });
   }
   // The scout returns fire on the move and breaks off only for a close threat.
-  if (enemy.hunter.archetype === "vulture" && d >= role.engage[0] &&
+  if (enemy.hunter.archetype === "vulture" && !elite && d >= role.engage[0] &&
       (d > role.engage[1] || target.hunt?.target !== enemy)) return objective;
-  if (d > role.engage[1]) return go(objective.plan, post(enemy, target.pos, role.engage[0] + 2), 3.5);
-  if (d < role.engage[0]) return go(objective.plan, post(enemy, target.pos, role.engage[0] + 2), 2.8);
+  if (elite && d > engage[0] && !enemy.hunt.companion) {
+    const partner = partnerOf(enemy);
+    if (partner && partner.pos.distanceTo(enemy.pos) > 20) return go(objective.plan, null, 0, { hold: true });
+  }
+  if (d > engage[1]) return go(objective.plan, post(enemy, target.pos, engage[0] + 2), 3.5);
+  if (d < engage[0]) return go(objective.plan, post(enemy, target.pos, engage[0] + 2), 2.8);
   return go(objective.plan, null, 0);
+}
+
+// Behind the gates a body is still inside the bunker (src/match/gates.js); out of there the nav
+// mesh leads straight up to the surface.
+const inBunker = (match, pos) => behindGates(match.sites?.gates, pos);
+const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// Where this team last saw rival hunters, kept a little while (hunter-bots.js writes `seen`).
+function threats(team, now) {
+  const out = [];
+  for (const [id, contact] of team.seen || []) {
+    if (now - contact.time > 25) team.seen.delete(id);
+    else out.push(contact.pos);
+  }
+  return out;
+}
+
+// The carrier comes up out of the bunker by the way it reckons safest, then runs for home: each
+// way is scored by the walk to its landing, the run from its door to our way out, a bias drawn once
+// per match (so a team does not always take the same stairs) and every rival seen near its door or
+// landing. The pick is kept a few seconds and a little favoured while held. Up out of the bunker,
+// or with no shafts to choose from, the way home is the nav mesh's own.
+function wayOut(enemy, team, extraction, view) {
+  const match = enemy.hunt.match, now = match.rules.state.time;
+  const shafts = (match.sites?.shafts || []).filter(shaft => shaft.inside);
+  if (!inBunker(match, enemy.pos) || !shafts.length) { team.exit = null; return extraction.pos; }
+  if (!team.exit || now >= team.exit.until) {
+    team.exitBias ??= new Map(shafts.map(shaft => [shaft.id, match.rng() * 30]));
+    const seen = threats(team, now), strongholds = (view?.elites || []).filter(elite => !elite.cleared);
+    let best = null, cost = Infinity;
+    for (const shaft of shafts) {
+      const danger = seen.reduce((sum, pos) => sum + Math.max(0, 45 - pos.distanceTo(shaft.door)) * 2 +
+        Math.max(0, 30 - pos.distanceTo(shaft.inside)) * 2, 0) +
+        // a stronghold this team has not seen cleared, near the run from this door to home
+        strongholds.reduce((sum, elite) => sum + Math.max(0, 40 - offSegment(elite.pos, shaft.door, extraction.pos)) * 3, 0);
+      const c = flat(enemy.pos, shaft.inside) + Math.abs(enemy.pos.y - shaft.inside.y) + flat(shaft.door, extraction.pos) +
+        (team.exitBias.get(shaft.id) ?? 0) + danger - (team.exit?.shaft === shaft.id ? 15 : 0);
+      if (c < cost) { best = shaft; cost = c; }
+    }
+    team.exit = { shaft: best.id, pos: point(best.inside), until: now + 4 };
+  }
+  return team.exit.pos;
+}
+
+// A rival carrier still in the bunker comes up by one of its doors: a hunter on the surface waits
+// at the door nearest where the core was last given away instead of going down after it. Down
+// there already, or once the carrier is out, the hunter goes for the last fix itself.
+function interceptAt(enemy, report) {
+  const match = enemy.hunt.match, shafts = (match.sites?.shafts || []).filter(shaft => shaft.inside);
+  const below = inBunker(match, report.pos) && (report.type === "bounty:revealed" || report.type === "bounty:picked");
+  if (!below || inBunker(match, enemy.pos) || !shafts.length) return null;
+  const shaft = shafts.reduce((best, entry) =>
+    !best || entry.inside.distanceToSquared(report.pos) < best.inside.distanceToSquared(report.pos) ? entry : best, null);
+  return shaft.door;
 }
 
 const closest = (pos, entries) => entries.reduce((best, entry) =>
@@ -111,7 +230,17 @@ export function squadState(team, match) {
     view.gate.state === "open" && team.report && team.report.team !== team.id && team.report.type === "bounty:revealed" ? "intercept" :
     view.gate.state === "open" && ground ? "pickup" : view.gate.state === "open" && !team.rallied && standing.length > 1 ? "rally" : view.gate.state === "open" && view.boss.alive ? "boss" :
     view.gate.state === "open" ? "intercept" : team.opening === "loot" && rules.state.time < 600 ? "loot" : "elite";
-  return { plan, down, carrier, key, runner, view, item: items[0], ground };
+  // Nobody walks into a stronghold hurt or with a broken vest while the kit can still fix it: the
+  // duo pulls back from the next elite, heals and patches up, then goes in together.
+  let regroup = null;
+  if (plan === "elite" && runner) {
+    const next = closest(runner.body.pos, view.elites.filter(e => !e.cleared));
+    if (next && standing.every(m => !m.body.hunt?.target) && standing.some(m => needsCare(m.body))) {
+      plan = "regroup";
+      regroup = point(next.pos);
+    }
+  }
+  return { plan, down, carrier, key, runner, view, item: items[0], ground, regroup };
 }
 
 function companionPlan(enemy) {
@@ -122,6 +251,9 @@ function companionPlan(enemy) {
     return go("revive", player.pos, 5.8, { interact: "revive" });
   }
   if (!rules.isUp("player")) return combatMove(enemy, holdPost(enemy, "guard", player.pos, role.follow[0]));
+  // Losing to the garrison: fall back past the player, out of the shooter's sight.
+  const back = retreat(enemy);
+  if (back) return back;
   const escorting = rules.carrying("player").length > 0 || rules.holdsKey("player");
   const band = escorting ? [3, 7] : role.follow;
   return combatMove(enemy, formation(enemy, escorting ? "escort" : "follow", player.pos, band));
@@ -130,19 +262,40 @@ function companionPlan(enemy) {
 export function hunterPlan(enemy, team, state) {
   const { match, companion, id } = enemy.hunt;
   if (companion) return companionPlan(enemy);
-  const { plan, runner, down, carrier, key, view, item, ground } = state;
+  const { plan, runner, down, carrier, key, view, item, ground, regroup } = state;
   const lead = runner?.id === id, sentinel = enemy.hunter.archetype === "sentinel";
+  // Losing to the surface garrison, a bot breaks off. Not the carrier (stopping costs more than
+  // the patrol does, in the sims) and not into the Boss's hall.
+  if (plan !== "extract" && plan !== "boss") {
+    const back = retreat(enemy);
+    if (back) return back;
+  }
   if (plan === "revive") return go(plan, down.body.pos, 4, { interact: "revive" });
+  if (plan === "regroup") {
+    if (enemy.pos.distanceToSquared(regroup) < 45 ** 2) return go(plan, fallBack(enemy, regroup, 50), 2.6);
+    return lead || !runner ? go(plan, null, 0) : formation(enemy, plan, runner.body.pos, [3, 9]);
+  }
   if (plan === "rally") return go(plan, team.rally.pos, 3);
-  if (plan === "extract") return carrier.id === id ? go(plan, view.extraction.pos, 3) : holdPost(enemy, plan, view.extraction.pos, 17);
+  if (plan === "extract") {
+    if (carrier.id === id) return go(plan, wayOut(enemy, team, view.extraction, view), 3);
+    // The partner runs with the carrier and only fans out to cover the way out once it is close.
+    const home = view.extraction.pos;
+    return flat(carrier.body.pos, home) > 30 ? combatMove(enemy, formation(enemy, plan, carrier.body.pos, [3, 9])) :
+      holdPost(enemy, plan, home, 14);
+  }
   if (plan === "gate") {
     const gate = closest((key || runner).body.pos, view.gate.points);
-    return key?.id === id && view.gate.state === "sealed" ? go(plan, gate.pos, 0.85, { interact: "gate" }) :
+    // The terminal is down a flight of stairs (east) or at a cliff door on the terrace (west): the carrier keeps a brisk walk.
+    return key?.id === id && view.gate.state === "sealed" ? go(plan, gate.pos, 1.3, { interact: "gate" }) :
       holdPost(enemy, plan, gate.pos, 15);
   }
   if (plan === "collect") return lead ? go(plan, item.pos, 1.5, { interact: "take" }) : formation(enemy, plan, runner.body.pos, [5, 12]);
   if (plan === "pickup") return lead ? go(plan, ground.pos, 3, { interact: "pickup" }) : holdPost(enemy, plan, ground.pos, 17);
-  if (plan === "intercept") return team.report ? combatMove(enemy, go(plan, team.report.pos, 3)) : go(plan, null, 0);
+  if (plan === "intercept") {
+    if (!team.report) return go(plan, null, 0);
+    const door = interceptAt(enemy, team.report);
+    return door ? combatMove(enemy, holdPost(enemy, plan, door, 12, 3)) : combatMove(enemy, go(plan, team.report.pos, 3));
+  }
   if (plan === "loot") {
     const hunt = enemy.hunt;
     if (!lead) return formation(enemy, plan, runner.body.pos, [5, 12]);

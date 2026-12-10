@@ -304,27 +304,51 @@ async function createRenderer(context) {
     settle: 3.5,
     upWait: 4,
     upDelay: 4,
+    before: 0,
+    from: 1,
+    wasted: 0,
+    hold: 0,
   };
+  // Dynamic resolution holds 60 fps: the average frame time of the last 45 frames (about a second)
+  // steps the render scale down above DOWN ms and back up below UP ms. One 100 ms hitch in a window
+  // averages 18.5 ms, so DOWN sits just above that. A step down that buys nothing means the frame is
+  // waiting on draw calls rather than pixels: after two of those the pixels are given back and the
+  // scale is left alone for a while. At the floor and still over SLOW ms, the preset drops. A lower
+  // preset sheds pixels and passes, not draw calls, so a frame bound by draw calls drops it only as a
+  // last resort, over STUCK ms.
+  const DOWN = 18.6,
+    UP = 17.4,
+    SLOW = 20,
+    STUCK = 26;
   function z(ie) {
     if (!S.enabled || !_ || ie > 1500) return;
-    if (((S.settle -= ie / 1e3), (S.upWait -= ie / 1e3), S.settle > 0)) {
+    if (((S.settle -= ie / 1e3), (S.upWait -= ie / 1e3), (S.hold -= ie / 1e3), S.settle > 0)) {
       ((S.acc = 0), (S.n = 0));
       return;
     }
     if (((S.acc += ie), S.n++, S.n < 45 && S.acc < 900)) return;
     let F = S.acc / S.n;
     ((S.acc = 0), (S.n = 0));
-    let X = S.scale;
+    let X = S.scale,
+      stuck = !1;
+    if (S.before) {
+      ((S.wasted = F > S.before * 0.94 ? S.wasted + 1 : 0), (S.before = 0));
+      S.wasted >= 2 &&
+        ((stuck = !0), (S.wasted = 0), (S.hold = 45), (X = S.from), (S.upWait = 2));
+    }
     if (
-      (F > 21.5 && X > 0.6
-        ? ((X = F > 45 ? 0.6 : Math.max(0.6, X - (F > 30 ? 0.2 : 0.1))),
-          (S.upDelay = Math.min(60, S.upDelay * 2)),
-          (S.upWait = S.upDelay))
-        : F < 17.4 && X < 1 && S.upWait <= 0
-          ? ((X = Math.min(1, X + 0.1)), (S.upWait = 2))
-          : F < 17.4 && X >= 1 && (S.upDelay = 4),
+      (stuck ||
+        (F > DOWN && X > 0.6 && S.hold <= 0
+          ? (S.wasted || (S.from = X),
+            (S.before = F),
+            (X = F > 45 ? 0.6 : Math.max(0.6, X - (F > 30 ? 0.2 : 0.1))),
+            (S.upDelay = Math.min(60, S.upDelay * 2)),
+            (S.upWait = S.upDelay))
+          : F < UP && X < 1 && S.upWait <= 0
+            ? ((X = Math.min(1, X + 0.1)), (S.upWait = 2))
+            : F < UP && X >= 1 && (S.upDelay = 4)),
       (X = Math.round(X * 10) / 10),
-      X <= 0.6 && F > 26)
+      S.hold > 0 ? F > STUCK : X <= 0.6 && F > SLOW)
     ) {
       S.floorHits = (S.floorHits || 0) + 1;
       let ne = {
@@ -367,6 +391,14 @@ async function createRenderer(context) {
     },
     T = 0,
     D = 0;
+  // true while the camera is inside the campus hall (campus-level.js updateVisibility)
+  function Se() {
+    return !!(
+      context.level &&
+      context.level.visibility &&
+      context.level.visibility.inHall
+    );
+  }
   function C() {
     (a.updateMatrixWorld(!0),
       (l.matrixAutoUpdate = !1),
@@ -381,7 +413,7 @@ async function createRenderer(context) {
         0.6 * N.exposure * (1 - Math.min(1, Math.max(0, N.post.fade)))),
       n.setRenderTarget(null),
       n.clear(),
-      (n.shadowMap.needsUpdate = !0),
+      (n.shadowMap.needsUpdate = !(Se() && h.shadow.map)),
       n.render(r, a),
       n.clearDepth(),
       n.render(r, l));
@@ -391,10 +423,11 @@ async function createRenderer(context) {
       (n.toneMappingExposure = 1),
       n.setRenderTarget(m),
       n.clear(!0, !0, !1),
-      (context.quality.name === "ultra" ||
-        e.shot ||
-        (T & 1) === 0 ||
-        !h.shadow.map) &&
+      // Inside the sealed hall the sun reaches nothing on screen and the surface (the roof with it) is
+      // not drawn, so the map from before the descent is kept as it is.
+      (!h.shadow.map ||
+        (!Se() &&
+          (context.quality.name === "ultra" || e.shot || (T & 1) === 0))) &&
         (n.shadowMap.needsUpdate = !0),
       n.render(r, a),
       E && (A.copyDepth(b), n.setRenderTarget(m)),
@@ -604,9 +637,18 @@ async function createRenderer(context) {
               : 0),
           (u.material.uniforms.uFlash.value = Math.max(0, w.value)),
           C());
+        // Campus: hall and surface batches are drawn by where the camera is. A frame that has to build
+        // the sun's shadow map from nothing draws everything, so the hall roof is in the map.
+        context.level &&
+          context.level.updateVisibility &&
+          context.level.updateVisibility(a, !h.shadow.map);
+        // The sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
+        // themselves are told which frames those are, so they can keep off them.
+        let shadowFrame =
+          !Se() && context.quality.name !== "ultra" && !e.shot && (T & 1) === 0;
         for (let ne of H)
           try {
-            ne(n, r, a);
+            ne(n, r, a, { shadowFrame });
           } catch (re) {
             q("pre", "[render] pre-pass threw: " + ((re && re.stack) || re));
           }
@@ -654,6 +696,11 @@ async function createRenderer(context) {
       X = (F.min.x + F.max.x) / 2,
       ne = (F.min.z + F.max.z) / 2,
       re = F.min.y + Math.min(2.4, (F.max.y - F.min.y) * 0.4);
+    // The map may name the point to capture from (campus: above the hall's partitions).
+    F.probe && ((X = F.probe[0]), (re = F.probe[1]), (ne = F.probe[2]));
+    // the capture looks out from inside the hall: every set has to be drawn for it
+    context.level.updateVisibility &&
+      context.level.updateVisibility({ position: { x: X, y: re, z: ne } }, !0);
     if (!Q) {
       let ee = new WebGLCubeRenderTarget(128, {
         type: HalfFloatType,

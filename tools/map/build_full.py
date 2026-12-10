@@ -9,7 +9,8 @@ Starts from the Lockdown source (campus-lowrise-upperdeck.blend, sha 2535f1a7…
   2. un-archives the original campus that V48 hid as "out of range" (west/north half),
      keeping archive items that sit inside the play polygon hidden;
   3. appends the underground stadium (H10, V10) and the west cliff entrances (W13, V13)
-     from campus-current/campus.blend, skipping underground-only W13 parts nobody can see.
+     from campus-current/campus.blend, shafts, stairs and connecting corridors included: WG01-04
+     are four more ways into the hall (only the inspection cameras are skipped).
 Writes ../lockdown-source/lockdown-full.blend and a JSON report next to it.
 """
 import bpy
@@ -29,15 +30,15 @@ REMOVE = [
 ]
 ARCHIVE = "96_V48_范围外高成本对象归档"
 APPEND = ["25_V10_地下体育场", "28_V13_西侧地下入口与外机房"]
-# Underground-only or helper parts of the west entrances: invisible from the play area.
-DROP_APPENDED = ["W13_02_四处封闭地下梯井", "W13_03_四组折返楼梯", "W13_04_扶手与护栏",
-                 "W13_05_地下连接廊", "W13_90_检查视角", "H10_90_验收相机"]
+# Helper views only. The west shafts (W13_02 shells, W13_03 stairs, W13_04 rails, W13_05 corridors)
+# were dropped as "unseen" at first, which left WG01-04 as doorways onto a blank wall.
+DROP_APPENDED = ["W13_90_检查视角", "H10_90_验收相机"]
 
 HELPER_WORDS = ("布尔", "辅助", "视角", "相机", "验收")
 
 report = {"removed": {}, "restored": 0, "keptArchived": [], "appended": {}}
 scene = bpy.context.scene
-poly = load_boundary()
+poly = load_boundary(legacy=True)
 
 # 1. Clear the fence-in.
 for name in REMOVE:
@@ -96,8 +97,9 @@ for coll_name in APPEND:
 
 bpy.context.view_layer.update()
 SOURCE_DIR.mkdir(parents=True, exist_ok=True)
-from common import repair_stadium_booleans  # noqa: E402
+from common import repair_stadium_booleans, widen_west_hall_doors  # noqa: E402
 report["repairedBooleans"] = repair_stadium_booleans()
+report["westHallDoors"] = widen_west_hall_doors()
 bpy.ops.wm.save_as_mainfile(filepath=str(FULL_BLEND), compress=True)
 report["objects"] = len(scene.objects)
 (SOURCE_DIR / "lockdown-full.report.json").write_text(

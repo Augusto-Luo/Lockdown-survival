@@ -5,6 +5,7 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { GARRISON } from "../src/match/teams.js";
 import { chooseTarget, resolveDistantShot } from "../src/enemies/hunt-perception.js";
 import { advanceTravel } from "../src/enemies/hunt-navigation.js";
+import { hunterPlan, squadState } from "../src/enemies/hunt-plans.js";
 import { currentTarget } from "../src/combat/combatants.js";
 
 const team = (id, start, ...slots) => ({ id, start: { pos: v(start), yaw: 0 },
@@ -267,7 +268,7 @@ test("sealed gates prevent hunters choosing an underground destination", async (
   run(3);
   for (const id of ["hounds0", "hounds1", "vultures0", "vultures1"]) {
     const goal = body(id).hunt.destination;
-    assert.ok(!goal || goal.y >= -2);
+    assert.ok(!goal || goal.y >= BOUNTY.gate.belowY);
   }
 });
 
@@ -286,6 +287,58 @@ test("alarm sends looters to a gate and a carrier to its own exit", async () => 
   assert.equal(body("hounds0").hunt.destination.x, 120);
 });
 
+// Two ways up out of a pretend bunker: A on the side of the hounds' way out (x 120), B away from it.
+const shafts = [{ id: "A", inside: v(30, -3.6), door: v(30, 0, 6) }, { id: "B", inside: v(-30, -3.6), door: v(-30, 0, 6) }];
+async function opened() {
+  const g = await game({}, teams, { ...sites, shafts });
+  const { rules, move } = g;
+  rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(-120) });
+  move("hounds0", -120); rules.update(1.1, { hounds0: { interact: true } });
+  move("hounds0", 100); rules.update(1.6, { hounds0: { interact: true } });
+  for (let i = 0; i < 22; i++) rules.update(1, {});
+  assert.equal(rules.view("hounds").gate.state, "open");
+  return g;
+}
+const think = (unit, team) => hunterPlan(unit, team, squadState(team, unit.hunt.match));
+
+test("a carrier in the bunker comes up by the way it reckons safest, then runs for its way out on the surface", async () => {
+  const { rules, move, body } = await opened();
+  rules.bossKilled({ by: "hounds0", pos: v(0) });
+  move("hounds0", 0); rules.update(1.6, { hounds0: { interact: true } });
+  assert.equal(rules.carrying("hounds0").length, 1);
+  const carrier = body("hounds0"), team = { id: "hounds", opening: "elite", report: null };
+  carrier.pos.y = -10;
+  let plan = think(carrier, team);
+  assert.equal(plan.plan, "extract");
+  assert.ok(plan.destination.distanceTo(shafts[0].inside) < 0.01, "the way up on the side of home");
+  team.seen = new Map([["vultures0", { pos: v(30, 0, 9), time: rules.state.time }]]);
+  team.exit.until = 0;
+  plan = think(carrier, team);
+  assert.ok(plan.destination.distanceTo(shafts[1].inside) < 0.01, "not the one a rival was just seen at");
+  carrier.pos.set(-30, 0.4, 8);
+  plan = think(carrier, team);
+  assert.equal(plan.destination.x, 120, "up on the surface it runs for home");
+  move("hounds1", -60, 30);
+  const escort = think(body("hounds1"), team);
+  assert.ok(escort.destination.distanceTo(carrier.pos) < 14, "the partner runs with the carrier, not ahead to the way out");
+});
+
+test("a hunter on the surface waits at the door nearest a carrier still in the bunker", async () => {
+  const { rules, body, move } = await opened();
+  const team = { id: "vultures", opening: "loot", report: { pos: v(-25, -12), type: "bounty:revealed", team: "hounds", bounty: "core", time: rules.state.time, until: Infinity } };
+  const hunter = body("vultures0");
+  move("vultures0", 10, 40);
+  let plan = think(hunter, team);
+  assert.equal(plan.plan, "intercept");
+  assert.ok(plan.destination.distanceTo(shafts[1].door) < 16, `holds near door B: ${plan.destination.toArray()}`);
+  hunter.pos.y = -12;
+  plan = think(hunter, team);
+  assert.ok(plan.destination.distanceTo(team.report.pos) < 0.01, "already down there, it goes for the fix itself");
+  hunter.pos.y = 0;
+  team.report = { ...team.report, pos: v(-30, 0, 20) };
+  plan = think(hunter, team);
+  assert.ok(plan.destination.distanceTo(team.report.pos) < 0.01, "the carrier is out: chase it");
+});
 
 test("swift increases travel speed and plating reduces hunter damage", async () => {
   const modified = { ...sites, elites: [
@@ -309,6 +362,83 @@ test("swift increases travel speed and plating reduces hunter damage", async () 
   assert.ok(Math.abs((hp - hunter.hp) - 8.8) < 0.001);
 });
 
+
+test("sealed gates let a route down to the -1 landing through and stop one past the gate", async () => {
+  const { body } = await game();
+  const hunter = body("hounds0"), before = hunter.pos.clone();
+  const landing = v(before.x + 6, -3.6, before.z);
+  hunter.hunt.destination = landing.clone();
+  hunter.nextPath = 0;
+  advanceTravel(hunter, { findPath: () => [v(before.x + 3, -1.8, before.z), landing.clone()] }, { take: () => true }, 1, 1, 3);
+  assert.ok(hunter.pos.distanceTo(before) > 2, "walks down the first flight to the gate");
+  const at = hunter.pos.clone();
+  hunter.hunt.destination = v(at.x + 20, 0, at.z);
+  hunter.nextPath = 0;
+  advanceTravel(hunter, { findPath: () => [v(at.x + 4, -5.5, at.z), hunter.hunt.destination] }, { take: () => true }, 2, 1, 3);
+  assert.deepEqual(hunter.pos, at, "but not past it");
+});
+
+test("a hurt duo pulls back from the next stronghold, heals and patches its vest before going in", async () => {
+  const { body, move, run } = await game();
+  move("hounds0", -95); move("hounds1", -90, 6);
+  const point = body("hounds0");
+  point.hp = point.maxHp * 0.5;
+  point.armorDurability = 0;
+  assert.ok(point.medical.length > 0 && point.repairs > 0, "the kit gives the bot something to mend with");
+  run(1);
+  assert.equal(point.hunt.plan, "regroup");
+  assert.ok(Math.abs(point.hunt.destination.x + 120) > Math.abs(point.pos.x + 120), "it backs away from the stronghold");
+  run(25);
+  assert.ok(point.hp > point.maxHp * 0.6, `healed to ${point.hp}`);
+  assert.ok(point.armorDurability > 0, "patched its vest");
+  run(5);
+  assert.equal(point.hunt.plan, "elite", "and then goes in");
+});
+
+test("a bot losing to an elite squad falls back instead of trading to the death", async () => {
+  const { body, move, run } = await game({ eliteSquad: ["elite"] });
+  move("hounds0", -104); move("hounds1", -96, 8);
+  const point = body("hounds0"), elite = body("elite-N1-0");
+  point.hp = point.maxHp * 0.3;
+  const from = point.pos.distanceTo(elite.pos);
+  run(1.5);
+  assert.equal(point.hunt.plan, "retreat");
+  assert.ok(point.hunt.destination.distanceTo(elite.pos) > from + 5, "it falls back from the elite");
+  assert.ok(point.pos.distanceTo(elite.pos) > from + 2, "and is already moving away");
+});
+
+test("bots carry their kit's grenades and put a frag into a bunched elite squad", async () => {
+  const { body, move, run, context } = await game({ eliteSquad: ["elite", "guard", "guard"] });
+  const thrown = [];
+  context.events.on("throwable:thrown", e => thrown.push(e));
+  assert.deepEqual(body("hounds0").grenades, { flashbang: 2, frag: 0 });
+  assert.deepEqual(body("hounds1").grenades, { flashbang: 0, frag: 1 });
+  const elite = body("elite-N1-0");
+  move("hounds1", elite.pos.x + 16, elite.pos.z); move("hounds0", 300); move("vultures0", 400); move("vultures1", 420);
+  run(6);
+  assert.ok(thrown.some(e => e.kind === "frag" && e.by === "hounds1"), JSON.stringify(thrown));
+  assert.equal(body("hounds1").grenades.frag, 0);
+});
+
+test("a bot whose nearest nav node lies across a wall steps back to the node it last passed", async () => {
+  const { body } = await game();
+  const hunter = body("hounds0"), before = hunter.pos.clone();
+  const node = v(before.x + 3, 0, before.z), stop = v(before.x + 6, 0, before.z);
+  hunter.hunt.destination = stop.clone();
+  hunter.nextPath = 0;
+  advanceTravel(hunter, { findPath: () => [node.clone(), stop.clone()] }, { take: () => true }, 1, 2, 3);
+  assert.ok(hunter.pos.distanceTo(stop) < 0.01, "walked through the node to its stop by the wall");
+  // From here the graph starts on the far side of the wall: only the node it walked through joins up.
+  const goal = v(before.x + 3, 0, before.z + 20);
+  const nav = { findPath: (from, to) => from.distanceTo(node) < 0.01 ? [to.clone()] : null };
+  hunter.hunt.destination = goal.clone();
+  hunter.nextPath = 0;
+  advanceTravel(hunter, nav, { take: () => true }, 2, 0.5, 3);
+  assert.ok(hunter.path, "a route from the node it passed");
+  assert.ok(hunter.pos.distanceTo(node) < 1.6, "and it heads back there");
+  for (let t = 3; t < 15; t++) advanceTravel(hunter, nav, { take: () => true }, t, 1, 3);
+  assert.ok(hunter.pos.distanceTo(goal) < 0.6, `then on to the goal (arrived within .5 m), at ${hunter.pos.toArray()}`);
+});
 
 test("sealed gates reject routes that cut through the underground", async () => {
   const { body } = await game();

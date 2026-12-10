@@ -401,7 +401,7 @@
       ]
     },
     {
-      "name": "UG01 corridor into the stadium hall, through the paint band",
+      "name": "UG01 corridor into the hall's east gallery",
       "path": [
         [
           -33,
@@ -421,7 +421,7 @@
       ]
     },
     {
-      "name": "UG02 corridor into the stadium hall, through the paint band",
+      "name": "UG02 corridor into the hall's east gallery",
       "path": [
         [
           -38.688,
@@ -441,7 +441,7 @@
       ]
     },
     {
-      "name": "UG03 corridor into the stadium hall, through the paint band",
+      "name": "UG03 corridor into the hall's east gallery",
       "path": [
         [
           -44.376,
@@ -461,7 +461,7 @@
       ]
     },
     {
-      "name": "UG04 corridor into the stadium hall, through the paint band",
+      "name": "UG04 corridor into the hall's east gallery",
       "path": [
         [
           -50.064,
@@ -479,6 +479,516 @@
           -71.1
         ]
       ]
+    },
+    {
+      "name": "WG01 terrace door down the west shaft into the hall",
+      "path": [
+        [
+          -98,
+          -2.7,
+          18.5
+        ],
+        [
+          -94.5,
+          -2.89,
+          15.75
+        ],
+        [
+          -94.75,
+          -5.44,
+          11
+        ],
+        [
+          -92.25,
+          -5.44,
+          10.5
+        ],
+        [
+          -92,
+          -8.16,
+          16.25
+        ],
+        [
+          -94.5,
+          -8.16,
+          16.5
+        ],
+        [
+          -94.75,
+          -10.88,
+          11
+        ],
+        [
+          -92.25,
+          -10.88,
+          10.5
+        ],
+        [
+          -88.75,
+          -13.6,
+          16.25
+        ],
+        [
+          -88.25,
+          -13.6,
+          13.75
+        ],
+        [
+          -86.25,
+          -13.6,
+          13
+        ]
+      ]
+    },
+    {
+      "name": "WG02 terrace door down the west shaft into the hall",
+      "path": [
+        [
+          -105,
+          -2.7,
+          -8.5
+        ],
+        [
+          -100.75,
+          -2.72,
+          -11.25
+        ],
+        [
+          -101.25,
+          -5.44,
+          -16.25
+        ],
+        [
+          -98.75,
+          -5.44,
+          -16.5
+        ],
+        [
+          -98.5,
+          -8.16,
+          -11
+        ],
+        [
+          -100.75,
+          -8.16,
+          -10.75
+        ],
+        [
+          -101.25,
+          -10.88,
+          -16.25
+        ],
+        [
+          -98.75,
+          -10.88,
+          -16.5
+        ],
+        [
+          -95.5,
+          -13.6,
+          -11
+        ],
+        [
+          -95.25,
+          -13.6,
+          -13.25
+        ],
+        [
+          -92.75,
+          -13.6,
+          -14.25
+        ]
+      ]
+    },
+    {
+      "name": "WG03 terrace door down the west shaft into the hall",
+      "path": [
+        [
+          -112.25,
+          -2.7,
+          -35.5
+        ],
+        [
+          -107.25,
+          -2.89,
+          -38.75
+        ],
+        [
+          -107.75,
+          -5.44,
+          -43.5
+        ],
+        [
+          -105.25,
+          -5.44,
+          -43.75
+        ],
+        [
+          -104.75,
+          -8.16,
+          -38.5
+        ],
+        [
+          -107.25,
+          -8.16,
+          -38
+        ],
+        [
+          -107.75,
+          -10.88,
+          -43.5
+        ],
+        [
+          -105.25,
+          -10.88,
+          -43.75
+        ],
+        [
+          -102.25,
+          -13.6,
+          -38.25
+        ],
+        [
+          -102,
+          -13.6,
+          -40.5
+        ],
+        [
+          -99.25,
+          -13.6,
+          -41.5
+        ]
+      ]
+    },
+    {
+      "name": "WG04 terrace door down the west shaft into the hall",
+      "path": [
+        [
+          -119.25,
+          -2.7,
+          -62.5
+        ],
+        [
+          -113.75,
+          -3.06,
+          -66.25
+        ],
+        [
+          -114,
+          -5.44,
+          -71
+        ],
+        [
+          -111.75,
+          -5.44,
+          -71
+        ],
+        [
+          -111.25,
+          -8.16,
+          -65.75
+        ],
+        [
+          -113.75,
+          -8.16,
+          -65.25
+        ],
+        [
+          -114,
+          -10.88,
+          -71
+        ],
+        [
+          -111.75,
+          -10.88,
+          -71
+        ],
+        [
+          -109,
+          -13.6,
+          -65.5
+        ],
+        [
+          -108.25,
+          -13.6,
+          -67.75
+        ],
+        [
+          -105.75,
+          -13.6,
+          -68.75
+        ]
+      ]
+    },
+    {
+      "name": "Hall: west gallery end to end past the three baffles",
+      "path": [
+        [
+          -104.5,
+          -13.6,
+          -74.25
+        ],
+        [
+          -100.75,
+          -13.6,
+          -63
+        ],
+        [
+          -99.5,
+          -13.6,
+          -49.25
+        ],
+        [
+          -99.5,
+          -13.6,
+          -44.75
+        ],
+        [
+          -98.25,
+          -13.6,
+          -31
+        ],
+        [
+          -91.25,
+          -13.6,
+          -23
+        ],
+        [
+          -88.25,
+          -13.6,
+          -11
+        ],
+        [
+          -85.5,
+          -13.6,
+          1.25
+        ],
+        [
+          -82.5,
+          -13.6,
+          13.25
+        ],
+        [
+          -82.5,
+          -13.6,
+          19.5
+        ],
+        [
+          -83.25,
+          -13.6,
+          20.75
+        ]
+      ]
+    },
+    {
+      "name": "Hall: east gallery end to end past the three baffles",
+      "path": [
+        [
+          -62.25,
+          -13.6,
+          -83.25
+        ],
+        [
+          -56,
+          -13.6,
+          -74.5
+        ],
+        [
+          -55,
+          -13.6,
+          -61.25
+        ],
+        [
+          -54,
+          -13.6,
+          -51.5
+        ],
+        [
+          -49.75,
+          -13.6,
+          -40.75
+        ],
+        [
+          -49.75,
+          -13.6,
+          -33.75
+        ],
+        [
+          -44.25,
+          -13.6,
+          -24.5
+        ],
+        [
+          -43.75,
+          -13.6,
+          -14.5
+        ],
+        [
+          -42.5,
+          -13.6,
+          -10
+        ],
+        [
+          -43.5,
+          -13.6,
+          -6.25
+        ],
+        [
+          -40.75,
+          -13.6,
+          6
+        ],
+        [
+          -40.75,
+          -13.6,
+          7.25
+        ]
+      ]
+    },
+    {
+      "name": "Hall: cold store -> north spine -> pump room -> west gallery -> up the west ramp onto the dock deck",
+      "path": [
+        [
+          -81.5,
+          -13.6,
+          -71.5
+        ],
+        [
+          -77.5,
+          -13.6,
+          -60.5
+        ],
+        [
+          -77.75,
+          -13.6,
+          -48.25
+        ],
+        [
+          -77.25,
+          -13.6,
+          -44
+        ],
+        [
+          -85,
+          -13.6,
+          -36.75
+        ],
+        [
+          -85,
+          -13.6,
+          -30.5
+        ],
+        [
+          -86,
+          -13.6,
+          -17
+        ],
+        [
+          -83.25,
+          -13.6,
+          -15.75
+        ],
+        [
+          -78.5,
+          -13.6,
+          -13
+        ],
+        [
+          -77.75,
+          -13.6,
+          1.25
+        ],
+        [
+          -79.75,
+          -13.6,
+          14.25
+        ],
+        [
+          -79.75,
+          -13.43,
+          17.5
+        ],
+        [
+          -72.25,
+          -12.4,
+          17.5
+        ],
+        [
+          -64.25,
+          -12.4,
+          15
+        ]
+      ]
+    },
+    {
+      "name": "Hall: workshop -> over the lift deck -> north spine -> lab",
+      "path": [
+        [
+          -92.25,
+          -13.6,
+          -50.5
+        ],
+        [
+          -90.25,
+          -13.24,
+          -53.5
+        ],
+        [
+          -81,
+          -13.6,
+          -53.5
+        ],
+        [
+          -76,
+          -13.6,
+          -52.25
+        ],
+        [
+          -76,
+          -13.6,
+          -55.5
+        ],
+        [
+          -66.25,
+          -13.6,
+          -56.5
+        ]
+      ]
+    },
+    {
+      "name": "Hall: barracks -> south spine -> power room -> east gallery",
+      "path": [
+        [
+          -79.25,
+          -13.6,
+          -8.25
+        ],
+        [
+          -66.25,
+          -13.6,
+          -10.25
+        ],
+        [
+          -66,
+          -13.6,
+          -13.5
+        ],
+        [
+          -51.75,
+          -13.6,
+          -14.25
+        ],
+        [
+          -44.75,
+          -13.6,
+          -14.25
+        ],
+        [
+          -44.75,
+          -13.6,
+          -15.75
+        ]
+      ]
     }
   ],
   "openCeilings": [
@@ -494,7 +1004,7 @@
   ],
   "keepOpen": [
     {
-      "why": "Bunker entrance UG01: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "why": "Bunker entrance UG01: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is one of the eight ways into the underground hall. Visual defect in the map source; collision stays open.",
       "minX": -35.2,
       "maxX": -31.45,
       "minY": -4.8,
@@ -503,7 +1013,7 @@
       "maxZ": -2.4
     },
     {
-      "why": "Bunker entrance UG02: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "why": "Bunker entrance UG02: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is one of the eight ways into the underground hall. Visual defect in the map source; collision stays open.",
       "minX": -40.888,
       "maxX": -37.138,
       "minY": -4.8,
@@ -512,7 +1022,7 @@
       "maxZ": -26.4
     },
     {
-      "why": "Bunker entrance UG03: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "why": "Bunker entrance UG03: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is one of the eight ways into the underground hall. Visual defect in the map source; collision stays open.",
       "minX": -46.576,
       "maxX": -42.826,
       "minY": -4.8,
@@ -521,7 +1031,7 @@
       "maxZ": -50.4
     },
     {
-      "why": "Bunker entrance UG04: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "why": "Bunker entrance UG04: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is one of the eight ways into the underground hall. Visual defect in the map source; collision stays open.",
       "minX": -52.265,
       "maxX": -48.515,
       "minY": -4.8,

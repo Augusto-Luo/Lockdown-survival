@@ -40,10 +40,23 @@ def script_args():
     return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def load_boundary():
-    """Play-area polygon in game XZ. The legacy map.json is the authority."""
+# The legacy ring runs straight from (-115.5, -37) to (-105, -93) and leaves the WG04 cliff door
+# (x -117.7, z -63) and the terrace in front of it outside. The bump takes both in and stops 1.5 m
+# short of the west fold hinge (fold.py X_W = -124). Its last point lies on the legacy edge.
+WEST_BUMP = [(-122.5, -43.0), (-122.5, -72.0), (-108.19, -76.0)]
+
+
+def load_boundary(legacy=False):
+    """Play-area polygon in game XZ: the legacy map.json ring plus the WG04 bump on its west side.
+    legacy=True gives the ring the Lockdown source blend was cut to (build_full.py: what it archived
+    inside that ring has a Lockdown replacement, what lies in the bump does not)."""
     data = json.loads((LEGACY_DIR / "map.json").read_text(encoding="utf-8"))
-    return [(p["x"], p["z"]) for p in data["boundary"]]
+    ring = [(p["x"], p["z"]) for p in data["boundary"]]
+    if legacy:
+        return ring
+    at = next((i for i, p in enumerate(ring) if abs(p[0] + 115.5) < 0.01 and abs(p[1] + 37.0) < 0.01), None)
+    assert at is not None, "boundary: the (-115.5, -37) corner the WG04 bump hangs on is gone"
+    return ring[:at + 1] + WEST_BUMP + ring[at + 1:]
 
 
 def point_in_polygon(x, z, poly):
@@ -103,18 +116,58 @@ def remove_collection_tree(coll):
 def repair_stadium_booleans():
     """Appending V10 from campus.blend drops boolean operands that point at cutters owned by
     the Lockdown blend (same names). Without them the widened shaft slabs seal the UG01-04
-    stairs at -0.14 m. Operand names come from a dump of campus.blend's modifiers."""
+    stairs at -0.14 m, the campus ground slab keeps its underside (-5 m) as a false ceiling
+    across the hall and through the eight stair shafts, and the west cliff wall and the ground
+    behind it stay whole across the four WG doorways. Operand names come from a dump of
+    campus.blend's modifiers. Modifiers switched off in the source stay off and are left alone."""
     import bpy
     table = json.loads((SOURCE_DIR / "campus-current.booleans.json").read_text(encoding="utf-8"))
     fixed = []
     for obj in bpy.data.objects:
-        if not obj.name.startswith("H10_"):
+        wanted = table.get(obj.name)
+        if not wanted:
             continue
         for mod in obj.modifiers:
-            if mod.type != "BOOLEAN" or mod.operand_type != "OBJECT" or mod.object is not None:
+            if mod.type != "BOOLEAN" or mod.operand_type != "OBJECT" or mod.object is not None or not mod.show_viewport:
                 continue
-            want = table.get(obj.name, {}).get(mod.name, {}).get("object")
+            want = wanted.get(mod.name, {}).get("object")
             if want and bpy.data.objects.get(want) is not None:
                 mod.object = bpy.data.objects[want]
                 fixed.append(f"{obj.name}:{mod.name}->{want}")
     return fixed
+
+
+def widen_west_hall_doors():
+    """The four west shafts stand in a straight row, the hall's west wall runs askew to it, so the
+    corridor between a shaft's bottom door and the hall door 3 m further north tapers from 2.0 m
+    (WG01) to 1.1 m (WG04): too tight for two players to pass, and the nav grid (0.28 m radius on
+    0.75 m cells) loses WG03 and WG04 altogether. Each hall door is opened to the corridor's full
+    length instead, which puts it straight across from the shaft door. Safe to run twice."""
+    import bpy
+    from mathutils import Vector
+    done = []
+    for n in range(1, 5):
+        door = bpy.data.objects.get(f"W13_WG0{n}_主馆西墙门布尔")
+        hallway = bpy.data.objects.get(f"W13_WG0{n}_底层错位连接廊布尔")
+        if door is None or hallway is None:
+            continue
+        pts = [hallway.matrix_world @ v.co for v in hallway.data.vertices]
+        # the corridor's long horizontal edge gives the direction of the wall
+        a = max((pts[e.vertices[1]] - pts[e.vertices[0]] for e in hallway.data.edges),
+                key=lambda d: d.length if abs(d.z) < 1e-4 else 0.0).normalized()
+        want = sorted(p.dot(a) for p in pts)
+        if door.data.users > 1:
+            door.data = door.data.copy()
+        inv = door.matrix_world.inverted()
+        have = [(door.matrix_world @ v.co).dot(a) for v in door.data.vertices]
+        mid = (min(have) + max(have)) / 2
+        grow = (want[0] - min(have), want[-1] - max(have))
+        for v, s in zip(door.data.vertices, have):
+            v.co = inv @ (door.matrix_world @ v.co + a * grow[0 if s < mid else 1])
+        door.data.update()
+        sign = bpy.data.objects.get(f"W13_WG0{n}_馆内出口牌")
+        if sign is not None:
+            at = [(sign.matrix_world @ v.co).dot(a) for v in sign.data.vertices]
+            sign.matrix_world.translation += a * ((want[0] + want[-1]) / 2 - (min(at) + max(at)) / 2)
+        done.append({"door": door.name, "widened": [round(g, 2) for g in grow], "width": round(want[-1] - want[0], 2)})
+    return done

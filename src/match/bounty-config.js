@@ -61,13 +61,24 @@ export const BOUNTY = {
   pickup: { seconds: 1, range: 2.4 },
   // A key goes into the terminal at any bunker door; every door opens `openSeconds` later, for
   // everyone and for good. The countdown cannot be stopped and is announced without a place.
-  gate: { insertSeconds: 1.5, openSeconds: 20, range: 2.8 },
+  // Eight gates, one key: the east ones stand on the -1 landing of each street shaft (y -3.6), with
+  // the street door and the first flight open, and ground lower than `belowY` is behind them. The
+  // west ones shut the cliff doors on the sunken terrace at terrace level, and say themselves which
+  // passage is behind them (src/match/gates.js).
+  gate: { insertSeconds: 1.5, openSeconds: 20, range: 2.8, belowY: -3.8 },
 
-  // Underground: the Boss squad and the one bounty.
+  // Underground: the Boss squad and the one bounty. The lair is dealt in the cold store, the core
+  // vault or the dock, on a spot with `lairClear` metres of open floor around it: the rooms are full
+  // of cover, and the squad's formation bends round what is left (src/raid/spawning.js).
   lairZone: "UG",
+  lairClear: 1.6,
   bounty: { pickupSeconds: 1.5, range: 2.4, revealEvery: 5 },
-  // One way out per team, somewhere in the hall, shown to that team only.
-  extraction: { seconds: 10, radius: 3.6, clearOfLair: 30, apart: 25 },
+  // One way out per team, on the surface, shown to that team only: the carrier comes up out of the
+  // bunker by any of its doors and runs for it. Kept `clearOfShafts` from every door, so one squad
+  // cannot hold a door and the way out at once, and within `nearShafts` of the nearest, so every
+  // team has a fair run; `clearOfElites` from the strongholds, the straight run from the nearest
+  // door `clearRun` off them, and `apart` from each other. Metres.
+  extraction: { seconds: 10, radius: 3.6, clearOfShafts: 75, nearShafts: 135, clearOfElites: 40, clearRun: 30, apart: 70 },
   downed: { bleedSeconds: 30, reviveSeconds: 4, reviveRange: 2.4, reviveHealth: 40, revives: 1, grace: 1.5 },
 
   // Dropped by an elite as a chip; picking it up gives the perk to the whole team for the match.

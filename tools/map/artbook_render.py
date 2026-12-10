@@ -83,9 +83,10 @@ zs = [p[1] for p in POLY]
 render("overview", -380, 170, -310, 145, 2000)
 render("play", min(xs) - 8, max(xs) + 8, min(zs) - 8, max(zs) + 8, 2800)
 # underground hall: camera below the roof (y -4), clip everything above it, no sun shadows
-# the hall's long axis runs 13.7 deg off game +z; roll the camera so it lies horizontal, entries on top.
+# the hall's long axis runs 13.7 deg off game +z; roll the camera so it lies horizontal, the east shafts
+# (UG01-04) on top and the west shafts (WG01-04) below.
 # The campus ground slab keeps its (unrepaired) stadium boolean only in the runtime GLB, so hide it.
-render("stadium", -58, 58, -40, 40, 2200, cam_y=-4.0, clip=20.0, shadows=False, rot=-76.3,
-       center=(-66.9, -33.0), hide=("校园用地", "展示地面"))
+render("stadium", -58, 58, -42, 42, 2200, cam_y=-4.0, clip=20.0, shadows=False, rot=-76.3,
+       center=(-72.2, -32.6), hide=("校园用地", "展示地面"))
 (OUT / "plates.json").write_text(json.dumps({"boundary": [[round(x, 2), round(z, 2)] for x, z in POLY],
                                              "plates": plates}, indent=1), encoding="utf-8")

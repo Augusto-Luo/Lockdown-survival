@@ -6,7 +6,7 @@ import { REGIONS } from "../world/regions.js";
 import { locationLabel } from "../world/region-query.js";
 
 // The art book's play plate (docs/artbook, plates.play): game (x, z) -> image fraction.
-const PLATE = { x0: -123.5, z0: -181, w: 286.4008, h: 321.5501 };
+const PLATE = { x0: -130.5, z0: -181, w: 293.4008, h: 321.5501 };
 const LIME = "#b4ff33", RED = "#ff3b2f", BONE = "#edf1e6", AMBER = "#ffbc3d", CYAN = "#7fe8ff", INK = "#050505";
 export const clock = (seconds) => {
   const s = Math.max(0, Math.ceil(seconds));
@@ -38,7 +38,7 @@ export function createBountyHud(context) {
     </div>
     <div class="bh-side">
       <div class="bh-tally"><div><span>剩余</span><b data-bh="clock">20:00</b></div><div><span>击杀</span><b data-bh="kills">0</b></div></div>
-      <div class="bh-map"><canvas width="400" height="449"></canvas><i class="mx-reg tl"></i><i class="mx-reg br"></i><kbd>M</kbd></div>
+      <div class="bh-map"><canvas width="400" height="438"></canvas><i class="mx-reg tl"></i><i class="mx-reg br"></i><kbd>M</kbd></div>
       <div class="bh-loc" data-bh="loc"></div>
     </div>
     <div class="bh-cast" role="status" aria-live="polite"><i></i><span class="bh-cast-k">全图播报</span><b></b></div>
@@ -54,9 +54,9 @@ export function createBountyHud(context) {
         <span class="bh-down-bar"><i data-bh="down-bar"></i></span>
       </div>
     </div>
-    <div class="bh-big" hidden><div class="bh-big-frame"><canvas width="1100" height="1235"></canvas>
+    <div class="bh-big" hidden><div class="bh-big-frame"><canvas width="1100" height="1206"></canvas>
       <header><span class="mx-k">SECTOR FOLD // 战区态势</span><b data-bh="big-line"></b></header>
-      <footer><span><i class="k-elite"></i>精英据点</span><span><i class="k-gate"></i>地堡入口</span><span><i class="k-key"></i>密钥</span><span><i class="k-lair"></i>Boss</span><span><i class="k-exit"></i>本队撤离点</span><span><i class="k-bounty"></i>赏金</span><span><i class="k-mate"></i>队友</span><span><kbd>M</kbd> 关闭</span></footer></div></div>
+      <footer><span><i class="k-elite"></i>精英据点</span><span><i class="k-gate"></i>地堡闸门</span><span><i class="k-key"></i>密钥</span><span><i class="k-lair"></i>Boss</span><span><i class="k-exit"></i>本队撤离点</span><span><i class="k-bounty"></i>赏金</span><span><i class="k-mate"></i>队友</span><span><kbd>M</kbd> 关闭</span></footer></div></div>
     <div class="bh-flash"></div>`;
   context.hud.root.appendChild(root);
   const field = (name) => root.querySelector(`[data-bh="${name}"]`);
@@ -142,7 +142,7 @@ export function createBountyHud(context) {
         g.fillText(elite.perk, px(elite.pos.x), y + r + 22);
       }
     }
-    // the four bunker doors: amber while sealed, blinking red while they open, lime once open
+    // the eight bunker doors: amber while sealed, blinking red while they open, lime once open
     for (const door of view.gates || []) {
       const opening = view.gateState === "opening";
       const colour = view.gateState === "open" ? LIME : opening && pulse % 0.5 < 0.25 ? RED : AMBER;

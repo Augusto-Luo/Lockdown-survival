@@ -1,3 +1,4 @@
+import { behindGates } from "../match/gates.js";
 // Walk a collision-checked polyline in 3D, consuming the whole movement step
 // even if several short stair nodes are crossed. Attack and travel requests
 // take turns in the same path budget.
@@ -14,10 +15,20 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
   // Keep walking the last valid route while a moving teammate waits for a new path slot.
   if ((!enemy.path || moved) && now >= enemy.nextPath && budget.take(enemy)) {
     let route = nav.findPath(enemy.pos, goal);
+    // A bot that stopped against a wall can have its nearest nav node on the far side, in a pocket
+    // the graph does not join up, and then no route starts from where it stands. It walked here in
+    // a straight line from the last node it passed, so it goes back there and on.
+    if (!route && bot.footing && bot.footing.distanceToSquared(enemy.pos) < 12 ** 2) {
+      const back = nav.findPath(bot.footing, goal);
+      if (back?.length) route = [bot.footing.clone(), ...back];
+    }
     const match = bot.match;
+    // While the gates are shut nobody routes past them (src/match/gates.js), unless a companion
+    // is following its player who is already in there.
+    const gates = match.sites?.gates;
     if (route?.some(p => enemy.squadId === "lair" ? p.y > bot.anchor.y + 1 :
-      match.rules.view(enemy.hunter?.team || match.roster.teams[0]).gate.state !== "open" && p.y < -2 &&
-      !(bot.companion && match.player?.pos.y < -2))) route = null;
+      match.rules.view(enemy.hunter?.team || match.roster.teams[0]).gate.state !== "open" && behindGates(gates, p) &&
+      !(bot.companion && behindGates(gates, match.player?.pos)))) route = null;
     enemy.path = route?.length ? route : null;
     bot.motion = goal.clone();
     enemy.wp = 0;
@@ -34,6 +45,8 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
     }
     left -= step;
     if (step < distance) break;
+    // Every waypoint but the last is a nav node: the last one to fall back on (see above).
+    if (enemy.wp < enemy.path.length - 1) (bot.footing ??= waypoint.clone()).copy(waypoint);
     if (++enemy.wp >= enemy.path.length) enemy.path = null;
   }
 }

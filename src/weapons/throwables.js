@@ -109,7 +109,7 @@ export function createThrowables(context) {
       enemy.blindUntil = Math.max(enemy.blindUntil || 0, now + seconds);
     }
     const player = context.player;
-    if (!player?.alive) return;
+    if (!player?.alive || !context.camera) return; // the headless arena has no player's eyes
     const eye = context.camera.position;
     const distance = eye.distanceTo(origin);
     context.camera.getWorldDirection(forward);
