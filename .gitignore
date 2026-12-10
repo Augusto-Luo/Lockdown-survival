@@ -1,0 +1,11 @@
+node_modules/
+dist/
+backups/
+release/
+*.log
+*.py[cod]
+__pycache__/
+.DS_Store
+.oil-ui/
+_debug/
+verification/

@@ -1,0 +1,192 @@
+import { Vector3 } from "../vendor/three-r180.js";
+import { BOUNTY } from "../match/bounty-config.js";
+import { GARRISON } from "../match/teams.js";
+import { deployHunt } from "./hunt-deployment.js";
+import { chooseTarget, needsDetail, updateVolley } from "./hunt-perception.js";
+import { squadState, hunterPlan, guardPlan } from "./hunt-plans.js";
+
+export function createHunterBots(context) {
+  const { enemies, events } = context;
+  let match = null;
+  const teamsById = new Map(), units = [];
+
+  function reset() {
+    for (const { id, body } of units) {
+      match.roster.remove(id);
+      body.hunter = body.hunt = body.callsign = null;
+    }
+    units.length = 0;
+    teamsById.clear();
+    enemies.clear();
+    match = null;
+  }
+
+  function begin({ roster, rules, teams, sites, rng = context.rng || Math.random, config = BOUNTY }) {
+    reset();
+    const player = roster.get("player");
+    const playerTeam = player?.kind === "player" ? player.team : null;
+    match = { roster, rules, sites, rng, config, physics: context.physics, level: context.level,
+      player: playerTeam ? player.body : null, playerDownAt: -Infinity };
+    for (const team of teams) teamsById.set(team.id, { id: team.id,
+      opening: team.opening || config.teams.find(t => t.id === team.id)?.opening || "elite", report: null });
+    try {
+      deployHunt(context, match, teams, entry => {
+        const { body, id, team } = entry;
+        const companion = playerTeam === team;
+        const opening = teamsById.get(team)?.opening;
+        const plan = entry.kind === GARRISON ? "patrol" : companion ? "follow" : opening === "loot" ? "loot" : "elite";
+        body.hunt = { id, match, target: null, plan,
+          destination: null, travelSpeed: 0, distant: true, thinkAt: units.length * 0.021,
+          companion, shotAt: 0 };
+        units.push(entry);
+      });
+    } catch (error) {
+      reset();
+      throw error;
+    }
+    const hunters = units.filter(u => u.kind !== GARRISON).length;
+    return { hunters, garrison: units.length - hunters };
+  }
+
+  function replan(enemy) {
+    const hunt = enemy.hunt, now = match.rules.state.time;
+    const team = teamsById.get(enemy.hunter?.team);
+    if (team?.report?.until <= now) team.report = null;
+    const target = chooseTarget(enemy, context, enemy.squadTarget);
+    if (enemy.hunter?.archetype === "vanguard" && target && context.throwables &&
+        (hunt.flashes || 0) < 2 && now >= (hunt.flashAt || 0)) {
+      const distance = enemy.pos.distanceTo(target.pos);
+      const friends = match.roster.members(enemy.hunter.team);
+      if (distance >= 8 && distance <= 18 && friends.every(friend => friend.id === hunt.id ||
+          !friend.body.alive || friend.body.pos.distanceToSquared(target.pos) >= 36)) {
+        const from = enemy.pos.clone().add(new Vector3(0, 1.4, 0));
+        if (context.throwables.toss({ kind: "flashbang", from, target: target.pos.clone(), by: hunt.id })) {
+          hunt.flashes = (hunt.flashes || 0) + 1;
+          hunt.flashAt = now + 20;
+        }
+      }
+    }
+    if (target !== hunt.target) {
+      enemy.dropTarget();
+      hunt.target = target;
+      hunt.rounds = 0;
+      hunt.winding = false;
+      hunt.shotAt = Math.max(hunt.shotAt, now + 0.4 + match.rng() * 0.4);
+    }
+    hunt.distant = !needsDetail(context, enemy);
+    if (target) {
+      enemy.lastKnown.copy(target.pos);
+      enemy.lastEye.copy(target.eye || target.pos);
+      enemy.evidenceAt = now;
+      if (hunt.distant || enemy.hunter) {
+        enemy.mode = "engage";
+        enemy.los = true;
+        enemy.exposure = Math.min(1, enemy.exposure + 0.18);
+      } else if (enemy.mode === "patrol") {
+        enemy.mode = "investigate";
+        enemy.modeT = enemy.searchTime;
+      }
+    }
+    if (team && team.decidedAt !== now) {
+      team.state = squadState(team, match);
+      team.decidedAt = now;
+    }
+    Object.assign(hunt, team ? hunterPlan(enemy, team, team.state) : guardPlan(enemy));
+    const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
+    const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
+    if (hunt.destination && ((undergroundForbidden && hunt.destination.y < -2 && !(hunt.companion && match.player?.pos.y < -2)) ||
+        (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
+    hunt.thinkAt = now + 0.45 + match.rng() * 0.25;
+  }
+
+  function update(dt) {
+    const intents = {};
+    if (!match || match.rules.state.over || !(dt > 0)) return intents;
+    const { rules } = match, now = rules.state.time;
+    const hunters = match.roster.list.filter(entry => entry.kind !== GARRISON && entry.body.alive && rules.isUp(entry.id));
+    for (const { id, body } of units) {
+      if (!body.alive || body.downed) continue;
+      const hunt = body.hunt;
+      if ((context.time?.t ?? now) < (body.blindUntil || 0)) {
+        body.dropTarget();
+        hunt.target = hunt.destination = null;
+        continue;
+      }
+      hunt.standby = !body.hunter && !hunters.some(entry => entry.body.pos.distanceToSquared(body.pos) < 90 ** 2);
+      if (hunt.standby) continue;
+      if (now >= hunt.thinkAt) replan(body);
+      if (body.hunter && body.medical?.length && body.hp < body.maxHp * 0.65 && !hunt.target) {
+        const medicine = body.medical[0];
+        hunt.healUntil ??= now + (medicine === "medkit" ? 3 : 1.6) * (1 + rules.perkValue(id, "handling"));
+        if (now >= hunt.healUntil) {
+          body.hp = Math.min(body.maxHp, body.hp + (medicine === "medkit" ? 52 : 22));
+          body.medical.shift();
+          hunt.healUntil = null;
+        } else {
+          hunt.working = true;
+          continue;
+        }
+      } else hunt.healUntil = null;
+      hunt.working = hunt.interact && rules.prompt(id)?.kind === hunt.interact;
+      if (hunt.working) intents[id] = { interact: true };
+      else updateVolley(body, context, now);
+    }
+    return intents;
+  }
+
+  events.on("weapon:fire", shot => {
+    if (match?.player && shot?.dir) match.shot = { origin: (shot.origin || match.player.eye).clone(),
+      dir: shot.dir.clone(), time: match.rules.state.time };
+  });
+  events.on("enemy:killed", ({ enemy, killerId, pos }) => {
+    if (match && enemy.hunt?.match === match && enemy.squadRole === "leader") {
+      const killer = match.roster.get(killerId);
+      const by = killer && killer.kind !== GARRISON ? killer.id : null;
+      if (enemy.squadId === "lair") match.rules.bossKilled({ by, pos });
+      else if (match.sites.elites?.some(site => site.id === enemy.squadId))
+        match.rules.eliteKilled({ site: enemy.squadId, by, pos });
+    }
+  });
+  events.on("bounty:event", event => {
+    if (!match) return;
+    const unit = match.roster.get(event.id)?.body;
+    if (event.type === "hunter:downed") {
+      if (unit?.hunter) unit.setDowned(true);
+      if (event.id === "player") match.playerDownAt = match.rules.state.time;
+    } else if (event.type === "hunter:revived" && unit?.hunter) {
+      unit.setDowned(false);
+      unit.hp = event.health;
+      unit.hunt.thinkAt = 0;
+    } else if (event.type === "hunter:dead" && unit?.hunter) {
+      unit.die(event.cause === "bleed" ? "bleed" : event.cause === "player" ? "player" : "bot",
+        event.cause === "bleed" ? null : unit.hunt.attacker);
+    } else if (event.type === "match:over") {
+      for (const { body } of units) {
+        body.dropTarget();
+        body.hunt.target = body.hunt.destination = null;
+        body.loop?.setGain(0);
+      }
+    }
+    if (!(event.broadcast || event.type === "bounty:revealed") || !event.pos) return;
+    for (const team of teamsById.values()) {
+      if (event.type === "bounty:dropped" && team.id === event.team) team.exit = null;
+      if (event.type === "team:wiped")
+        team.wipe = { pos: new Vector3().copy(event.pos), until: match.rules.state.time + 8 };
+      if (event.team === team.id && event.type !== "boss:killed" && event.type !== "bounty:dropped") continue;
+      const temporary = event.type === "team:wiped";
+      // A wipe elsewhere does not erase the last reliable fix on a prize.
+      if (event.type === "team:wiped" && team.report?.bounty) continue;
+      const bounty = event.bounty || (event.type === "boss:killed" ? "boss" : null);
+      team.report = { pos: new Vector3().copy(event.pos), bounty, type: event.type, team: event.team, time: match.rules.state.time,
+        until: temporary ? match.rules.state.time + 25 : Infinity };
+    }
+  });
+
+  function status() {
+    return units.filter(u => u.kind !== GARRISON).map(({ id, team, archetype, name, body }) => ({
+      id, team, archetype, name, pos: body.pos.clone(), health: body.hp, maxHealth: body.maxHp,
+      state: match.rules.statusOf(id), plan: body.hunt.plan,
+    }));
+  }
+  return { begin, update, status, reset };
+}

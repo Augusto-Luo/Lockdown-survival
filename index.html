@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#050505" />
+    <meta
+      name="description"
+      content="封锁区：键鼠第一人称单人大逃杀。选人、整备、部署，搜刮、抢空投、跟着安全区转移，活到最后。"
+    />
+    <title>封锁区 · LOCKDOWN</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/fonts.css" />
+    <link rel="stylesheet" href="./src/ui.css" />
+    <link rel="stylesheet" href="./src/ui/marathon.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="view" tabindex="0"></canvas>
+      <div id="ui"></div>
+      <div id="boot" class="mx-boot">
+        <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
+        <header class="mx-boot-top">
+          <span><b>LOCKDOWN</b> PROTOCOL</span>
+          <span>TERMINAL 07 // SECTOR FOLD</span>
+          <span class="mx-boot-pct"><b id="boot-pct">00</b>%</span>
+        </header>
+        <div class="mx-boot-core">
+          <div class="mx-ring" aria-hidden="true">
+            <svg viewBox="-60 -60 120 120">
+              <circle class="mx-ring-dots" r="52" />
+              <circle class="mx-ring-arc" id="boot-arc" r="44" pathLength="100" />
+              <path class="mx-ring-cross" d="M-58 0h14M44 0h14M0-58v14M0 44v14" />
+              <path class="mx-ring-mark" d="M-14-4h28v8h-28z" />
+            </svg>
+          </div>
+          <h1 class="boot-mark mx-boot-mark"><span>封</span><span>锁</span><span>区</span></h1>
+          <p class="mx-boot-word">L O C K D O W N</p>
+        </div>
+        <footer class="mx-boot-foot">
+          <ol class="mx-boot-log" id="boot-log" aria-hidden="true"></ol>
+          <div class="boot-bar mx-boot-bar"><i id="boot-fill"></i></div>
+          <div class="mx-boot-status"><span class="boot-sub" id="boot-msg">正在接入战区终端</span><span class="mx-barcode" aria-hidden="true"></span></div>
+        </footer>
+        <div class="mx-tape" aria-hidden="true"><span>KEEP OUT // 封锁区域 // RESTRICTED // 禁止进入 // KEEP OUT // 封锁区域 // RESTRICTED // 禁止进入 // KEEP OUT // 封锁区域 // RESTRICTED // 禁止进入 // </span></div>
+      </div>
+    </div>
+    <script type="module" src="./src/game.js"></script>
+  </body>
+</html>

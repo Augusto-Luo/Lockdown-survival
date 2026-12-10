@@ -1,0 +1,45 @@
+# 第三方组件与来源
+
+本仓库包含第三方代码、字体和衍生地图数据。各组件的权利归原作者所有，以下声明不改变其许可条件。
+
+## Three.js r180
+
+- 文件：`src/vendor/three-r180.js`、`src/vendor/GLTFLoader.js`
+- 许可：MIT
+- 许可全文：`licenses/three-r180-MIT.txt`
+- 来源：<https://threejs.org/>
+
+## 字体
+
+本地字体副本位于 `public/fonts/`，仅通过 `src/fonts.css` 引用，运行时不访问 Google Fonts。
+
+| 字体 | 许可 | 许可全文 |
+| --- | --- | --- |
+| Big Shoulders Display | SIL Open Font License 1.1 | `licenses/bigshouldersdisplay-OFL.txt` |
+| Barlow Condensed | SIL Open Font License 1.1 | `licenses/barlowcondensed-OFL.txt` |
+| IBM Plex Mono | SIL Open Font License 1.1 | `licenses/ibmplexmono-OFL.txt` |
+
+## Saltline
+
+本项目的射击、武器、敌人、音频合成与部分界面系统来自 Saltline 的恢复工程，原始作品发布为 Claude Artifact：
+
+- 原始作品：<https://claude.ai/artifact/BGY1SztrAYcJQHSsnHHGmp>
+- 恢复工程说明：`docs/SALTLINE_ORIGIN.md`
+- 原始单文件构建：`archive/original.html`（仅用于逐字节校验，运行时不加载）
+
+原始作品与恢复工程未附带独立许可文件。其代码、美术、名称与相关素材的权利归原作者所有；本仓库不因包含恢复代码而授予额外的再许可。公开分发或商业使用前请自行确认授权范围。
+
+## 地图与派生数据
+
+- 源文件：`campus-lowrise-upperdeck.blend`，由项目作者提供，**不包含在本仓库中**。
+- 运行副本：`public/campus/campus.glb`，以及由它派生的 `map.json`、`floor-sources.json`、`ballistic.json`、`build-report.json`。
+- FPS 运行副本包含东直梯局部通行修正，修正脚本与哈希记录见 `public/campus/revision.json` 和 `scripts/adapt-upperdeck.py`。
+- 碰撞、导航、遮雨和挡弹数据均为上述地图的派生数据，随地图一同授权。
+
+## 音频
+
+游戏音效与音乐由 Web Audio 在运行时合成，仓库不包含第三方音频文件。
+
+## 本仓库的许可状态
+
+本仓库目前没有附统一的开源许可证。除上述第三方组件外，代码、地图导出与美术资产的复制、修改和再分发需获得作者许可。如果希望以开源方式发布，请先确认 Saltline 衍生部分的授权，再添加合适的 `LICENSE`。

@@ -1,0 +1,1237 @@
+// Bounty extraction match: three teams insert, take a gate key off an elite squad, open the bunker
+// gates, kill the Boss in the hall below and carry its core to their own way out.
+// This file is the glue: it picks the sites, builds the roster and the rules, feeds them the
+// player's intent, and turns what the rules announce into HUD, props and the end screens.
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "../vendor/three-r180.js";
+import { mountContainer } from "./container-models.js";
+import { createMenus } from "../ui/menus.js";
+import { createPrepUI } from "../ui/prep.js";
+import { createRaidOverlay } from "./overlay.js";
+import { createInventory } from "./inventory.js";
+import { itemDef } from "./items.js";
+import { createArmorState, equipVest, absorbDamage, repairArmor } from "./armor.js";
+import { characterDef } from "./characters.js";
+import { kitDef } from "./kits.js";
+import { moveRaidItem } from "./equipment.js";
+import { isSafeGroundPoint } from "./spawning.js";
+import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
+import { createUseAction } from "./use-action.js";
+import { sortItems } from "./item-stacks.js";
+import { loadEffects } from "./weight.js";
+import { createThrowAction, THROW_PHASE_NAMES } from "../weapons/throw-action.js";
+import { createBountyProps } from "./bounty-props.js";
+import { BOUNTY } from "../match/bounty-config.js";
+import { createRoster } from "../match/teams.js";
+import { createBountyRules } from "../match/bounty-rules.js";
+import { chooseMatchSites, clearDisc } from "../match/sites.js";
+import { createHunterBots } from "../enemies/hunter-bots.js";
+import { createThrowables } from "../weapons/throwables.js";
+import { createBountyHud, clock } from "../ui/bounty-hud.js";
+import { locationLabel, zoneAt } from "../world/region-query.js";
+import { createLocalTransport } from "../net/local-transport.js";
+import { applyAction, createRoom, matchSetup, seatOf } from "../net/room.js";
+import { forgetPlayerSaves } from "../app/forget-saves.js";
+
+const TUNE = {
+  searchSeconds: 1.8,
+  interactRange: 2.4,
+};
+const PLAYER = "player";
+// The local player's squad: set from the room's launch setup at every deployment.
+let OWN = BOUNTY.teams[0].id;
+const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function createRaidFlow(context) {
+  const { player, input, enemies, hud, level, events } = context;
+  // Attack tokens limit how many opponents press the player at once.
+  // Archetype hearing keeps gunfire alerts local without a global aggro radius.
+  Object.assign(enemies.TUNE, {
+    sightRange: 22,
+    hearRadius: 26,
+    rallyRadius: 14,
+    maxTokens: 2,
+    maxTokensCrowd: 3,
+  });
+  const inventory = createInventory();
+  const armor = createArmorState();
+  const raid = {
+    time: 0, raidId: 0, state: "title", skillCd: 0, search: null, armor,
+    rules: null, roster: null, sites: null, teams: [], mateId: null,
+    downed: false, held: 0, log: [], markerKey: "", fate: null,
+    // what our team's perks do to the player: read by player.js, weapon.js and the use timers
+    perkSpeed: 0, handling: 1,
+    throwKind: "flashbang", gateOurs: false,
+    // carried weight (src/raid/weight.js) and what the legs may do this frame: read by player.js
+    load: null, motion: null,
+  };
+  const bots = createHunterBots(context);
+  const bountyHud = createBountyHud(context);
+  const props = createBountyProps(context.scene);
+  const throwables = createThrowables(context);
+  context.throwables = throwables;
+  const useActions = createUseAction();
+  const throwAction = createThrowAction();
+  let equipmentMove = null;
+  context.raid = raid;
+  const overlay = createRaidOverlay(context, {
+    async onMoveEquipment(source, target) {
+      if (equipmentMove || useActions.current || raid.downed) return { ok: false, reason: "请先完成当前操作" };
+      equipmentMove = moveRaidItem({ weapon: context.weapon, backpack: inventory.backpack, armor, container: raid.container ? { items: raid.container.loot } : null }, source, target);
+      let result;
+      try {
+        result = await equipmentMove;
+      } finally {
+        equipmentMove = null;
+      }
+      if (result.ok) {
+        if (result.dropped?.length) createGroundDrop(result.dropped, player.pos);
+        overlay.bag(inventory.backpack.items);
+        overlay.toast(target.type === "ground" ? "已丢到地面，可按 F 重新搜回" : target.type === "container" ? "物品已存入容器" : source.type === "container" ? "物品已拾取" : "装备与背包已更新");
+      }
+      return result;
+    },
+    onUseItem: (id) => useConsumable(id),
+    onCloseBag: () => toggleBag(false),
+    onReadyThrowable(id) {
+      if (!THROWN.includes(id) || !packCount(id)) return;
+      raid.throwKind = id;
+      overlay.toast(`投掷物：${itemDef(id).name} · 按 G 投出`);
+    },
+    onSort() {
+      if (equipmentMove) return;
+      inventory.backpack.items = sortItems(inventory.backpack.items, inventory.backpack.slots);
+      overlay.bag(inventory.backpack.items);
+      overlay.toast("背包已整理");
+    },
+    onTakeSupplies: () => takeAllContainer((entry) => itemDef(entry.id)?.kind !== "weapon" && itemDef(entry.id)?.kind !== "armor"),
+    onSelectWeapon(slot) {
+      if (raid.downed || throwAction.active || !context.weapon.slots[slot]) return;
+      context.weapon.select(slot);
+    },
+  });
+  const rawDamage = player.damage.bind(player);
+  const lootGroup = new Group();
+  lootGroup.name = "raid-loot";
+  context.scene.add(lootGroup);
+  const containers = [];
+  const drops = [];
+  const dropMat = new MeshBasicMaterial({ color: 0x57c8ff });
+  const rngOf = () => context.rng || Math.random;
+  const teamName = (id) => BOUNTY.teams.find((team) => team.id === id)?.name || id;
+  const archetypeOf = (id) => BOUNTY.archetypes[id] || BOUNTY.archetypes[BOUNTY.mateDefault];
+
+  // ---------------------------------------------------------------- login and the room
+
+  // No accounts and no saves: a name makes a player for as long as the page is open. The room
+  // lives behind a transport (src/net/local-transport.js): today an in-page one where every other
+  // seat is a bot; a network transport plugs in here without the screens noticing.
+  forgetPlayerSaves();
+  const transport = createLocalTransport();
+  const session = {
+    client: null,
+    unsubscribe: null,
+    launched: 0, // the room's launch counter last deployed, so one launch deploys once
+    get me() { return session.client?.id || null; },
+    get room() { return session.client?.room || null; },
+    get record() { return inventory.state.record; },
+    send: (action) => (session.client ? session.client.send(action) : Promise.resolve({ ok: false, error: "请先创建玩家" })),
+  };
+
+  async function login(name) {
+    if (session.client) return { ok: true };
+    try {
+      const client = await transport.connect({ name });
+      session.client = client;
+      session.launched = client.room.match;
+      session.unsubscribe = client.subscribe(onRoom);
+      menus.setAuth(client.room.players[client.id]);
+      prep.open("loadout");
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  }
+
+  async function logout() {
+    const client = session.client;
+    if (!client) return;
+    session.unsubscribe?.();
+    session.client = null;
+    session.unsubscribe = null;
+    await client.leave();
+    // the tally belonged to the player who just left
+    Object.assign(inventory.state.record, { matches: 0, wins: 0, kills: 0 });
+    menus.setAuth(null);
+    if (flow.state !== "title") toTitle();
+    else menus.show("title");
+  }
+
+  // Every room change from any client lands here.
+  function onRoom(room) {
+    prep.refresh();
+    if (flow.state === "title" && menus.screen === "title") menus.setProfile(profile());
+    if (room.phase === "launching" && room.match !== session.launched) {
+      session.launched = room.match;
+      deploy(matchSetup(room, session.me));
+    }
+  }
+
+  function openRoom() {
+    if (!session.client) {
+      if (flow.state !== "title") toTitle();
+      menus.setAuth(null);
+      return;
+    }
+    if (flow.state !== "title") toTitle();
+    prep.open("loadout");
+  }
+
+  // Back from the room to the title: a player who walks away is not ready.
+  function leaveRoomScreen() {
+    if (session.room?.players[session.me]?.ready) session.send({ type: "setReady", ready: false });
+    menus.show("title");
+  }
+
+  function profile() {
+    const room = session.room, me = room?.players[session.me];
+    if (!me) return { name: "未登录", runner: "—", kit: "", squad: "—", ...inventory.state.record };
+    const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad);
+    return { name: me.name, runner: characterDef(me.character).name, kit: `${kitDef(me.kit).name}包`, squad: squad?.name || "—", ...inventory.state.record };
+  }
+
+  // A raid without the room (?shot=1, ?autostart=1, the benchmark): a throwaway solo room.
+  function soloSetup() {
+    if (session.client) return matchSetup(session.room, session.me);
+    const { room } = applyAction(createRoom(), { type: "join", by: "solo", name: "测试" });
+    return matchSetup(room, "solo");
+  }
+
+  // Every deployment runs behind the shutter transition; start() fires while
+  // the screen is covered, well inside the click's pointer-lock grace period.
+  function deploy(setup) {
+    if (menus.transitioning || raid.deploying) return;
+    menus.transition(async () => {
+      await start(setup);
+      if (flow.state !== "playing") return;
+      menus.locationCard(true);
+      setTimeout(() => menus.locationCard(false), 3600);
+    });
+  }
+  const menus = createMenus(context, {
+    deploy: () => openRoom(),
+    resume: () => resume(),
+    restart: () => openRoom(),
+    retry: () => openRoom(),
+    redeploy: () => openRoom(),
+    title: () => toTitle(),
+    login: (name) => login(name),
+    logout: () => logout(),
+    abandon: () => {
+      if (flow.state !== "paused") return;
+      context.audio.setPaused && context.audio.setPaused(false);
+      conclude(false, { sting: "放弃对局", title: "放弃对局", line: "你中途离开了封锁区，记为一场失败。" });
+    },
+    profile: () => profile(),
+  });
+  const prep = createPrepUI(context, { session, onBack: () => leaveRoomScreen(), menus });
+
+  const round = (pos) => [pos.x, pos.y, pos.z].map((value) => +value.toFixed(2));
+  const flow = {
+    state: "title",
+    inventory,
+    prep,
+    menus,
+    session,
+    start,
+    update,
+    pause,
+    resume,
+    snapshot: () => {
+      const rules = raid.rules;
+      return {
+        state: flow.state,
+        time: raid.time,
+        kills: context.combat?.stats.kills || 0,
+        backpack: inventory.backpack.items.length,
+        load: raid.load ? { kg: raid.load.load, over: raid.load.over, speed: +raid.load.speed.toFixed(3), decel: +raid.load.decel.toFixed(3), level: raid.load.name } : null,
+        throw: throwAction.current ? { kind: throwAction.current.kind, phase: throwAction.phase, t: +throwAction.current.t.toFixed(2) } : null,
+        record: { ...inventory.state.record },
+        room: session.room ? { phase: session.room.phase, match: session.room.match, me: session.me, own: OWN, humans: session.room.order.length } : null,
+        match: rules ? {
+          timeLeft: +rules.timeLeft().toFixed(1),
+          over: rules.state.over,
+          boss: { alive: rules.state.boss.alive, pos: round(rules.state.boss.pos), label: rules.state.boss.label },
+          gate: { state: rules.state.gate.state, left: +rules.state.gate.left.toFixed(1), sealed: props.sealed, points: rules.state.gates.map((gate) => ({ id: gate.id, pos: round(gate.pos) })) },
+          elites: rules.state.elites.map((elite) => ({ id: elite.id, zone: elite.zone, alive: elite.alive, perk: elite.perk, pos: round(elite.pos) })),
+          items: rules.state.items.map((item) => ({ id: item.id, kind: item.kind, state: item.state, carrier: item.carrier, pos: round(item.pos) })),
+          perks: rules.perksOf(OWN),
+          bounties: rules.state.bounties.map((bounty) => ({ id: bounty.id, state: bounty.state, carrier: bounty.carrier, team: bounty.team, pos: round(bounty.pos) })),
+          extractions: rules.state.extractions.map((point) => ({ id: point.id, team: point.team, pos: round(point.pos) })),
+          extracting: [...rules.state.extracting].map(([team, entry]) => ({ team, point: entry.point, progress: +entry.progress.toFixed(2) })),
+          wiped: [...rules.state.wiped],
+          player: { status: rules.statusOf(PLAYER), carrying: rules.carrying(PLAYER), key: rules.holdsKey(PLAYER), bleed: +rules.bleedLeft(PLAYER).toFixed(1), revivesLeft: rules.revivesLeft(PLAYER) },
+          teams: raid.teams.map((team) => ({ id: team.id, start: round(team.start.pos), members: team.members.map((member) => ({ ...member, status: rules.statusOf(member.id) })) })),
+        } : null,
+        bots: bots.status().map((bot) => ({ ...bot, pos: round(bot.pos), health: +bot.health.toFixed(1) })),
+        garrison: enemies.list.filter((enemy) => enemy.alive && !enemy.hunter).length,
+      };
+    },
+    // Debug and test handles (window.__G.game.debug): the live match objects.
+    debug: { raid, bots, bountyHud, props, throwables, throwAction, inventory, overlay, transport, session, conclude: (won, report) => conclude(won, report) },
+  };
+  context.game = flow;
+
+  function setState(state) {
+    flow.state = state;
+    events.emit("game:state", { state });
+  }
+
+  function clearLoot() {
+    for (const c of containers) c.dispose?.();
+    for (const d of drops) {
+      lootGroup.remove(d.group);
+      d.mesh.geometry.dispose();
+    }
+    containers.length = 0;
+    drops.length = 0;
+  }
+
+  function placeContainers() {
+    for (const point of level.supplyPoints || []) {
+      const container = mountContainer(point, lootGroup);
+      container.risk = zoneRisk(point.pos);
+      container.label += " · " + RISK_NAMES[container.risk];
+      containers.push(container);
+    }
+  }
+
+  // Compass and world markers follow the match, and only ever show what our team knows: the
+  // strongholds while the gates are sealed, the bunker doors once a key is in play, then the lair,
+  // the bounty, our own way out and the mate. Rebuilt only when that set changes.
+  function refreshMarkers(force = false) {
+    const rules = raid.rules;
+    if (!rules) return;
+    const { state } = rules, view = rules.view(OWN);
+    const carrying = state.bounties.some((bounty) => bounty.state === "carried" && bounty.team === OWN);
+    const holdsKey = view.keys.length > 0, sealed = view.gate.state === "sealed", open = view.gate.state === "open";
+    const below = player.pos.y < -2;
+    const mate = raid.mateId && raid.roster.get(raid.mateId);
+    const mateStatus = mate ? rules.statusOf(mate.id) : "dead";
+    const key = [
+      view.gate.state, state.boss.alive, carrying, holdsKey, below, mateStatus, view.perks.join(","),
+      view.elites.map((elite) => +elite.cleared).join(""),
+      ...view.items.map((item) => `${item.id}:${item.pos.x.toFixed(1)},${item.pos.z.toFixed(1)}`),
+      ...state.bounties.map((bounty) => `${bounty.state}:${bounty.team}:${bounty.pos.x.toFixed(1)},${bounty.pos.z.toFixed(1)}`),
+    ].join("|");
+    if (!force && key === raid.markerKey) return;
+    raid.markerKey = key;
+    const markers = [];
+    const perkName = (perk) => BOUNTY.perks[perk]?.name || "特性";
+    if (!below) {
+      for (const elite of view.elites) {
+        if (elite.cleared) continue;
+        markers.push({ id: elite.id, kind: "elite", short: `精英·${perkName(elite.perk)}`, label: `精英据点 · ${elite.label}`, pos: elite.pos, compassOnly: holdsKey || !sealed });
+      }
+      // the doors matter once somebody can open them
+      if (holdsKey || !sealed) for (const gate of view.gate.points) markers.push({ id: gate.id, kind: "gate", short: `入口${gate.short || ""}`, label: gate.label, pos: gate.pos });
+    }
+    for (const item of view.items) {
+      if (item.kind === "key" ? !sealed : view.perks.includes(item.perk)) continue;
+      markers.push({ id: item.id, kind: item.kind === "key" ? "key" : "chip", short: item.kind === "key" ? "密钥" : perkName(item.perk), label: item.kind === "key" ? "闸门密钥" : `特性芯片 · ${perkName(item.perk)}`, pos: item.pos });
+    }
+    if (open && state.boss.alive) markers.push({ id: "lair", kind: "lair", short: "BOSS", label: "Boss · 地下体育场", pos: state.boss.pos, compassOnly: !below });
+    for (const bounty of state.bounties) {
+      if (bounty.state === "ground") markers.push({ id: bounty.id, kind: "prize", short: "赏金", label: bounty.name, pos: bounty.pos });
+      // someone else's: the spot where they were last given away
+      else if (bounty.state === "carried" && bounty.team !== OWN) markers.push({ id: bounty.id, kind: "threat", short: "赏金", label: bounty.name, pos: bounty.pos });
+    }
+    // Our way out is ours alone: on the compass once the gates are open, in the world once we hold the core.
+    if (view.extraction && open) markers.push({ id: view.extraction.id, kind: "exit", short: "撤离", label: view.extraction.label, pos: view.extraction.pos, compassOnly: !carrying });
+    if (mate && mateStatus !== "dead") markers.push({
+      id: "mate", kind: mateStatus === "downed" ? "mate down" : "mate", short: mateStatus === "downed" ? "倒地" : mate.name, label: mate.name, pos: mate.body.pos,
+    });
+    hud.setMarkers(markers);
+  }
+
+  function makeDrop(pos, table, items = null) {
+    const group = new Group();
+    const mesh = new Mesh(new BoxGeometry(0.28, 0.28, 0.28), dropMat);
+    mesh.position.y = 0.2;
+    group.add(mesh);
+    group.position.copy(pos);
+    lootGroup.add(group);
+    const drop = {
+      pos: pos.clone(), table, tier: table, group, mesh,
+      loot: items ? items.map((entry) => ({ ...entry })) : null,
+      ground: Boolean(items), opened: false,
+      label: items ? "地面物资袋" : "敌方遗留物资",
+      code: "FIELD // DROPPED EQUIPMENT",
+      setOpened() {},
+    };
+    drops.push(drop);
+    return drop;
+  }
+
+  function createGroundDrop(items, pos) {
+    const existing = drops.find((drop) => drop.ground && drop.loot && drop.pos.distanceTo(pos) < 1.2 && drop.loot.length + items.length <= 12);
+    if (existing) {
+      existing.loot.push(...items.map((entry) => ({ ...entry })));
+      if (raid.container === existing) overlay.searchRefresh();
+      return existing;
+    }
+    return makeDrop(pos, "supply", items);
+  }
+
+  function removeDrop(drop) {
+    const index = drops.indexOf(drop);
+    if (index < 0) return;
+    lootGroup.remove(drop.group);
+    drop.mesh.geometry.dispose();
+    drops.splice(index, 1);
+  }
+
+  function nearest(list, range) {
+    let best = null;
+    let bestDist = range;
+    for (const entry of list) {
+      const dist = entry.pos.distanceTo(player.pos);
+      if (dist < bestDist && Math.abs(entry.pos.y - player.pos.y) < 2.2) {
+        best = entry;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  function cancelUseAction() {
+    useActions.cancel();
+    context.weapon.setUsing?.(false);
+    if (context.weapon.debug) context.weapon.debug.noFire = raid.downed;
+  }
+
+  function closeContainer() {
+    const target = raid.container;
+    if (target) {
+      target.opened = !target.loot?.length;
+      target.setOpened?.(target.opened);
+      if (target.ground && target.opened) removeDrop(target);
+    }
+    raid.container = null;
+    overlay.closeSearch();
+    if (flow.state === "playing") input.setGameplay && input.setGameplay(true);
+    input.endFrame && input.endFrame();
+  }
+
+  function toggleBag(show) {
+    if (raid.container || (show && throwAction.active)) return;
+    if (show) cancelUseAction();
+    overlay.toggleBag(show);
+    input.setGameplay && input.setGameplay(!show);
+    if (show) input.exitLock && input.exitLock();
+    else input.endFrame && input.endFrame();
+  }
+
+  function openContainer(target) {
+    cancelUseAction();
+    raid.container = target;
+    if (!target.loot) {
+      const random = context.rng || Math.random;
+      target.loot = target.table ? enemyLoot(target.table, random) : containerLoot(target.tier, target.risk, random);
+    }
+    target.opened = false;
+    target.setOpened?.(true);
+    bountyHud.toggleMap(false);
+    input.setGameplay && input.setGameplay(false);
+    input.exitLock && input.exitLock();
+    overlay.openSearch({
+      items: target.loot,
+      label: target.label,
+      code: target.code,
+      onTakeAll: takeAllContainer,
+      onClose: closeContainer,
+    });
+  }
+
+  function takeAllContainer(filter = null) {
+    const target = raid.container;
+    if (!target || equipmentMove) return;
+    let moved = 0;
+    for (let index = target.loot.length - 1; index >= 0; index--) {
+      if (typeof filter === "function" && !filter(target.loot[index])) continue;
+      if (!inventory.lootEntry(target.loot[index])) {
+        overlay.toast("背包已满，剩余物品仍在容器中");
+        break;
+      }
+      target.loot.splice(index, 1);
+      moved++;
+    }
+    if (!moved && !target.loot.length) overlay.toast("容器是空的，可拖入物品存放");
+    else if (!moved && filter) overlay.toast("容器里没有补给");
+    overlay.bag(inventory.backpack.items);
+  }
+
+  // ---------------------------------------------------------------- match setup
+
+  // Three insertions and the elite strongholds on the surface, the lair and a way out per team in
+  // the hall, all on ground a body can reach (the nav mesh is baked with the gates open).
+  function pickSites(rng) {
+    const physics = context.physics;
+    const anchor = level.playerStart?.pos;
+    const reachable = (pos) => isSafeGroundPoint(physics, pos) && (!anchor || !physics.nav?.canReach || physics.nav.canReach(anchor, pos));
+    const starts = (level.playerStarts || []).filter((point) => reachable(point.pos));
+    const candidates = (level.enemySpawns || []).filter((entry) => entry.type !== "air" && reachable(entry.pos));
+    return chooseMatchSites({
+      starts,
+      candidates,
+      hall: (level.hall || []).filter((point) => reachable(point.pos)),
+      gates: level.gates || [],
+      zoneOf: (pos) => zoneAt(pos.x, pos.z, pos.y)?.code,
+      labelOf: (pos) => locationLabel(pos.x, pos.z, pos.y),
+      lairFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos),
+      rng,
+    });
+  }
+
+  // The room's squads, seat by seat: the local human is the player, every other seat a bot with
+  // that seat's behaviour and kit. A remote human's seat is played by a bot carrying that player's
+  // kit until a network transport brings the real player in.
+  function buildMatch(setup) {
+    OWN = setup.own;
+    const rng = rngOf();
+    const picked = pickSites(rng);
+    const roster = createRoster();
+    roster.add({ id: PLAYER, team: OWN, kind: "player", name: "你", body: player });
+    const teams = picked.teams.map(({ id, start }) => {
+      const squad = setup.teams.find((team) => team.id === id);
+      const members = squad.members.map((member, index) => {
+        if (member.local) return { id: PLAYER, slot: "player", name: "你" };
+        const name = member.kind === "human" ? `${member.name}（AI 代打）` : id === OWN ? member.name : `${squad.name}-${index + 1}`;
+        return { id: `${id}-${index + 1}`, slot: member.archetype, kit: member.kit, name };
+      });
+      return { id, opening: squad.opening, start: { ...start, pos: start.pos.clone() }, members };
+    });
+    const sites = { lair: picked.lair, elites: picked.elites, gates: picked.gates, extractions: picked.extractions };
+    const rules = createBountyRules({ roster, sites, config: BOUNTY, emit: onRulesEvent });
+    Object.assign(raid, {
+      rules, roster, sites, teams,
+      mateId: teams.find((team) => team.id === OWN).members.find((member) => member.id !== PLAYER)?.id || null,
+    });
+    bots.begin({ roster, rules, teams, sites, rng, config: BOUNTY });
+    props.begin(sites, { team: OWN, physics: context.physics });
+    return teams.find((team) => team.id === OWN).start;
+  }
+
+  // setup: matchSetup() of the room that launched. Anything else (the boot's autostart options)
+  // deploys a solo room.
+  async function start(setup) {
+    if (raid.deploying) return;
+    if (!setup?.teams || !setup.own || !setup.local) setup = soloSetup();
+    raid.deploying = true;
+    inventory.setLoadout(setup.local);
+    prep.isOpen && prep.hide();
+    menus.show("none");
+    try {
+      if (equipmentMove) await equipmentMove;
+      await context.weapon.setPrimary(kitDef(inventory.state.loadout.kit).primary);
+    } catch (error) {
+      console.error("无法载入出击装备", error);
+      session.send({ type: "endMatch" });
+      openRoom();
+      return;
+    } finally {
+      raid.deploying = false;
+    }
+    cancelUseAction();
+    raid.container = null;
+    overlay.closeSearch();
+    bots.reset();
+    enemies.clear();
+    clearLoot();
+    context.combat.reset();
+    context.weapon.reset();
+    const loadout = inventory.startMatch();
+    const character = characterDef(loadout.character);
+    raid.character = character;
+    Object.assign(raid, { time: 0, skillCd: 0, search: null, downed: false, held: 0, log: [], markerKey: "", fate: null, scene: null, protectUntil: BOUNTY.protectSeconds, perkSpeed: 0, handling: 1, gateOurs: false, load: null, motion: null });
+    throwAction.cancel();
+    throwables.reset();
+    raid.raidId++;
+    // The player has to exist where the bots expect a body before the roster is built.
+    player.enabled = true;
+    player.reset(level.playerStart);
+    raid.setup = setup;
+    raid.spawnPoint = buildMatch(setup);
+    player.reset(raid.spawnPoint);
+    player.maxHealth = 100 + (character.maxHealthBonus || 0);
+    player.heal(player.maxHealth);
+    equipVest(armor, loadout.armor);
+    player.damage = hurtPlayer;
+    player.invulnerable = true;
+    placeContainers();
+    overlay.bag(inventory.backpack.items, (id) => itemDef(id)?.name || id);
+    overlay.setVisible(true);
+    overlay.toast(`${kitDef(loadout.kit).name}包就绪`);
+    hud.reset();
+    bountyHud.reset();
+    refreshMarkers(true);
+    hud.show(true);
+    input.setGameplay && input.setGameplay(true);
+    context.weapon.setVisible(true);
+    setState("playing");
+    const where = locationLabel(raid.spawnPoint.pos.x, raid.spawnPoint.pos.z, raid.spawnPoint.pos.y);
+    const mate = raid.mateId && raid.roster.get(raid.mateId);
+    hud.radio(`已插入${where ? " " + where : ""}。${mate ? `${mate.name}跟着你。` : ""}三处精英据点里藏着两把闸门密钥，Boss 在地下体育场`, 8);
+  }
+
+  // ---------------------------------------------------------------- downed, revived, dead
+
+  // Armour first; a hit that would kill asks the rules whether a mate can still pick us up.
+  function hurtPlayer(amount, source) {
+    const rules = raid.rules;
+    if (!player.alive || player.invulnerable || !rules || flow.state !== "playing") return;
+    if (raid.downed) {
+      rules.lethal(PLAYER, { cause: "combat" }); // past the grace period this is the finishing shot
+      return;
+    }
+    const dealt = absorbDamage(armor, amount * (1 + rules.perkValue(PLAYER, "damageTaken")));
+    if (player.health - dealt > 0) return rawDamage(dealt, source);
+    const outcome = rules.lethal(PLAYER, { cause: "combat" });
+    if (outcome === "downed") rawDamage(Math.max(0, player.health - 1), source);
+    else if (player.alive) rawDamage(dealt, source);
+  }
+
+  function goDown() {
+    raid.downed = true;
+    player.downed = true;
+    player.health = 1;
+    raid.search = null;
+    if (raid.container) closeContainer();
+    if (overlay.bagOpen) toggleBag(false);
+    bountyHud.toggleMap(false);
+    cancelUseAction();
+    throwAction.cancel(); // a grenade still in the hand stays in the pack
+    context.weapon.setVisible(false);
+    hud.warn("你已倒地");
+  }
+
+  function getUp(health) {
+    raid.downed = false;
+    player.downed = false;
+    player.health = Math.min(player.maxHealth, health);
+    context.weapon.setVisible(true);
+    if (context.weapon.debug) context.weapon.debug.noFire = false;
+    overlay.toast("已被救起 · 本局不能再被救");
+  }
+
+  function playerDied(cause) {
+    raid.fate = raid.fate || (cause === "bleed"
+      ? { sting: "你已阵亡", title: "流血身亡", line: "倒地后没能等到救援。" }
+      : raid.downed
+        ? { sting: "你已阵亡", title: "被补枪", line: "倒地后保护期一过就被补了枪。" }
+        : { sting: "你已阵亡", title: "阵亡", line: raid.rules.revivesLeft(PLAYER) ? "倒下时队友已经不在，没有人能救你。" : "这一局的救援机会已经用掉了。" });
+    raid.downed = false;
+    player.downed = false;
+    if (player.alive) {
+      player.invulnerable = false;
+      rawDamage(player.health + 1);
+    }
+  }
+
+  // What the score should be doing. The key hunt is silent; the alarm starts the chase, harder when
+  // the core is ours; an extraction under way is the peak.
+  function musicScene() {
+    if (raid.downed) return "downed";
+    const { state } = raid.rules;
+    if (state.extracting.size) return "extract";
+    if (state.bounties.some((bounty) => bounty.state === "carried" && bounty.team === OWN)) return "hunted";
+    return state.gate.state === "sealed" ? "search" : "hunt";
+  }
+
+  // Our team's perks, as the numbers the player's own systems read.
+  function applyPerks() {
+    raid.perkSpeed = raid.rules.perkValue(OWN, "speed");
+    raid.handling = Math.max(0.4, 1 + raid.rules.perkValue(OWN, "handling"));
+  }
+
+  // Everything the rules announce lands here once, then goes out to the bots and the HUD.
+  function onRulesEvent(type, payload) {
+    events.emit("bounty:event", { type, ...payload });
+    const rules = raid.rules;
+    const mine = payload.team === OWN;
+    if (payload.broadcast) {
+      const against = type.startsWith("gate:") || (!mine && ["bounty:picked", "extract:started"].includes(type));
+      const tone = mine && type !== "team:wiped" && type !== "bounty:dropped" ? "own" : against ? "hot" : "";
+      bountyHud.broadcast(payload.text, tone);
+      events.emit("bounty:broadcast", { type, tone });
+      raid.log.push({ time: rules ? rules.state.time : 0, text: payload.text, tone: mine ? "pos" : against ? "neg" : "" });
+    }
+    if (type === "hunter:downed") {
+      if (payload.id === PLAYER) goDown();
+      else if (payload.id === raid.mateId) {
+        hud.warn("队友倒地");
+        events.emit("audio:cue", { cue: "cue_mate_down" });
+        hud.radio(`${raid.roster.get(payload.id).name}倒地了，${Math.round(payload.seconds)} 秒内靠近按住 F 救起`, 6);
+      }
+    } else if (type === "hunter:revived") {
+      if (payload.id === PLAYER) getUp(payload.health);
+      else if (payload.id === raid.mateId) hud.radio(`${raid.roster.get(payload.id).name}已救起`, 4);
+    } else if (type === "hunter:dead") {
+      if (payload.id === PLAYER) playerDied(payload.cause);
+      else if (payload.id === raid.mateId) hud.radio(`${raid.roster.get(payload.id).name}阵亡，接下来只有你一个人`, 6);
+    } else if (type === "elite:killed" && mine) {
+      hud.warn("精英已清除");
+      hud.radio(payload.key ? "精英倒下：掉了闸门密钥和一枚特性芯片，按住 F 拾取" : "精英倒下：没有密钥，只掉了一枚特性芯片", 6);
+    } else if (type === "elite:found" && mine) {
+      const site = rules.state.elites.find((elite) => elite.id === payload.site);
+      hud.radio(`${site?.label || "这处据点"}已经被别的队伍清掉了`, 5);
+    } else if (type === "item:picked" && mine && payload.kind === "key") {
+      if (payload.by === PLAYER) {
+        hud.warn("密钥到手");
+        hud.radio("去任意一个地堡入口，在终端按住 F 插入密钥。别的队伍不知道密钥在你手里", 7);
+      } else hud.radio(`${raid.roster.get(payload.by).name}拿到了闸门密钥`, 5);
+    } else if (type === "item:dropped" && mine && payload.kind === "key") {
+      hud.radio("闸门密钥掉了，就在倒下的位置", 5);
+    } else if (type === "perk:gained" && mine) {
+      applyPerks();
+      const perk = BOUNTY.perks[payload.perk];
+      overlay.toast(`全队特性 · ${perk.name}：${perk.line}`);
+    } else if (type === "gate:inserted" && mine) {
+      raid.gateOurs = true;
+    } else if (type === "gate:opening") {
+      hud.warn("地下闸门开启中");
+      hud.radio(raid.gateOurs ? `密钥已插入。${payload.seconds} 秒后四个入口同时打开，全图都听得到警报` : `有队伍插入了密钥。${payload.seconds} 秒后四个地堡入口同时打开`, 7);
+    } else if (type === "gate:open") {
+      hud.warn("地下闸门已开启");
+      hud.radio("四个地堡入口已打开。Boss 在地下体育场，杀掉它拿赏金核心", 7);
+    } else if (type === "bounty:picked" && mine) {
+      if (payload.by === PLAYER) raid.held++;
+      hud.warn("赏金到手");
+      hud.radio("你的位置每 5 秒暴露一次。去本队撤离点，站满 10 秒", 6);
+    } else if (type === "bounty:dropped" && mine) {
+      hud.radio("赏金掉了，谁都能捡", 5);
+    } else if (type === "extract:started" && mine) {
+      hud.warn("撤离中 · 守住撤离点");
+    } else if (type === "extract:started" && !mine) {
+      hud.radio(`${teamName(payload.team)}正在撤离，只剩 ${BOUNTY.extraction.seconds} 秒。去他们暴露的位置`, 6);
+    } else if (type === "extract:cancelled" && mine) {
+      hud.radio("撤离中断：持有者离开了撤离点", 4);
+    }
+  }
+
+  // ---------------------------------------------------------------- pause, end
+
+  const metres = (pos) => `${Math.round(flat(pos, player.pos))} 米`;
+  const closest = (list) => list.reduce((best, entry) => (!best || flat(entry.pos, player.pos) < flat(best.pos, player.pos) ? entry : best), null);
+
+  function goalText() {
+    const rules = raid.rules, { state } = rules, view = rules.view(OWN);
+    if (raid.downed) return "等待队友救援";
+    const ours = state.bounties.filter((bounty) => bounty.state === "carried" && bounty.team === OWN);
+    if (ours.length) {
+      const leaving = state.extracting.get(OWN);
+      if (leaving) return `撤离中 · 还要守 ${Math.ceil((1 - leaving.progress) * BOUNTY.extraction.seconds)} 秒`;
+      const carrier = raid.roster.get(ours[0].carrier);
+      return carrier.id === PLAYER ? `带着赏金去本队撤离点 · ${metres(view.extraction.pos)}` : `护送${carrier.name}去本队撤离点`;
+    }
+    const theirs = state.bounties.find((bounty) => bounty.state === "carried");
+    if (theirs) return `截住${teamName(theirs.team)}：他们带着${theirs.name}`;
+    const loose = state.bounties.find((bounty) => bounty.state === "ground");
+    if (loose) return `${loose.name}在地上 · 去捡`;
+    const door = closest(view.gate.points);
+    if (view.gate.state === "open") return player.pos.y < -2 ? `击杀 Boss · ${metres(state.boss.pos)}` : `从地堡入口下到地下体育场 · 最近入口 ${metres(door.pos)}`;
+    if (view.gate.state === "opening") return `闸门开启中 · ${Math.ceil(view.gate.left)} 秒 · 最近入口 ${metres(door.pos)}`;
+    const holder = view.keys[0] && raid.roster.get(view.keys[0].carrier);
+    if (holder) return holder.id === PLAYER ? `把密钥插进地堡终端 · 最近入口 ${metres(door.pos)}` : `护送${holder.name}去地堡入口`;
+    const key = view.items.find((item) => item.kind === "key");
+    if (key) return `闸门密钥在地上 · ${metres(key.pos)}`;
+    const stronghold = closest(view.elites.filter((elite) => !elite.cleared));
+    if (stronghold) return `击杀精英小队，找出闸门密钥 · 最近据点 ${metres(stronghold.pos)}`;
+    return "三处据点都空了：密钥在别的队伍手里，守住地堡入口";
+  }
+
+  // The contract, step by step: key, gate, Boss and bounty, plus what our team has picked up.
+  function bountyRows() {
+    const rules = raid.rules, { state } = rules, view = rules.view(OWN);
+    const rows = [];
+    const sealed = view.gate.state === "sealed";
+    const holder = view.keys[0] && raid.roster.get(view.keys[0].carrier);
+    const key = view.items.find((item) => item.kind === "key");
+    const checked = view.elites.filter((elite) => elite.cleared).length;
+    rows.push(!sealed ? { id: "key", name: "闸门密钥", text: "已插入", tone: "done" }
+      : holder ? { id: "key", name: "闸门密钥", text: holder.id === PLAYER ? "在你手里" : `在${holder.name}手里`, tone: "own" }
+        : key ? { id: "key", name: "闸门密钥", text: `掉在地上 · ${metres(key.pos)}`, tone: "free" }
+          : { id: "key", name: "闸门密钥", text: `未找到 · 已查 ${checked} / ${view.elites.length} 处据点`, tone: "" });
+    rows.push(view.gate.state === "open" ? { id: "gate", name: "地下闸门", text: "已开启", tone: "done" }
+      : view.gate.state === "opening" ? { id: "gate", name: "地下闸门", text: `开启中 · ${Math.ceil(view.gate.left)} 秒`, tone: "hot" }
+        : { id: "gate", name: "地下闸门", text: "封闭 · 需要密钥", tone: "" });
+    for (const bounty of state.bounties) {
+      const far = metres(bounty.pos);
+      if (bounty.state === "extracted") rows.push({ id: bounty.id, name: bounty.name, text: "已被带出战区", tone: "done" });
+      else if (bounty.state === "ground") rows.push({ id: bounty.id, name: bounty.name, text: `掉在地上 · ${far}`, tone: "free" });
+      else if (bounty.state === "carried") rows.push(bounty.team === OWN
+        ? { id: bounty.id, name: bounty.name, text: bounty.carrier === PLAYER ? "在你手里" : `在${raid.roster.get(bounty.carrier).name}手里`, tone: "own" }
+        : { id: bounty.id, name: bounty.name, text: `${teamName(bounty.team)}持有 · 上次暴露 ${far}`, tone: "hot" });
+      else rows.push({ id: bounty.id, name: bounty.name, text: view.gate.state === "open" ? `Boss 存活 · ${far}` : "Boss 在地下体育场", tone: "" });
+    }
+    return rows;
+  }
+
+  function mateView() {
+    const mate = raid.mateId && raid.roster.get(raid.mateId);
+    if (!mate) return null;
+    const status = raid.rules.statusOf(mate.id);
+    const body = bots.status().find((bot) => bot.id === mate.id);
+    const far = `${Math.round(flat(mate.body.pos, player.pos))} 米`;
+    return {
+      name: mate.name,
+      state: status,
+      health: status === "dead" ? 0 : body && body.maxHealth ? body.health / body.maxHealth : 1,
+      note: status === "dead" ? "阵亡" : status === "downed" ? `倒地 ${Math.ceil(raid.rules.bleedLeft(mate.id))} 秒 · ${far}` : far,
+      pos: mate.body.pos,
+    };
+  }
+
+  function teamsAlive() {
+    return raid.roster.teams.filter((team) => !raid.rules.state.wiped.has(team)).length;
+  }
+
+  function pause() {
+    if (flow.state !== "playing") return;
+    setState("paused");
+    input.setGameplay && input.setGameplay(false);
+    input.exitLock && input.exitLock();
+    context.audio.setPaused && context.audio.setPaused(true);
+    bountyHud.toggleMap(false);
+    menus.setPaused({
+      time: raid.time,
+      left: raid.rules.timeLeft(),
+      teams: teamsAlive(),
+      total: BOUNTY.teams.length,
+      bounty: bountyRows().map((row) => `${row.name}：${row.text}`).join("　"),
+    });
+    menus.show("paused");
+  }
+
+  function resume() {
+    if (flow.state !== "paused") return;
+    menus.show("none");
+    context.audio.setPaused && context.audio.setPaused(false);
+    input.setGameplay && input.setGameplay(true);
+    setState("playing");
+  }
+
+  function endMatch() {
+    cancelUseAction();
+    throwAction.cancel();
+    raid.motion = null;
+    raid.downed = false;
+    player.downed = false;
+    bountyHud.toggleMap(false);
+    overlayMarks([]);
+    overlay.setVisible(false);
+    input.setGameplay && input.setGameplay(false);
+    context.weapon.setVisible(false);
+    throwables.reset();
+    hud.setMarkers([]);
+    hud.show(false);
+  }
+
+  // The one way a match ends on screen. report: { sting, title, line }.
+  function conclude(won, report) {
+    if (flow.state !== "playing" && flow.state !== "paused") return;
+    const kills = context.combat.stats.kills;
+    const stats = context.combat.stats;
+    inventory.endMatch({ won, kills });
+    endMatch();
+    hud.clearRadio();
+    if (won) events.emit("extraction:reached", {});
+    menus.setDebrief(won, {
+      ...report,
+      time: raid.time,
+      kills,
+      accuracy: stats.shots ? stats.hits / stats.shots : null,
+      held: won ? raid.rules.state.bounties.filter((bounty) => bounty.state === "extracted").length : raid.held,
+      log: raid.log.slice(-8).map((entry) => ({ text: `${clock(entry.time)} ${entry.text}`, tone: entry.tone })),
+    });
+    setState(won ? "won" : "dead");
+    menus.show(won ? "won" : "dead");
+    // everyone goes back to the room, unready, for the next raid
+    session.send({ type: "endMatch" });
+  }
+
+  // What the rules decided, in the player's terms.
+  function verdict(over) {
+    const { state } = raid.rules;
+    if (over.reason === "extract") {
+      const names = state.bounties.filter((bounty) => bounty.state === "extracted").map((bounty) => bounty.name).join("和");
+      if (over.winner === OWN) return [true, { title: "赏金撤出", line: `你的小队第一个带着${names}离开封锁区。` }];
+      return [false, { sting: "赏金被带走", title: `${teamName(over.winner)}撤出`, line: `${teamName(over.winner)}带着${names}先一步撤离，对局结束。` }];
+    }
+    if (over.reason === "timeout") return [false, { draw: true, sting: "流局", title: "无人撤出", line: `${clock(BOUNTY.matchSeconds)} 到时没有队伍带出赏金。本局流局，没有胜者。` }];
+    return [false, { sting: "全员阵亡", title: "无人生还", line: "三支队伍都没能活着离开。" }];
+  }
+
+  // ---------------------------------------------------------------- consumables, skill
+
+  function consumableIssue(def) {
+    if (def.kind === "medical" && player.health >= player.maxHealth) return "生命值已满";
+    if (def.kind === "armor_kit" && !armor.id) return "未装备护甲";
+    if (def.kind === "armor_kit" && armor.durability >= armor.maxDurability) return "护甲耐久已满";
+    return "";
+  }
+
+  function finishConsumable(id) {
+    const def = itemDef(id);
+    const entry = inventory.backpack.items.find((item) => item.id === id);
+    if (!def || !entry) return;
+    const issue = consumableIssue(def);
+    if (issue) return overlay.toast(issue);
+    inventory.consume(id);
+    if (def.kind === "medical") {
+      player.heal(def.heal);
+      overlay.toast(`${def.name} +${def.heal} 生命`);
+    } else if (def.kind === "armor_kit") {
+      repairArmor(armor, def.repair);
+      overlay.toast(`${def.name} +${def.repair} 耐久`);
+    } else if (def.kind === "ammo") {
+      const rounds = context.weapon.ammoPerPack ?? def.rounds;
+      context.weapon.addAmmo(rounds);
+      overlay.toast(`${def.name} +${rounds} 备弹`);
+    } else return;
+    overlay.bag(inventory.backpack.items, (id2) => itemDef(id2)?.name || id2);
+  }
+
+  function useConsumable(id) {
+    const def = itemDef(id);
+    if (!def || equipmentMove || useActions.current || throwAction.active || raid.search || raid.downed) return;
+    const entry = inventory.backpack.items.find((item) => item.id === id);
+    if (!entry) return overlay.toast(`没有${def.name}`);
+    const issue = consumableIssue(def);
+    if (issue) return overlay.toast(issue);
+    if (raid.container) closeContainer();
+    if (["medical", "armor_kit"].includes(def.kind)) {
+      useActions.begin(id, def.useTime * raid.handling);
+      if (overlay.bagOpen) toggleBag(false);
+      if (context.weapon.debug) context.weapon.debug.noFire = true;
+    } else if (def.kind === "ammo") finishConsumable(id);
+  }
+
+  const projected = new Vector3();
+  function updateSkillAndMarks(dt) {
+    raid.skillCd = Math.max(0, raid.skillCd - dt);
+    if (!raid.downed && !throwAction.active && input.pressed && input.pressed("skill") && raid.skillCd <= 0) {
+      raid.skillCd = raid.character.cooldown;
+      raid.character.activate(context);
+    }
+    // Ghost scan markers projected to screen space (only set by the pulse).
+    const marks = [];
+    for (const enemy of enemies.list) {
+      if (!enemy.alive || !(enemy.markedUntil > raid.time)) continue;
+      projected.copy(enemy.pos).setY(enemy.pos.y + 1.4).project(context.camera);
+      if (projected.z < 1)
+        marks.push([((projected.x * 0.5 + 0.5) * 100).toFixed(1), ((-projected.y * 0.5 + 0.5) * 100).toFixed(1)]);
+    }
+    overlayMarks(marks);
+  }
+
+  let markEls = [];
+  function overlayMarks(marks) {
+    while (markEls.length < marks.length) {
+      const el = document.createElement("div");
+      el.className = "r-mark";
+      overlay.root.appendChild(el);
+      markEls.push(el);
+    }
+    markEls.forEach((el, i) => {
+      if (i < marks.length) {
+        el.style.display = "";
+        el.style.left = marks[i][0] + "%";
+        el.style.top = marks[i][1] + "%";
+      } else el.style.display = "none";
+    });
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  // The search key and the hold key are the same F: a rules action in reach (a mate to revive, a
+  // bounty, key or chip to pick up, a terminal to put the key in) comes first, a crate after that.
+  function interaction(dt, hold) {
+    if (throwAction.active) {
+      const current = throwAction.current;
+      return { prompt: `投掷${itemDef(current.kind).name} · ${THROW_PHASE_NAMES[current.phase]}`, progress: throwAction.progress };
+    }
+    const using = useActions.current;
+    if (using) {
+      const def = itemDef(using.id);
+      return { prompt: `${def.kind === "armor_kit" ? "修复护甲" : `使用${def.name}`} · ${(using.duration - using.t).toFixed(1)}s`, progress: using.t / using.duration };
+    }
+    if (raid.downed || raid.container) return { prompt: "", progress: 0 }; // the search panel owns input
+    // A sealed terminal only has something to say when there is nothing else to do here.
+    const locked = hold?.kind === "locked" ? hold : null;
+    if (hold && !locked) {
+      raid.search = null;
+      if (hold.passive) return { prompt: `${hold.label} · ${((1 - hold.progress) * BOUNTY.extraction.seconds).toFixed(1)}s`, progress: hold.progress };
+      const held = hold.progress > 0;
+      return {
+        prompt: held ? `${hold.label} · ${((1 - hold.progress) * hold.seconds).toFixed(1)}s` : `按住 F ${hold.label}`,
+        progress: hold.progress,
+        intent: Boolean(input.down && input.down("interact")),
+      };
+    }
+    if (raid.search) {
+      raid.search.t += dt;
+      const progress = raid.search.t / raid.search.dur;
+      if (raid.search.t >= raid.search.dur) {
+        const target = raid.search.target;
+        raid.search = null;
+        openContainer(target);
+      }
+      return { prompt: "搜刮中…", progress };
+    }
+    const crate = nearest(containers, TUNE.interactRange);
+    const drop = !crate && nearest(drops, TUNE.interactRange);
+    if (crate) {
+      if (input.pressed && input.pressed("interact")) {
+        if (crate.loot?.length) openContainer(crate);
+        else raid.search = { target: crate, t: 0, dur: TUNE.searchSeconds / (1 + (raid.character.lootSpeedBonus || 0)) };
+      }
+      return { prompt: crate.loot?.length ? `按 F 继续搜刮${crate.label}` : `按 F 搜索${crate.label}`, progress: 0 };
+    }
+    if (drop) {
+      if (input.pressed && input.pressed("interact")) openContainer(drop);
+      return { prompt: `按 F 搜索${drop.label}`, progress: 0 };
+    }
+    return locked ? { prompt: locked.label, progress: locked.progress } : { prompt: "", progress: 0 };
+  }
+
+  // G throws, Z changes which kind is in hand. They come out of the pack like anything else.
+  const THROWN = ["flashbang", "frag"];
+  const packCount = (id) => inventory.backpack.items.filter((item) => item.id === id).reduce((sum, item) => sum + item.qty, 0);
+  function throwView() {
+    const counts = THROWN.map(packCount);
+    if (!counts[THROWN.indexOf(raid.throwKind)]) raid.throwKind = THROWN[counts[0] ? 0 : counts[1] ? 1 : THROWN.indexOf(raid.throwKind)];
+    const index = THROWN.indexOf(raid.throwKind);
+    return { kind: raid.throwKind, name: itemDef(raid.throwKind).name, count: counts[index], other: counts[1 - index] };
+  }
+
+  // G starts a throw: wind-up (the grenade leaves at its end), a stagger, then the gun comes back
+  // up (src/weapons/throw-action.js). Nothing else can be done meanwhile and the legs slow down.
+  const throwDir = new Vector3(), throwFrom = new Vector3();
+  function updateThrowing(dt) {
+    const tick = throwAction.update(dt);
+    if (tick.release) releaseThrow(tick.release);
+    if (!input.pressed || raid.downed || raid.container || overlay.bagOpen) return;
+    if (input.pressed("throw_swap") && !throwAction.active) {
+      const other = THROWN[1 - THROWN.indexOf(raid.throwKind)];
+      if (packCount(other)) {
+        raid.throwKind = other;
+        overlay.toast(`投掷物：${itemDef(other).name}`);
+      }
+    }
+    if (!input.pressed("throw") || throwAction.active || useActions.current || equipmentMove || player.climbing) return;
+    const held = throwView();
+    if (!held.count) return void overlay.toast("没有投掷物");
+    throwAction.begin(held.kind);
+    context.weapon.interrupt?.();
+    events.emit("throwable:windup", { kind: held.kind, by: PLAYER });
+  }
+
+  function releaseThrow(kind) {
+    if (!packCount(kind) || !player.alive || raid.downed) return;
+    context.camera.getWorldDirection(throwDir);
+    throwFrom.copy(context.camera.position).addScaledVector(throwDir, 0.45);
+    throwFrom.y -= 0.12;
+    if (!throwables.toss({ kind, from: throwFrom, dir: throwDir, by: PLAYER })) return;
+    inventory.consume(kind);
+    overlay.bag(inventory.backpack.items);
+  }
+
+  // Weight is cheap to add up (a dozen entries), so it is recomputed every frame; the throw's
+  // phase scales speed on top of it.
+  function updateMotion() {
+    const load = loadEffects({ carry: context.weapon.slots || [], armor: armor.id, bag: inventory.backpack.items });
+    raid.load = load;
+    const legs = throwAction.motion;
+    raid.motion = {
+      speed: load.speed * (legs?.speed ?? 1),
+      accel: load.accel,
+      decel: load.decel,
+      sprint: !legs,
+      jump: !legs,
+    };
+  }
+
+  function downView() {
+    if (!raid.downed) return null;
+    const rules = raid.rules;
+    const mate = raid.mateId && raid.roster.get(raid.mateId);
+    const helping = mate && rules.prompt(mate.id);
+    const text = !mate || rules.statusOf(mate.id) !== "up" ? "没有人能来救你"
+      : helping?.kind === "revive" ? `${mate.name}正在救你 · ${((1 - helping.progress) * helping.seconds).toFixed(1)}s`
+        : `等待${mate.name}救援 · ${Math.round(flat(mate.body.pos, player.pos))} 米`;
+    return { left: rules.bleedLeft(PLAYER), max: BOUNTY.downed.bleedSeconds, text };
+  }
+
+  function update(dt) {
+    if (overlay.bagOpen && input.pressed && input.pressed("pause")) {
+      toggleBag(false);
+      return;
+    }
+    if (raid.container && input.pressed && input.pressed("pause")) {
+      closeContainer();
+      return;
+    }
+    if (input.pressed && input.pressed("pause")) {
+      flow.state === "playing" ? pause() : flow.state === "paused" && resume();
+      return;
+    }
+    if (flow.state !== "playing") return;
+    const rules = raid.rules;
+    raid.time += dt;
+    if (raid.protectUntil && raid.time > raid.protectUntil) {
+      player.invulnerable = false;
+      raid.protectUntil = 0;
+    }
+    if (raid.downed) player.health = Math.min(player.health, 1);
+
+    // Bots think, then the rules take everyone's intent for this frame at once.
+    const intents = bots.update(dt) || {};
+    const hold = rules.statusOf(PLAYER) === "up" ? rules.prompt(PLAYER) : null;
+    const action = interaction(dt, hold);
+    if (action.intent) intents[PLAYER] = { interact: true };
+    rules.update(dt, intents);
+    const view = rules.view(OWN);
+    props.update(dt, rules.state, view);
+    updateThrowing(dt);
+    throwables.update(dt);
+    updateMotion();
+    refreshMarkers();
+
+    if (!player.alive) {
+      if (!equipmentMove) conclude(false, raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" });
+      return false;
+    }
+    if (rules.state.over && !equipmentMove) {
+      conclude(...verdict(rules.state.over));
+      return;
+    }
+    updateSkillAndMarks(dt);
+    const useTick = useActions.update(dt);
+    if (useTick?.completed) finishConsumable(useTick.action.id);
+    const handsBusy = Boolean(useActions.current) || throwAction.active;
+    context.weapon.setUsing?.(handsBusy);
+    if (context.weapon.debug) context.weapon.debug.noFire = handsBusy || raid.downed;
+
+    if (input.pressed && !raid.container && !raid.downed) {
+      input.pressed("use_bandage") && useConsumable("bandage");
+      input.pressed("use_medkit") && useConsumable("medkit");
+      input.pressed("use_armor") && useConsumable("armor_kit");
+      !useActions.current && !throwAction.active && input.pressed("inventory") && toggleBag(!overlay.bagOpen);
+      !overlay.bagOpen && input.pressed("map") && bountyHud.toggleMap();
+    }
+
+    const { state } = rules;
+    const scene = musicScene();
+    if (scene !== raid.scene) {
+      raid.scene = scene;
+      events.emit("music:scene", { scene });
+    }
+    const mate = mateView();
+    bountyHud.update(dt, {
+      timeLeft: rules.timeLeft(),
+      kills: context.combat.stats.kills,
+      goal: goalText(),
+      bounties: bountyRows(),
+      mate,
+      down: downView(),
+      bigLine: `剩余 ${clock(rules.timeLeft())} · 存活队伍 ${teamsAlive()} / ${BOUNTY.teams.length}`,
+      perks: view.perks.map((perk) => ({ id: perk, name: BOUNTY.perks[perk].name, line: BOUNTY.perks[perk].line })),
+      throwable: throwView(),
+      flash: throwables.blind,
+      gate: view.gate.state === "opening" ? { left: view.gate.left, total: BOUNTY.gate.openSeconds } : null,
+      map: {
+        lair: view.gate.state === "open" ? { pos: state.boss.pos, alive: state.boss.alive } : null,
+        elites: view.elites.map((elite) => ({ pos: elite.pos, cleared: elite.cleared, perk: BOUNTY.perks[elite.perk].name })),
+        gates: view.gate.points.map((gate) => ({ short: gate.short || "", pos: gate.pos })),
+        gateState: view.gate.state,
+        items: view.items.filter((item) => (item.kind === "key" ? view.gate.state === "sealed" : !view.perks.includes(item.perk))).map((item) => ({ kind: item.kind, pos: item.pos })),
+        exit: view.extraction ? { pos: view.extraction.pos, busy: state.extracting.has(OWN) } : null,
+        bounties: state.bounties.filter((bounty) => bounty.state === "ground" || bounty.state === "carried").map((bounty) => {
+          const own = bounty.state === "carried" && bounty.team === OWN;
+          return {
+            state: bounty.state, own,
+            // ours is drawn where it is now; theirs only where it was last given away
+            pos: own ? raid.roster.get(bounty.carrier).body.pos : bounty.pos,
+            age: BOUNTY.bounty.revealEvery - bounty.reveal,
+          };
+        }),
+        mate: mate && mate.state !== "dead" ? { pos: mate.pos, state: mate.state } : null,
+      },
+    });
+    const using = useActions.current;
+    overlay.update(dt, {
+      armorId: armor.id,
+      armor: armor.durability,
+      armorMax: armor.maxDurability,
+      armorRatio: armor.maxDurability ? armor.durability / armor.maxDurability : 0,
+      skillName: raid.character.skill,
+      skillCooldown: raid.skillCd,
+      skillRatio: raid.character.cooldown ? 1 - raid.skillCd / raid.character.cooldown : 1,
+      skillReady: raid.skillCd <= 0,
+      bandages: inventory.backpack.items.filter((item) => item.id === "bandage").reduce((sum, item) => sum + item.qty, 0),
+      armorKits: inventory.backpack.items.filter((item) => item.id === "armor_kit").reduce((sum, item) => sum + item.qty, 0),
+      packText: `${String(inventory.backpack.items.length).padStart(2, "0")} / ${inventory.backpack.slots}`,
+      prompt: action.prompt,
+      progress: action.progress,
+      useId: using?.id || throwAction.current?.kind || null,
+      useKind: using ? itemDef(using.id)?.kind : throwAction.active ? "throw" : null,
+      throwPhase: throwAction.phase,
+      throwKind: throwView().count ? raid.throwKind : null,
+      load: raid.load,
+    });
+  }
+
+  events.on("raid:skill", ({ text }) => overlay.toast(text));
+  events.on("enemy:killed", ({ enemy }) => {
+    if (flow.state !== "playing" || !enemy) return;
+    // A hunter drops what its profile carries; the garrison drops by role.
+    const table = enemy.hunter ? archetypeOf(enemy.hunter.archetype).profile : enemy.archetype || "scav";
+    makeDrop(enemy.pos.clone(), table);
+  });
+
+  // Title uses an authored campus camera, never the live first-person view model.
+  function showTitleCamera() {
+    const shot = level.cinematicPath?.[0];
+    if (shot?.pos && shot?.look) {
+      context.camera.position.set(...shot.pos);
+      context.camera.lookAt(...shot.look);
+      context.camera.fov = 60;
+      context.camera.updateProjectionMatrix();
+    }
+    player.enabled = false;
+    input.setGameplay?.(false);
+    context.weapon.setVisible(false);
+    hud.show(false);
+  }
+  function toTitle() {
+    bots.reset();
+    enemies.clear();
+    props.reset();
+    throwables.reset();
+    clearLoot();
+    bountyHud.reset();
+    hud.setMarkers([]);
+    overlay.setVisible(false);
+    showTitleCamera();
+    setState("title");
+    menus.show("title");
+  }
+  context.render.exposure = 1.25;
+  context.scene.environmentIntensity = 1.1;
+  context.ground.setRain?.(false);
+  showTitleCamera();
+  menus.show("title");
+  return flow;
+}
+
+export { createRaidFlow };

@@ -1,0 +1,130 @@
+import { Vector3 } from "../vendor/three-r180.js";
+import { placeSquad, isSafeGroundPoint } from "../raid/spawning.js";
+import { kitDef } from "../raid/kits.js";
+import { itemDef } from "../raid/items.js";
+import { ARSENAL } from "../weapons/arsenal.js";
+import { GARRISON } from "../match/teams.js";
+import { zoneAt } from "../world/region-query.js";
+import { applyEnemyDifficulty } from "./difficulty.js";
+
+const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function insertion(physics, center, occupied, rng) {
+  const angle = rng() * Math.PI * 2;
+  for (const radius of [3, 2.2, 3.9]) {
+    for (let sector = 0; sector < 16; sector++) {
+      const yaw = angle + sector * Math.PI / 8;
+      const raw = new Vector3(center.x + radius * Math.cos(yaw), center.y, center.z + radius * Math.sin(yaw));
+      raw.y = physics.groundHeight(raw.x, raw.z, center.y + 0.6);
+      for (const point of [raw, physics.nav.nearestPoint?.(raw, 1.5)]) {
+        if (!isSafeGroundPoint(physics, point)) continue;
+        const distance = horizontal(point, center);
+        if (distance >= 2 && distance <= 4 && occupied.every(p => p.distanceToSquared(point) > 2.25) &&
+            (!physics.nav.canReach || physics.nav.canReach(center, point))) return point;
+      }
+    }
+  }
+  throw new Error("No reachable hunter insertion within 2–4 m of team start");
+}
+
+function equip(enemy, role) {
+  applyEnemyDifficulty(enemy, role.profile);
+  const kit = kitDef(role.kit), armor = itemDef(kit.armor);
+  enemy.issuedWeapon = ARSENAL.find(def => def.id === kit.primary);
+  enemy.medical = kit.supplies.filter(item => item.id === "bandage" || item.id === "medkit").flatMap(item =>
+    Array.from({ length: item.qty }, () => item.id));
+  enemy.weaponId = kit.primary;
+  enemy.setWeapon?.(kit.primary);
+  enemy.maxArmor = enemy.armorDurability = armor.durability;
+  enemy.armorReduction = armor.reduction;
+  [enemy.rangeMin, enemy.rangeMax] = role.engage;
+  enemy.sightRange = Math.max(enemy.sightRange, role.engage[1] + 12);
+  enemy.fireRange = Math.max(enemy.fireRange, role.engage[1] + 4);
+  enemy.pursuitRange = Math.max(enemy.pursuitRange, enemy.sightRange);
+}
+
+function drawPatrol(mix, rng) {
+  let roll = rng() * mix.reduce((sum, [, weight]) => sum + weight, 0);
+  for (const [id, weight] of mix) if ((roll -= weight) < 0) return id;
+  return mix[0][0];
+}
+
+export function deployHunt(context, match, teams, register) {
+  const { physics, level, enemies } = context;
+  const { config, sites, rng, roster } = match;
+  function spawn(pos, options) {
+    const enemy = enemies.spawn("hound", pos, options);
+    if (!enemy) throw new Error("Hound pool exhausted during deployment");
+    enemy.markedUntil = 0;
+    enemy.blindUntil = 0;
+    return enemy;
+  }
+  for (const team of teams) {
+    const occupied = [];
+    for (const member of team.members) {
+      if (member.slot === "player") continue;
+      const pos = insertion(physics, team.start.pos, occupied, rng);
+      occupied.push(pos);
+      const enemy = spawn(pos, { yaw: team.start.yaw });
+      const archetype = member.slot;
+      // A seat may carry its own kit (the room lets bots and stand-ins pick one).
+      const role = config.archetypes[archetype];
+      equip(enemy, member.kit ? { ...role, kit: member.kit } : role);
+      enemy.callsign = member.name;
+      enemy.hunter = { id: member.id, team: team.id, archetype };
+      register(roster.add({ ...enemy.hunter, kind: "bot", name: member.name, body: enemy }));
+    }
+  }
+
+  const lair = new Vector3().copy(sites.lair.pos);
+  const field = [...(level.enemySpawns || []).filter(p => p.type !== "air").map(p => p.pos || p),
+    ...(level.coverPoints || [])].filter(p => isSafeGroundPoint(physics, p));
+  match.field = field;
+  function garrison(id, profile, pos, options, anchor, leash) {
+    const enemy = spawn(pos, options);
+    applyEnemyDifficulty(enemy, profile);
+    if (options.squadId === "lair") {
+      enemy.damageMultiplier *= 0.5;
+      enemy.sightRange = Math.min(enemy.sightRange, 40);
+      enemy.pursuitRange = Math.min(enemy.pursuitRange, 45);
+    }
+    enemy.weaponId = enemy.difficulty.weapon;
+    enemy.setWeapon?.(enemy.weaponId);
+    register(roster.add({ id, team: GARRISON, kind: GARRISON, name: enemy.difficulty.label, archetype: profile, body: enemy }));
+    Object.assign(enemy.hunt, { anchor, leash });
+  }
+
+  function deploySquad(id, profiles, center) {
+    if (!profiles.length) return;
+    const nearby = field.filter(p => p.distanceToSquared(center) < 16 ** 2 && Math.abs(p.y - center.y) < 2);
+    for (let turn = 0; turn < 12; turn++) {
+      const raw = center.clone().add(new Vector3(Math.cos(turn), 0, Math.sin(turn)).multiplyScalar(3 + turn / 2));
+      const point = physics.nav.nearestPoint?.(raw, 2) || raw;
+      if (Math.abs(point.y - center.y) < 2 && (!physics.nav.canReach || physics.nav.canReach(center, point))) nearby.push(point);
+    }
+    const options = { size: profiles.length, minPlayerDistance: 0 };
+    const exact = placeSquad([center], center, rng, physics, options);
+    const formation = exact.length ? exact : placeSquad(nearby, center, rng, physics, { ...options, gatherAt: center });
+    if (formation.length !== profiles.length) throw new Error(`No reachable formation around ${id}`);
+    profiles.forEach((profile, i) => garrison(`${id}-${i}`, profile, formation[i], {
+      squadId: id, squadRole: i ? "guard" : "leader", squadSlot: [0, -1, 1, 2][i],
+    }, center, 30));
+  }
+  deploySquad("lair", config.garrison.bossSquad, lair);
+  for (const site of sites.elites) deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos));
+  const stations = field.filter(p => p.y > -2 && zoneAt(p.x, p.z, p.y)?.code !== "UG" &&
+    sites.elites.every(site => horizontal(p, site.pos) >= 25) &&
+    teams.every(t => horizontal(p, t.start.pos) >= config.garrison.patrolClearOfStart));
+  const used = [];
+  for (let i = 0; i < config.garrison.patrols; i++) {
+    let best = null, score = -Infinity;
+    for (const point of stations) {
+      const separation = used.reduce((d, p) => Math.min(d, p.distanceToSquared(point)), 100 ** 2);
+      const value = separation * (0.5 + rng());
+      if (value > score && separation >= 4) { score = value; best = point; }
+    }
+    if (!best) throw new Error("Too few distinct patrol stations clear of team starts");
+    used.push(best);
+    garrison("patrol-" + i, drawPatrol(config.garrison.patrolMix, rng), best, {}, best, 60);
+  }
+}

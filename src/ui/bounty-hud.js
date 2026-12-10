@@ -1,0 +1,337 @@
+// Bounty match HUD layer: the match clock, the contract step by step (key, gate, Boss and bounty),
+// the team's perks and grenades, the mate, map-wide broadcasts, the gate countdown, the downed
+// screen, the flashbang white-out and the map. It hangs off the main HUD root, so it shows and hides with it.
+import { Vector3 } from "../vendor/three-r180.js";
+import { REGIONS } from "../world/regions.js";
+import { locationLabel } from "../world/region-query.js";
+
+// The art book's play plate (docs/artbook, plates.play): game (x, z) -> image fraction.
+const PLATE = { x0: -123.5, z0: -181, w: 286.4008, h: 321.5501 };
+const LIME = "#b4ff33", RED = "#ff3b2f", BONE = "#edf1e6", AMBER = "#ffbc3d", CYAN = "#7fe8ff", INK = "#050505";
+export const clock = (seconds) => {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+
+const zoneLabels = REGIONS.zones.map((zone) => {
+  const x = zone.poly.reduce((sum, p) => sum + p[0], 0) / zone.poly.length;
+  const z = zone.poly.reduce((sum, p) => sum + p[1], 0) / zone.poly.length;
+  return { code: zone.code, x, z };
+});
+
+export function createBountyHud(context) {
+  const root = document.createElement("div");
+  root.className = "bh";
+  root.innerHTML = `
+    <div class="bh-track">
+      <span class="bh-k">CONTRACT // 赏金合约</span>
+      <p class="bh-goal" data-bh="goal"></p>
+      <ul class="bh-bounties" data-bh="bounties"></ul>
+      <div class="bh-kit">
+        <div class="bh-perks" data-bh="perks"></div>
+        <div class="bh-throw" data-bh="throw" hidden><kbd>G</kbd><b data-bh="throw-name"></b><em data-bh="throw-count"></em><span data-bh="throw-other"></span></div>
+      </div>
+      <div class="bh-mate" data-bh="mate" data-state="up">
+        <span class="bh-mate-id"><b data-bh="mate-name"></b><em data-bh="mate-note"></em></span>
+        <span class="bh-mate-bar"><i data-bh="mate-bar"></i></span>
+      </div>
+    </div>
+    <div class="bh-side">
+      <div class="bh-tally"><div><span>剩余</span><b data-bh="clock">20:00</b></div><div><span>击杀</span><b data-bh="kills">0</b></div></div>
+      <div class="bh-map"><canvas width="400" height="449"></canvas><i class="mx-reg tl"></i><i class="mx-reg br"></i><kbd>M</kbd></div>
+      <div class="bh-loc" data-bh="loc"></div>
+    </div>
+    <div class="bh-cast" role="status" aria-live="polite"><i></i><span class="bh-cast-k">全图播报</span><b></b></div>
+    <div class="bh-gate" hidden>
+      <span class="bh-k">GATE // 地下闸门开启中</span><b data-bh="gate-clock">20</b>
+      <span class="bh-gate-bar"><i data-bh="gate-bar"></i></span>
+    </div>
+    <div class="bh-down" hidden>
+      <div class="bh-down-card">
+        <span class="bh-k">RUNNER DOWN // 你已倒地</span>
+        <b data-bh="down-clock">30</b>
+        <p data-bh="down-text"></p>
+        <span class="bh-down-bar"><i data-bh="down-bar"></i></span>
+      </div>
+    </div>
+    <div class="bh-big" hidden><div class="bh-big-frame"><canvas width="1100" height="1235"></canvas>
+      <header><span class="mx-k">SECTOR FOLD // 战区态势</span><b data-bh="big-line"></b></header>
+      <footer><span><i class="k-elite"></i>精英据点</span><span><i class="k-gate"></i>地堡入口</span><span><i class="k-key"></i>密钥</span><span><i class="k-lair"></i>Boss</span><span><i class="k-exit"></i>本队撤离点</span><span><i class="k-bounty"></i>赏金</span><span><i class="k-mate"></i>队友</span><span><kbd>M</kbd> 关闭</span></footer></div></div>
+    <div class="bh-flash"></div>`;
+  context.hud.root.appendChild(root);
+  const field = (name) => root.querySelector(`[data-bh="${name}"]`);
+  const mini = root.querySelector(".bh-map canvas"), big = root.querySelector(".bh-big canvas");
+  const bigPanel = root.querySelector(".bh-big"), cast = root.querySelector(".bh-cast"), down = root.querySelector(".bh-down");
+  const castText = cast.querySelector("b"), mate = field("mate"), bounties = field("bounties");
+  const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), perks = field("perks"), thrown = field("throw");
+  const image = new Image();
+  let imageReady = false;
+  image.onload = () => { imageReady = true; };
+  image.src = `${import.meta.env?.BASE_URL || "./"}campus/minimap.jpg`;
+  const shown = {};
+  const forward = new Vector3();
+  const queue = [];
+  let drawIn = 0, locIn = 0, pulse = 0, castLeft = 0;
+
+  // Only touch the DOM when a value changes: this runs every frame.
+  function set(name, value, apply) {
+    if (shown[name] === value) return;
+    shown[name] = value;
+    apply ? apply(value) : (field(name).textContent = value);
+  }
+
+  function diamond(g, x, y, r) {
+    g.beginPath();
+    g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y);
+    g.closePath();
+  }
+
+  function draw(canvas, view, detailed) {
+    const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+    const px = (x) => ((x - PLATE.x0) / PLATE.w) * w, pz = (z) => ((z - PLATE.z0) / PLATE.h) * h;
+    const unit = detailed ? 2.1 : 1.5; // canvases are drawn at about twice their CSS size
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = "#0a0b09";
+    g.fillRect(0, 0, w, h);
+    if (imageReady) {
+      g.globalAlpha = 0.62;
+      g.drawImage(image, 0, 0, w, h);
+      g.globalAlpha = 1;
+    }
+    if (detailed) {
+      g.font = '700 22px "Big Shoulders Display", "Arial Narrow", sans-serif';
+      g.textAlign = "center";
+      for (const label of zoneLabels) {
+        g.fillStyle = "rgba(5, 5, 5, 0.6)";
+        g.fillRect(px(label.x) - 26, pz(label.z) - 20, 52, 26);
+        g.fillStyle = "rgba(237, 241, 230, 0.7)";
+        g.fillText(label.code, px(label.x), pz(label.z));
+      }
+    }
+    g.lineJoin = "miter";
+    const frame = (x, y, r, colour, text, weight = 2.5) => {
+      g.fillStyle = "rgba(5, 5, 5, 0.75)";
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+      g.strokeStyle = colour;
+      g.lineWidth = weight;
+      g.strokeRect(x - r, y - r, r * 2, r * 2);
+      g.fillStyle = colour;
+      g.font = `700 ${Math.round(r * 1.45)}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(text, x, y + 1);
+      g.textBaseline = "alphabetic";
+    };
+    // elite strongholds: a red triangle until our team knows the place is empty
+    for (const elite of view.elites || []) {
+      const x = px(elite.pos.x), y = pz(elite.pos.z), r = 8 * unit;
+      g.beginPath();
+      g.moveTo(x, y - r); g.lineTo(x + r, y + r * 0.8); g.lineTo(x - r, y + r * 0.8);
+      g.closePath();
+      g.fillStyle = elite.cleared ? "rgba(5, 5, 5, 0.6)" : RED;
+      g.fill();
+      g.strokeStyle = elite.cleared ? "rgba(237, 241, 230, 0.45)" : INK;
+      g.lineWidth = 2;
+      g.stroke();
+      if (detailed && !elite.cleared) {
+        g.font = '600 20px "Noto Sans SC", sans-serif';
+        g.textAlign = "center";
+        g.fillStyle = INK;
+        g.fillText(elite.perk, px(elite.pos.x) + 1, y + r + 23);
+        g.fillStyle = BONE;
+        g.fillText(elite.perk, px(elite.pos.x), y + r + 22);
+      }
+    }
+    // the four bunker doors: amber while sealed, blinking red while they open, lime once open
+    for (const door of view.gates || []) {
+      const opening = view.gateState === "opening";
+      const colour = view.gateState === "open" ? LIME : opening && pulse % 0.5 < 0.25 ? RED : AMBER;
+      frame(px(door.pos.x), pz(door.pos.z), 6 * unit, colour, door.short, opening ? 3.5 : 2.5);
+    }
+    // what our team knows is lying around: a key (amber) or a perk chip (cyan)
+    for (const item of view.items || []) {
+      const x = px(item.pos.x), y = pz(item.pos.z), r = (item.kind === "key" ? 7 : 5) * unit;
+      diamond(g, x, y, r);
+      g.fillStyle = item.kind === "key" ? AMBER : CYAN;
+      g.fill();
+      g.strokeStyle = INK;
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    // our own way out; blinking while the carrier stands on it
+    if (view.exit) frame(px(view.exit.pos.x), pz(view.exit.pos.z), 8 * unit, LIME, "撤", view.exit.busy && pulse % 0.5 < 0.25 ? 4.5 : 2.5);
+    // the lair: a red cross while the Boss lives
+    if (view.lair?.alive) {
+      const x = px(view.lair.pos.x), y = pz(view.lair.pos.z), r = 8 * unit;
+      g.strokeStyle = INK;
+      g.lineWidth = 7;
+      g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke();
+      g.strokeStyle = RED;
+      g.lineWidth = 3.5;
+      g.stroke();
+    }
+    // bounties: on the ground a steady diamond; in someone's hands the last position given away
+    for (const bounty of view.bounties || []) {
+      const x = px(bounty.pos.x), y = pz(bounty.pos.z), r = 9 * unit;
+      const colour = bounty.own ? LIME : bounty.state === "ground" ? BONE : RED;
+      if (bounty.state === "carried" && !bounty.own) {
+        const age = Math.min(1, bounty.age / 5);
+        g.beginPath();
+        g.arc(x, y, r + age * 16 * unit, 0, Math.PI * 2);
+        g.strokeStyle = `rgba(255, 59, 47, ${(1 - age) * 0.8})`;
+        g.lineWidth = 2;
+        g.stroke();
+      }
+      diamond(g, x, y, r);
+      g.fillStyle = colour;
+      g.fill();
+      g.strokeStyle = INK;
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    if (view.mate) {
+      const x = px(view.mate.pos.x), y = pz(view.mate.pos.z), r = 5.5 * unit;
+      if (view.mate.state !== "downed" || pulse % 0.6 < 0.36) {
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fillStyle = view.mate.state === "downed" ? RED : LIME;
+        g.fill();
+        g.strokeStyle = INK;
+        g.lineWidth = 2;
+        g.stroke();
+      }
+    }
+    // the player: an arrow along the view direction (north is up, -z)
+    const r = detailed ? 13 : 11;
+    g.save();
+    g.translate(px(view.x), pz(view.z));
+    g.rotate(Math.atan2(view.dirX, -view.dirZ));
+    g.beginPath();
+    g.moveTo(0, -r); g.lineTo(r * 0.72, r * 0.8); g.lineTo(0, r * 0.36); g.lineTo(-r * 0.72, r * 0.8);
+    g.closePath();
+    g.fillStyle = BONE;
+    g.fill();
+    g.strokeStyle = INK;
+    g.lineWidth = 2.5;
+    g.stroke();
+    g.restore();
+  }
+
+  function showCast(entry) {
+    castText.textContent = entry.text;
+    cast.dataset.tone = entry.tone || "";
+    cast.classList.remove("on");
+    void cast.offsetWidth;
+    cast.classList.add("on");
+    castLeft = entry.seconds;
+  }
+
+  const api = {
+    root,
+    get mapOpen() { return !bigPanel.hidden; },
+    toggleMap(open = bigPanel.hidden) {
+      bigPanel.hidden = !open;
+      drawIn = 0;
+    },
+    // A map-wide announcement. tone: "" (neutral), "own" (good for us) or "hot" (against us).
+    broadcast(text, tone = "", seconds = 4.2) {
+      if (!text) return;
+      const entry = { text, tone, seconds };
+      if (castLeft > 0) {
+        if (queue.length >= 3) queue.shift();
+        queue.push(entry);
+      } else showCast(entry);
+    },
+    reset() {
+      api.toggleMap(false);
+      queue.length = 0;
+      castLeft = 0;
+      cast.classList.remove("on");
+      down.hidden = true;
+      gate.hidden = true;
+      thrown.hidden = true;
+      flash.style.opacity = "0";
+      perks.replaceChildren();
+      for (const key of Object.keys(shown)) delete shown[key];
+      bounties.replaceChildren();
+      drawIn = locIn = 0;
+    },
+    // state: { timeLeft, kills, goal, bounties: [{ id, name, text, tone }], mate: { name, note, health, state } | null,
+    //          down: { left, max, text } | null, bigLine, perks: [{ id, name, line }], throwable: { name, count, other },
+    //          flash: 0..1, gate: { left, total } | null,
+    //          map: { lair, elites, gates, gateState, items, exit, bounties, mate } }
+    update(dt, state) {
+      pulse = (pulse + dt) % 6;
+      const pos = context.player.pos;
+      set("clock", clock(state.timeLeft));
+      set("clock-tone", state.timeLeft <= 120 ? "hot" : "", (tone) => { field("clock").dataset.tone = tone; });
+      set("kills", String(state.kills));
+      set("goal", state.goal || "");
+      if (bounties.children.length !== state.bounties.length)
+        bounties.replaceChildren(...state.bounties.map(() => {
+          const row = document.createElement("li");
+          row.innerHTML = "<i></i><b></b><span></span>";
+          return row;
+        }));
+      state.bounties.forEach((bounty, index) => {
+        const row = bounties.children[index];
+        set(`b${index}-name`, bounty.name, (value) => { row.children[1].textContent = value; });
+        set(`b${index}-text`, bounty.text, (value) => { row.children[2].textContent = value; });
+        set(`b${index}-tone`, bounty.tone || "", (value) => { row.dataset.tone = value; });
+      });
+      set("perks", (state.perks || []).map((perk) => perk.id).join(","), () => {
+        perks.replaceChildren(...(state.perks || []).map((perk) => {
+          const chip = document.createElement("span");
+          chip.textContent = perk.name;
+          chip.title = perk.line;
+          return chip;
+        }));
+      });
+      const held = state.throwable;
+      set("throw-on", held && held.count + held.other > 0 ? "1" : "", (value) => { thrown.hidden = !value; });
+      if (held) {
+        set("throw-name", held.name);
+        set("throw-count", `×${held.count}`);
+        set("throw-other", held.other ? "Z 切换" : "");
+      }
+      set("flash", String(Math.round((state.flash || 0) * 50)), (value) => { flash.style.opacity = String(value / 50); });
+      set("gate-on", state.gate ? "1" : "", (value) => { gate.hidden = !value; });
+      if (state.gate) {
+        set("gate-clock", String(Math.ceil(state.gate.left)));
+        set("gate-bar", Math.round((1 - state.gate.left / state.gate.total) * 200), (value) => { field("gate-bar").style.transform = `scaleX(${value / 200})`; });
+      }
+      set("mate-on", state.mate ? "1" : "", (value) => { mate.hidden = !value; });
+      if (state.mate) {
+        set("mate-name", state.mate.name);
+        set("mate-note", state.mate.note);
+        set("mate-state", state.mate.state, (value) => { mate.dataset.state = value; });
+        set("mate-bar", Math.round(Math.max(0, Math.min(1, state.mate.health)) * 50), (value) => { field("mate-bar").style.transform = `scaleX(${value / 50})`; });
+      }
+      set("down-on", state.down ? "1" : "", (value) => { down.hidden = !value; });
+      if (state.down) {
+        set("down-clock", String(Math.ceil(state.down.left)));
+        set("down-text", state.down.text);
+        set("down-bar", Math.round((state.down.left / state.down.max) * 200), (value) => { field("down-bar").style.transform = `scaleX(${value / 200})`; });
+      }
+      if (castLeft > 0 && (castLeft -= dt) <= 0) {
+        cast.classList.remove("on");
+        if (queue.length) showCast(queue.shift());
+      }
+      if ((locIn -= dt) <= 0) {
+        locIn = 0.4;
+        set("loc", locationLabel(pos.x, pos.z, pos.y) || "封锁区外缘");
+      }
+      if ((drawIn -= dt) <= 0) {
+        drawIn = 0.1;
+        context.camera.getWorldDirection(forward);
+        const view = { ...state.map, x: pos.x, z: pos.z, dirX: forward.x, dirZ: forward.z };
+        draw(mini, view, false);
+        if (!bigPanel.hidden) {
+          draw(big, view, true);
+          set("big-line", state.bigLine || "");
+        }
+      }
+    },
+  };
+  return api;
+}

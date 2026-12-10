@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockdown 区域设定集</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  a level team's working art book: graphic, exact, every label traceable to a source object
+   IDEA   a colony signage survey sheet: zone codes stencilled on acid plates over the plan
+   PICTURE the top-down plate of the play area, zones tinted, sites pinned, click a zone to zoom
+   COLOUR+TYPE bone ground, near-black ink, acid plates; magenta / teal / orange / cobalt zone tints;
+          Barlow Condensed for codes and figures, Noto Sans SC for text
+   LAYOUT title + figures, map with zone index beside it, then the arena, campus, palette, naming sheet */
+:root{color-scheme:light dark;--bg:light-dark(#E7E5DC,#121315);--ink:light-dark(#101113,#E7E5DC);--mute:light-dark(#5a5d5f,#9b9ea0);
+--line:light-dark(#cfcbbe,#2e3135);--card:light-dark(#efede6,#1a1c1f);--acid:#C4DF12;--magenta:#E0307A;--teal:#14C2B3;--orange:#EE6420;--cobalt:#2A49D6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:700;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,34px);margin-bottom:10px}
+.code,.fig b{font-family:"Barlow Condensed",sans-serif;font-weight:700}
+p{margin:0 0 12px;max-width:68ch}.mute{color:var(--mute);font-size:14px}
+.top{background:var(--acid);color:#101113}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:end}
+.top p{font-size:17px;margin-top:14px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin:0;background:#101113;border:2px solid #101113}
+.fig{background:var(--acid);padding:10px 12px}.fig b{display:block;font-size:clamp(28px,4vw,40px);line-height:1}
+.fig span{font-size:13px}.src{font-size:13px;margin-top:10px;opacity:.75}
+.mapgrid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;align-items:start}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:500 15px "Noto Sans SC",sans-serif;cursor:pointer}
+.chip[aria-pressed=false]{opacity:.45}.chip:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--magenta);outline-offset:2px}
+.chip.solid{background:var(--ink);color:var(--bg)}
+.mapbox{position:relative;background:#2b2e32;aspect-ratio:286/321;border:2px solid var(--ink)}
+.mapbox svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#tip{position:absolute;pointer-events:none;background:#101113;color:#E7E5DC;padding:8px 10px;font-size:13px;line-height:1.45;max-width:260px;z-index:2}
+#tip b{color:var(--acid);font-family:"Barlow Condensed",sans-serif;font-size:16px}
+.zl{display:grid;gap:6px;max-height:calc(100vh - 120px);overflow:auto;position:sticky;top:16px}
+.zc{display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;align-items:center;text-align:left;width:100%;padding:8px;border:0;border-left:6px solid var(--c);background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.zc .code{font-size:26px;line-height:1;background:var(--c);color:#101113;text-align:center;padding:6px 0}
+.zc strong{display:block;font-size:15px}.zc small{color:var(--mute);font-size:13px}
+.zc[aria-current=true]{outline:3px solid var(--ink)}
+.dark{background:#16181b;color:#E7E5DC}.dark .mute{color:#9b9ea0}
+.ugbox{position:relative;aspect-ratio:116/80;background:#2b2e32}.ugbox svg{position:absolute;inset:0;width:100%;height:100%}
+.sects{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.sc{border-top:8px solid var(--c);background:#1f2226;padding:12px}.sc .code{font-size:34px;line-height:1;color:var(--c)}
+.sc p{font-size:14px;margin:6px 0 0}
+.ovbox{position:relative;aspect-ratio:550/455;background:#3a3c3f;border:2px solid var(--ink)}.ovbox svg{position:absolute;inset:0;width:100%;height:100%}
+.shots{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.shots figure{flex:0 0 min(560px,86vw);margin:0;scroll-snap-align:start}.shots img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover}
+.shots figcaption{font-size:14px;padding-top:6px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.sw{background:var(--card)}.sw i{display:block;height:64px;background:var(--c)}.sw div{padding:8px 10px;font-size:13px}.sw b{font-family:"Barlow Condensed",sans-serif;font-size:18px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-weight:700;position:sticky;top:0;background:var(--bg)}td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td input{width:100%;min-width:9em;font:16px "Noto Sans SC",sans-serif;padding:8px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.tag{display:inline-block;font:700 15px "Barlow Condensed",sans-serif;padding:1px 7px;background:var(--c,var(--ink));color:#101113}
+#q{min-height:44px;font-size:16px;padding:0 12px;border:2px solid var(--ink);background:var(--card);color:var(--ink);flex:1 1 220px}
+.scroll{overflow-x:auto}pre,.scroll{overflow-x:auto}
+footer{font-size:13px;color:var(--mute)}
+@media(max-width:980px){.top .wrap,.mapgrid{grid-template-columns:minmax(0,1fr)}.zl{position:static;max-height:none;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.sects{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header class="band top"><div class="wrap">
+  <div>
+    <h1>Lockdown 全图区域设定集</h1>
+    <p>地图已补全到 campus 全量，游玩区内做了 Marathon 风格化改造。本册把游玩区切成 12 个大区和 1 个地下体育场，再钉出具体地点，供团队对齐命名。下面的名字都是工作名，定名请写在最后的命名对齐表里。</p>
+  </div>
+  <div>
+    <div class="figs" id="figs"></div>
+    <div class="src" id="figsrc"></div>
+  </div>
+</div></header>
+
+<section class="band" id="map-sec"><div class="wrap">
+  <h2>游玩区平面 · 大区与地点</h2>
+  <p class="mute">俯视正交渲染（lockdown-marathon.blend，Workbench）。点大区色块或右侧卡片放大该区；悬停图钉看来源对象和坐标（游戏坐标，米：x 向东，z 向南）。</p>
+  <div class="tools" id="layers"></div>
+  <div class="mapgrid">
+    <div class="mapbox" id="mapbox"><svg id="map" role="img" aria-label="游玩区平面图"></svg><div id="tip" hidden></div></div>
+    <nav class="zl" id="zl" aria-label="大区列表"></nav>
+  </div>
+</div></section>
+
+<section class="band dark" id="ug-sec"><div class="wrap">
+  <h2>地下体育场 · 四色分区</h2>
+  <p class="mute">相机放在顶板下方（y −4 m）向下看并旋转到大厅长轴。每个色区对应一个场地组和一部入口楼梯：顶棚灯带、墙面色带、地面大号编号和掩体都按大厅自身坐标系布置。</p>
+  <div class="ugbox"><svg id="ug" role="img" aria-label="地下体育场平面"></svg></div>
+  <div class="sects" id="sects"></div>
+</div></section>
+
+<section class="band" id="shots-sec" hidden><div class="wrap">
+  <div class="tools" style="justify-content:space-between"><h2 style="margin:0">实机画面</h2><span><button class="chip" type="button" id="prev" aria-label="上一张">←</button> <button class="chip" type="button" id="next" aria-label="下一张">→</button></span></div>
+  <div class="shots" id="shots" tabindex="0" aria-label="实机画面，可用左右方向键切换"></div>
+</div></section>
+
+<section class="band" id="ov-sec"><div class="wrap">
+  <h2>全校园与游玩边界</h2>
+  <p class="mute">绿色描边内是 Lockdown 游玩区（原围墙、岗哨已拆，边界改为地面警示线与灯桩）。边界外是 campus 原有建筑，只统一换了低饱和色板和材质，不生成碰撞，树木减面，仅作远景。</p>
+  <div class="ovbox"><svg id="ov" role="img" aria-label="全校园俯视"></svg></div>
+</div></section>
+
+<section class="band" id="pal-sec"><div class="wrap">
+  <h2>色板</h2>
+  <div class="pal" id="pal"></div>
+</div></section>
+
+<section class="band" id="sheet-sec"><div class="wrap">
+  <h2>命名对齐表</h2>
+  <p class="mute">在“定名”列填写，内容只保存在你这台浏览器里。填好后复制为表格，粘贴到飞书或表格里汇总。</p>
+  <div class="tools"><input id="q" type="search" placeholder="搜索编号、工作名或来源" aria-label="搜索"><button class="chip solid" id="copy" type="button">复制命名表</button><button class="chip" id="clear" type="button">清空定名</button><span class="mute" id="copied" role="status"></span></div>
+  <div class="scroll"><table class="stack" id="sheet"><thead><tr><th>编号</th><th>层级</th><th>工作名</th><th>来源对象 / 集合</th><th>x, z</th><th>定名</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<footer class="band"><div class="wrap" id="foot">数据：docs/artbook/data.json（由 tools/map/artbook_build.py 合成 regions.json、plates.json 与 lockdown-marathon.style.json）。</div></footer>
+
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const NS = "http://www.w3.org/2000/svg";
+const COL = {acid:"#C4DF12",magenta:"#E0307A",teal:"#14C2B3",orange:"#EE6420",cobalt:"#2A49D6"};
+const KEY = "lockdown-artbook-names";
+let store = {};
+try { store = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { store = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} };
+const area = (p) => Math.abs(p.reduce((a, [x, z], i) => { const [x2, z2] = p[(i + 1) % p.length]; return a + x * z2 - x2 * z; }, 0)) / 2;
+const centroid = (p) => { let a = 0, cx = 0, cz = 0; p.forEach(([x, z], i) => { const [x2, z2] = p[(i + 1) % p.length]; const f = x * z2 - x2 * z; a += f; cx += (x + x2) * f; cz += (z + z2) * f; }); return [cx / (3 * a), cz / (3 * a)]; };
+const bbox = (p) => { const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]); return [Math.min(...xs), Math.min(...zs), Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)]; };
+const fmt = (n) => Math.round(n).toLocaleString("zh-CN");
+const el = (tag, attrs = {}, parent) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (parent) parent.appendChild(n); return n; };
+
+fetch("data.json").then((r) => r.json()).then(build).catch((e) => { $("#map-sec .wrap").insertAdjacentHTML("beforeend", `<p>数据加载失败：${esc(e.message)}</p>`); });
+
+function build(D) {
+  const zones = D.zones, sites = D.sites, ug = D.underground;
+  const zoneOf = Object.fromEntries(zones.map((z) => [z.code, z]));
+  const playArea = area(D.boundary);
+  // ---- figures
+  const figs = [[fmt(playArea), "游玩区面积 m²"], [zones.length + " + 1", "大区 + 地下体育场"], [sites.length, "具名地点"],
+    [D.stats.facades, "改造立面段"], [D.stats.numerals, "立面大号编号"], [D.stats.roofModules, "屋顶设备模块"],
+    [D.stats.cuts, "体块切削"], [D.stats.bridges + " + " + D.stats.curtainWalls, "新增连廊 + 幕墙"], [fmt(Math.round(D.stats.groundArea)), "地面找平 m²"]];
+  $("#figs").innerHTML = figs.map(([v, l]) => `<div class="fig"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  $("#figsrc").textContent = `面积由边界多边形计算；立面/编号/屋顶/切削/连廊/找平数取自 lockdown-marathon.style.json · 地图版本 ${D.revision || "—"} · ${D.generated}`;
+
+  // ---- main map
+  const P = D.plates.play, svg = $("#map");
+  const full = [P.x0, P.z0, P.w, P.h];
+  el("image", {href: P.img, x: P.x0, y: P.z0, width: P.w, height: P.h, preserveAspectRatio: "none"}, svg);
+  const pts = (p) => p.map((q) => q.join(",")).join(" ");
+  el("path", {d: `M${P.x0},${P.z0}h${P.w}v${P.h}h${-P.w}Z M` + D.boundary.map((q) => q.join(",")).join(" L") + "Z", "fill-rule": "evenodd", fill: "rgba(16,17,19,.55)"}, svg);
+  const gZ = el("g", {}, svg), gUG = el("g", {}, svg), gS = el("g", {}, svg), gF = el("g", {}, svg), gL = el("g", {}, svg);
+  el("polygon", {points: pts(D.boundary), fill: "none", stroke: "#C4DF12", "stroke-width": 2, "vector-effect": "non-scaling-stroke"}, svg);
+  const texts = [];
+  const label = (g, x, z, str, size, attrs = {}) => { const t = el("text", {x, y: z, "font-family": "Barlow Condensed, sans-serif", "font-weight": 700, ...attrs}, g); t.textContent = str; texts.push([t, size]); return t; };
+  const plates = [];
+  for (const z of zones) {
+    const c = COL[z.color];
+    const poly = el("polygon", {points: pts(z.poly), fill: c, "fill-opacity": .26, stroke: c, "stroke-width": 2, "vector-effect": "non-scaling-stroke", "data-zone": z.code, style: "cursor:pointer"}, gZ);
+    poly.addEventListener("click", () => focusZone(z.code));
+    poly.addEventListener("pointermove", (e) => tip(e, `<b>${esc(z.code)}</b> ${esc(z.name)}<br>${esc(z.tag)} · ${fmt(area(z.poly))} m²<br>${esc(z.src)}`));
+    poly.addEventListener("pointerleave", hideTip);
+    const [cx, cz] = centroid(z.poly);
+    const r = el("rect", {fill: c, stroke: "#101113", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke", "pointer-events": "none"}, gL);
+    const t = label(gL, cx, cz, z.code, 22, {fill: "#101113", "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none"});
+    plates.push([r, t, cx, cz]);
+  }
+  // underground outline + entries
+  el("polygon", {points: pts(ug.corners), fill: "none", stroke: "#E7E5DC", "stroke-width": 1.6, "stroke-dasharray": "6 4", "vector-effect": "non-scaling-stroke"}, gUG);
+  const ugc = centroid(ug.corners), ua = ug.corners[0];
+  label(gUG, ugc[0] + (ua[0] - ugc[0]) * 0.62, ugc[1] + (ua[1] - ugc[1]) * 0.62, "UG ↓", 15, {fill: "#E7E5DC", stroke: "#101113", "stroke-width": 3, "paint-order": "stroke", "vector-effect": "non-scaling-stroke", "text-anchor": "middle"});
+  // sites
+  const pins = [];
+  for (const s of sites) {
+    const c = COL[zoneOf[s.zone].color];
+    const g = el("g", {style: "cursor:default"}, gS);
+    const dot = el("circle", {cx: s.at[0], cy: s.at[1], fill: "#101113", stroke: c, "stroke-width": 2.5, "vector-effect": "non-scaling-stroke"}, g);
+    const t = label(g, s.at[0], s.at[1], s.id, 11.5, {fill: "#E7E5DC", stroke: "#101113", "stroke-width": 3, "paint-order": "stroke", "vector-effect": "non-scaling-stroke"});
+    pins.push([dot, t, s]);
+    g.addEventListener("pointermove", (e) => tip(e, `<b>${esc(s.id)}</b> ${esc(s.name)}<br>${esc(s.src)}<br>x ${s.at[0]}, z ${s.at[1]}`));
+    g.addEventListener("pointerleave", hideTip);
+  }
+  // facade numerals
+  const marks = [];
+  for (const f of D.signs) {
+    const r = el("rect", {fill: "#C4DF12", stroke: "#101113", "stroke-width": 1, "vector-effect": "non-scaling-stroke"}, gF);
+    marks.push([r, f]);
+    r.addEventListener("pointermove", (e) => tip(e, `<b>立面编号 ${esc(f.code)}</b><br>${esc(f.building)}<br>x ${f.x}, z ${f.z}`));
+    r.addEventListener("pointerleave", hideTip);
+  }
+  // layer toggles
+  const layers = [["大区", [gZ, gL]], ["地点", [gS]], ["立面编号", [gF]], ["地下体育场轮廓", [gUG]]];
+  $("#layers").innerHTML = layers.map(([n], i) => `<button class="chip" type="button" aria-pressed="true" data-i="${i}">${n}</button>`).join("") + `<button class="chip solid" type="button" id="reset">全图</button>`;
+  $("#layers").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "reset") return focusZone(null);
+    const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on);
+    layers[b.dataset.i][1].forEach((g) => g.style.display = on ? "" : "none");
+  });
+  let vb = full.slice(), anim = 0;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function draw() {
+    svg.setAttribute("viewBox", vb.join(" "));
+    const k = Math.max(vb[2] / svg.clientWidth, vb[3] / svg.clientHeight) || 1;
+    for (const [t, size] of texts) t.setAttribute("font-size", size * k);
+    for (const [r, t, cx, cz] of plates) { const w = 30 * k, h = 24 * k; Object.entries({x: cx - w / 2, y: cz - h / 2, width: w, height: h}).forEach(([a, v]) => r.setAttribute(a, v)); }
+    for (const [dot, t, s] of pins) { dot.setAttribute("r", 5 * k); t.setAttribute("x", s.at[0] + 7 * k); t.setAttribute("y", s.at[1] + 4 * k); }
+    for (const [r, f] of marks) { const w = 7 * k; Object.entries({x: f.x - w / 2, y: f.z - w / 2, width: w, height: w}).forEach(([a, v]) => r.setAttribute(a, v)); }
+  }
+  function zoomTo(target) {
+    cancelAnimationFrame(anim);
+    const from = vb.slice(), t0 = performance.now(), dur = reduce ? 0 : 420;
+    const step = (now) => { const u = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - Math.pow(1 - u, 3);
+      vb = from.map((v, i) => v + (target[i] - v) * e); draw(); if (u < 1) anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step);
+  }
+  let current = null;
+  function focusZone(code) {
+    current = code;
+    document.querySelectorAll(".zc").forEach((b) => b.setAttribute("aria-current", b.dataset.code === code));
+    if (!code) return zoomTo(full);
+    const [x, z, w, h] = bbox(zoneOf[code].poly), pad = Math.max(w, h) * 0.12 + 6;
+    zoomTo([x - pad, z - pad, w + 2 * pad, h + 2 * pad]);
+  }
+  new ResizeObserver(draw).observe(svg);
+  draw();
+  // zone index
+  $("#zl").innerHTML = zones.map((z) => `<button class="zc" type="button" data-code="${esc(z.code)}" style="--c:${COL[z.color]}"><span class="code">${esc(z.code)}</span><span><strong>${esc(z.name)}</strong><small>${esc(z.tag)} · ${fmt(area(z.poly))} m² · ${sites.filter((s) => s.zone === z.code).length} 个地点</small></span></button>`).join("");
+  $("#zl").addEventListener("click", (e) => { const b = e.target.closest(".zc"); if (b) focusZone(current === b.dataset.code ? null : b.dataset.code); });
+  const tipEl = $("#tip"), box = $("#mapbox");
+  function tip(e, html) { tipEl.innerHTML = html; tipEl.hidden = false; const r = box.getBoundingClientRect(); let x = e.clientX - r.left + 14, y = e.clientY - r.top + 14; if (x + 270 > r.width) x -= 290; if (y + 90 > r.height) y -= 100; tipEl.style.left = x + "px"; tipEl.style.top = y + "px"; }
+  function hideTip() { tipEl.hidden = true; }
+
+  // ---- underground plate (camera rolled: right = (cos, -sin), down = (sin, cos) about centre)
+  const U = D.plates.stadium, us = $("#ug"), f = U.rot * Math.PI / 180;
+  const toU = ([x, z]) => { const dx = x - U.center[0], dz = z - U.center[1]; return [dx * Math.cos(f) - dz * Math.sin(f) + U.w / 2, dx * Math.sin(f) + dz * Math.cos(f) + U.h / 2]; };
+  us.setAttribute("viewBox", `0 0 ${U.w} ${U.h}`);
+  el("image", {href: U.img, x: 0, y: 0, width: U.w, height: U.h, preserveAspectRatio: "none"}, us);
+  for (const s of ug.sectors) {
+    const q = s.corners.map(toU);
+    el("polygon", {points: pts(q), fill: s.light, "fill-opacity": .1, stroke: s.light, "stroke-width": 2, "vector-effect": "non-scaling-stroke"}, us);
+  }
+  for (const e of ug.entries) {
+    const [u, v] = toU([e.x, e.z]);
+    el("rect", {x: u - 4.6, y: v - 5.4, width: 9.2, height: 3.6, fill: "#14C2B3"}, us);
+    const t = el("text", {x: u, y: v - 3.0, "font-size": 2.6, "text-anchor": "middle", "font-family": "Barlow Condensed, sans-serif", "font-weight": 700, fill: "#101113", "dominant-baseline": "central"}, us); t.textContent = e.code;
+  }
+  $("#sects").innerHTML = ug.sectors.map((s) => { const ent = ug.entries.slice().sort((a, b) => { const c = centroid(s.corners); return Math.hypot(a.x - c[0], a.z - c[1]) - Math.hypot(b.x - c[0], b.z - c[1]); })[0];
+    return `<div class="sc" style="--c:${esc(s.light)}"><span class="code">UG-${esc(s.code)}</span><p><b>${esc(s.name)}</b></p><p class="mute">主灯色 ${esc(s.light)} · 掩体 ${s.cover} 组 · 就近入口 ${esc(ent.code)}</p></div>`; }).join("");
+
+  // ---- overview
+  const O = D.plates.overview, ov = $("#ov");
+  ov.setAttribute("viewBox", `${O.x0} ${O.z0} ${O.w} ${O.h}`);
+  el("image", {href: O.img, x: O.x0, y: O.z0, width: O.w, height: O.h, preserveAspectRatio: "none"}, ov);
+  el("polygon", {points: pts(D.boundary), fill: "rgba(196,223,18,.12)", stroke: "#C4DF12", "stroke-width": 3, "vector-effect": "non-scaling-stroke"}, ov);
+  const oc = centroid(D.boundary);
+  const ot = el("text", {x: oc[0], y: oc[1], "font-size": 16, "text-anchor": "middle", "font-family": "Noto Sans SC, sans-serif", "font-weight": 700, fill: "#C4DF12", stroke: "#101113", "stroke-width": 4, "paint-order": "stroke"}, ov); ot.textContent = "Lockdown 游玩区";
+  const dt = el("text", {x: -250, y: -60, "font-size": 14, "text-anchor": "middle", "font-family": "Noto Sans SC, sans-serif", "font-weight": 500, fill: "#E7E5DC", stroke: "#101113", "stroke-width": 4, "paint-order": "stroke"}, ov); dt.textContent = "外围装饰区（仅换色换材质）";
+
+  // ---- shots
+  if (D.shots && D.shots.length) {
+    $("#shots-sec").hidden = false;
+    const sh = $("#shots"), go = (d) => { const f = [...sh.querySelectorAll("figure")], w = f[0].getBoundingClientRect().width + 12;
+      const i = Math.max(0, Math.min(f.length - 1, Math.round(sh.scrollLeft / w) + d)); sh.scrollTo({left: f[i].offsetLeft - sh.offsetLeft, behavior: reduce ? "auto" : "smooth"}); };
+    $("#prev").addEventListener("click", () => go(-1)); $("#next").addEventListener("click", () => go(1));
+    sh.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); } if (e.key === "ArrowRight") { e.preventDefault(); go(1); } });
+    sh.innerHTML = D.shots.map((s) => `<figure><img src="img/${esc(s.file)}" alt="${esc(s.caption)}" loading="lazy"><figcaption><span class="tag" style="--c:${COL[(zoneOf[s.zone] || {}).color] || "#E7E5DC"}">${esc(s.zone)}</span> ${esc(s.caption)}</figcaption></figure>`).join("");
+  }
+  // ---- palette
+  $("#pal").innerHTML = D.palette.map((p) => `<div class="sw" style="--c:${esc(p.hex)}"><i></i><div><b>${esc(p.hex)}</b><br>${esc(p.use)}</div></div>`).join("");
+
+  // ---- naming sheet
+  const rows = [
+    ...zones.map((z) => ({id: z.code, level: "大区", name: z.name, src: z.src, at: centroid(z.poly), c: COL[z.color]})),
+    {id: "UG", level: "大区", name: ug.name, src: ug.src, at: centroid(ug.corners), c: "#E7E5DC"},
+    ...ug.sectors.map((s) => ({id: "UG-" + s.code, level: "分区", name: s.name, src: "H10_05_标准球场与场线 · MX_UG" + s.code, at: centroid(s.corners), c: s.light})),
+    ...sites.map((s) => ({id: s.id, level: "地点", name: s.name, src: s.src, at: s.at, c: COL[zoneOf[s.zone].color]})),
+  ];
+  const tb = $("#sheet tbody");
+  tb.innerHTML = rows.map((r) => `<tr data-k="${esc((r.id + " " + r.name + " " + r.src).toLowerCase())}"><td><span class="tag" style="--c:${esc(r.c)}">${esc(r.id)}</span></td><td>${esc(r.level)}</td><td>${esc(r.name)}</td><td>${esc(r.src)}</td><td class="num">${r.at[0].toFixed(0)}, ${r.at[1].toFixed(0)}</td><td><input id="nm-${esc(r.id)}" data-id="${esc(r.id)}" aria-label="${esc(r.id)} 定名"></td></tr>`).join("");
+  tb.querySelectorAll("input").forEach((i) => { i.value = store[i.dataset.id] || ""; });
+  tb.addEventListener("input", (e) => { const i = e.target.closest("input"); if (!i) return; store[i.dataset.id] = i.value; save(); });
+  $("#q").addEventListener("input", (e) => { const q = e.target.value.trim().toLowerCase(); tb.querySelectorAll("tr").forEach((tr) => tr.hidden = q && !tr.dataset.k.includes(q)); });
+  $("#copy").addEventListener("click", async () => {
+    const tsv = [["编号", "层级", "工作名", "来源", "x", "z", "定名"].join("\t"), ...rows.map((r) => [r.id, r.level, r.name, r.src, r.at[0].toFixed(1), r.at[1].toFixed(1), store[r.id] || ""].join("\t"))].join("\n");
+    try { await navigator.clipboard.writeText(tsv); $("#copied").textContent = `已复制 ${rows.length} 行`; } catch (e) { $("#copied").textContent = "浏览器拒绝了剪贴板写入"; }
+  });
+  $("#clear").addEventListener("click", () => { store = {}; save(); tb.querySelectorAll("input").forEach((i) => i.value = ""); $("#copied").textContent = "已清空"; });
+}
+}
+</script>
+</body>
+</html>

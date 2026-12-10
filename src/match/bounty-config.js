@@ -1,0 +1,103 @@
+// Bounty extraction rules in one place. Pure data: safe to import from Node unit tests.
+// The shape of BOUNTY is a contract between the rules (bounty-rules.js), the match flow
+// (src/raid/raid.js), the bot director (src/enemies/hunter-bots.js) and the UI. Tune the numbers,
+// keep the keys.
+
+export const BOUNTY = {
+  matchSeconds: 1200, // nobody out with the bounty by then: a draw, nobody wins
+  protectSeconds: 6, // no damage right after insertion
+
+  // Three teams of two: the room's three squads (src/net/room.js). A slot's archetype is a key of
+  // `archetypes`; "player" and "mate" are the seats a first human and its bot mate default to. Any
+  // human may sit in any squad, so no squad is "yours" by name.
+  teams: [
+    { id: "alpha", name: "苍狼", callsign: "WOLF", members: ["player", "mate"] },
+    // Opens on the nearest elite: the vanguard goes in, the sentinel covers. Opens the gate as soon as it holds a key.
+    { id: "hounds", name: "猎犬", callsign: "HOUND", members: ["vanguard", "sentinel"], opening: "elite" },
+    // Leaves the elites alone and loots; goes underground when the gate alarm sounds.
+    { id: "vultures", name: "秃鹫", callsign: "VULTURE", members: ["vulture", "sentinel"], opening: "loot" },
+  ],
+  mateDefault: "vanguard",
+  teamStartDistance: 110, // metres between two teams' insertion points, at least
+
+  // Hard-wired bot characters. `kit` is a KITS id (src/raid/kits.js): the gear is fixed too.
+  // `profile` is the ENEMY_DIFFICULTY row that supplies health, armour and marksmanship.
+  archetypes: {
+    vanguard: {
+      name: "先锋", kit: "breacher", profile: "heavy",
+      trait: "直奔最近的目标，第一个冲进去，听到播报就追",
+      follow: [4, 9], // metres kept from the player when it is the player's mate
+      engage: [3, 14], // preferred fighting distance
+    },
+    sentinel: {
+      name: "哨兵", kit: "assault", profile: "raider",
+      trait: "隔着 25–45 米架枪，被贴近就后撤换位",
+      follow: [14, 26],
+      engage: [25, 45],
+      retreatWithin: 12,
+    },
+    vulture: {
+      name: "秃鹫", kit: "recon", profile: "scav",
+      trait: "不碰精英先搜容器，闸门警报一响就下去抢",
+      follow: [6, 12],
+      engage: [6, 20],
+    },
+  },
+
+  // The garrison is hostile to every team. An elite squad holds each surface stronghold, the Boss
+  // squad holds the hall underground, patrols roam the surface.
+  garrison: {
+    bossSquad: ["boss", "guard", "guard", "guard"],
+    eliteSquad: ["elite", "guard", "guard"],
+    patrols: 6,
+    patrolMix: [["scav", 0.6], ["raider", 0.4]],
+    patrolClearOfStart: 40, // metres from any team's insertion point
+  },
+
+  // Surface: one elite squad per zone (art book codes). `keys` of them carry a gate key; which ones
+  // is never announced. A team learns a stronghold is already cleared only from `noticeRange`.
+  elites: { zones: ["N1", "W1", "E2"], keys: 2, clearOfStart: 60, noticeRange: 25 },
+  // Keys and perk chips lie where the elite fell. Nothing about them is broadcast.
+  pickup: { seconds: 1, range: 2.4 },
+  // A key goes into the terminal at any bunker door; every door opens `openSeconds` later, for
+  // everyone and for good. The countdown cannot be stopped and is announced without a place.
+  gate: { insertSeconds: 1.5, openSeconds: 20, range: 2.8 },
+
+  // Underground: the Boss squad and the one bounty.
+  lairZone: "UG",
+  bounty: { pickupSeconds: 1.5, range: 2.4, revealEvery: 5 },
+  // One way out per team, somewhere in the hall, shown to that team only.
+  extraction: { seconds: 10, radius: 3.6, clearOfLair: 30, apart: 25 },
+  downed: { bleedSeconds: 30, reviveSeconds: 4, reviveRange: 2.4, reviveHealth: 40, revives: 1, grace: 1.5 },
+
+  // Dropped by an elite as a chip; picking it up gives the perk to the whole team for the match.
+  // Different perks stack, the same one does not. Each stronghold shows its perk on the map.
+  perks: {
+    swift: { name: "疾行", line: "移动速度 +8%", speed: 0.08 },
+    plating: { name: "硬化", line: "受到的伤害 −12%", damageTaken: -0.12 },
+    hands: { name: "快手", line: "换弹、治疗、修甲用时 −20%", handling: -0.2 },
+    heart: { name: "强心", line: "倒地多撑 15 秒，被救起回 70 生命", bleedBonus: 15, reviveHealth: 70 },
+  },
+
+  // Thrown with G. Numbers for src/weapons/throwables.js; the items are in src/raid/items.js.
+  throwables: {
+    flashbang: { fuse: 1.6, radius: 14, blindMax: 3.5, blindMin: 0.6, facingAway: 0.5, botBlind: [2, 3] },
+    frag: { fuse: 2.2, radius: 6, damage: 110 },
+    speed: 17, lob: 0.22, gravity: 14, bounce: 0.38, cooldown: 0.9,
+    // The player's throw (src/weapons/throw-action.js): wind-up (pin and arm back, the grenade
+    // leaves at its end), stagger (the follow-through: nothing can be done), then recovery (the
+    // gun comes back up). The gun cannot fire, aim, reload or switch at any point, and there is no
+    // sprint and no jump. `move` scales top speed in each phase.
+    motion: {
+      windup: { flashbang: 0.38, frag: 0.5 },
+      stagger: 0.2,
+      recovery: 0.36,
+      move: { windup: 0.55, stagger: 0.2, recovery: 0.75 },
+    },
+  },
+
+  // Container loot tier (0 outskirts, 1 contested, 2 hot) per art book zone; "UG" is the stadium.
+  zoneTiers: { N1: 2, N2: 1, C1: 1, W1: 2, W2: 0, W3: 0, E1: 1, E2: 2, E3: 1, E4: 0, S1: 1, S2: 0, UG: 2 },
+};
+
+export const BOUNTY_NAMES = { boss: "赏金核心", key: "闸门密钥", chip: "特性芯片" };

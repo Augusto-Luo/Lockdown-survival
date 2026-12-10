@@ -1,0 +1,749 @@
+"""Step 3 — runtime export: styled blend -> public/campus/{campus.glb,map.json,...}.
+
+    Blender -b ../lockdown-source/lockdown-marathon.blend --python tools/map/export_runtime.py
+
+Delta export on top of the legacy runtime build (legacy-runtime/, baked by the original
+campus-rain-preview exporter with hand corrections for P04/V41 stairs, the R05 ladders and
+rail proxies):
+  * objects whose fingerprint matches fingerprint_legacy.py keep their legacy triangles,
+    colliders, support/ceiling triangles and shelters;
+  * deleted or edited legacy objects are cut out of every legacy layer;
+  * every other object is exported fresh. Inside the play polygon (and the underground
+    stadium) it also gets support/ceiling triangles and collider boxes; outside it is
+    decoration only, simplified and drawn with a small shared palette.
+Material colours come from the blend for every material name, so palette changes made in
+Blender also restyle legacy triangles that share the material.
+Run scripts/export-ballistics.py afterwards (it re-bakes bullet geometry from the GLB).
+"""
+import bmesh
+import bpy
+import hashlib
+import json
+import math
+import os
+import sys
+import time
+from collections import defaultdict
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(__file__))
+from common import LEGACY_DIR, MAIN_RUNTIME_DIR, REPO, RUNTIME_DIR, load_boundary, point_in_polygon  # noqa: E402
+from glb import GLB, GLBWriter, vertex_keys  # noqa: E402
+from meshdata import candidates, extract, instance_matrix_game, local_mesh_game, matrix_to_trs  # noqa: E402
+from physics_gen import colliders_for, prune_colliders, support_and_ceiling  # noqa: E402
+import palette  # noqa: E402
+import w1_paths as W1  # noqa: E402
+
+T0 = time.time()
+REVISION_ID = "lockdown-full-campus-marathon-v2"
+# The game ships only the fold.py output (Inception fold of the W/N decor); an unfolded blend never
+# reaches public/campus, so stray runs of the earlier pipeline cannot replace the map.
+FOLDED = bool(bpy.context.scene.get("lockdown_fold"))
+if FOLDED:
+    REVISION_ID += "-fold"
+    FOLD_HINGE = json.loads(bpy.context.scene["lockdown_fold"])["hinge"]
+else:
+    assert RUNTIME_DIR != MAIN_RUNTIME_DIR, "public/campus takes only the folded blend (run fold.py, then export lockdown-fold.blend)"
+# fold.py folds or trims everything that crosses a hinge, and no flat object reaches more than ~6 m
+# behind a wall, so any legacy triangle reaching further is stale ground the key match missed
+FOLD_STALE = 7.0
+POLY = load_boundary()
+STADIUM_ROOTS = ("25_V10_地下体育场", "UG_STADIUM")
+PLAY_CELL, DECOR_CELL = 32.0, 96.0
+DECOR_SKIP_WORDS = ("座椅", "扶手", "栏杆", "护栏", "栏板", "窗框", "窗格", "格栅", "百叶", "分缝", "场线", "边线",
+                    "端线", "中线", "发球", "标线", "编号", "螺栓", "灯罩", "灯杆", "排水", "检修", "铭牌", "标识",
+                    "_座", "支座", "浮标", "警示线", "立柱", "柱脚", "竖梃", "支架", "横槽", "窗带", "rope", "踏步")
+DECOR_TREE_RATIO = 0.3  # decor-only tree meshes are decimated; play-area trees keep full detail
+LEAF_WORDS = ("Leaf", "Leaves", "Needles", "Branch")
+TREE_WORDS = ("Leaf", "Leaves", "Needles", "Bark", "Branch")
+WET_WORDS = ("地坪", "地面", "道路", "步道", "铺装", "铺地", "广场", "草", "跑道", "沥青", "路", "绿地", "庭园",
+             "用地", "Ground", "ground", "path", "地块", "林地", "绿带", "场区", "硬地", "球场")
+ROOF_WORDS = ("屋顶", "屋面", "顶板", "雨棚", "瓦顶", "膜棚", "Roof", "roof", "穹顶")
+GLASS_WORDS = ("玻璃", "Glass", "glass", "GLASS")
+
+
+def log(*a):
+    print(f"[export {time.time() - T0:6.1f}s]", *a, flush=True)
+
+
+def dist_to_poly(x, z):
+    best = math.inf
+    for i in range(len(POLY)):
+        (x1, z1), (x2, z2) = POLY[i], POLY[(i + 1) % len(POLY)]
+        dx, dz = x2 - x1, z2 - z1
+        t = max(0.0, min(1.0, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz or 1)))
+        best = min(best, math.hypot(x - (x1 + t * dx), z - (z1 + t * dz)))
+    return best
+
+
+def in_play(x, z, margin=0.0):
+    return point_in_polygon(x, z, POLY) or (margin > 0 and dist_to_poly(x, z) <= margin)
+
+
+def collection_tree(name):
+    root = bpy.data.collections.get(name)
+    out = set()
+    stack = [root] if root else []
+    while stack:
+        c = stack.pop()
+        out.add(c.name)
+        stack.extend(c.children)
+    return out
+
+
+STADIUM_COLLS = set().union(*[collection_tree(n) for n in STADIUM_ROOTS])
+
+
+def is_tree(o):
+    if o.type != "MESH" or o.data is None or o.data.users < 2:
+        return False
+    names = [s.material.name for s in o.material_slots if s.material]
+    return any(w in n for n in names for w in TREE_WORDS)
+
+
+def category(obj_name, mat_name):
+    m = mat_name or ""
+    if any(w in m for w in LEAF_WORDS):
+        return "LEAF"
+    if any(w in m for w in GLASS_WORDS) or any(w in obj_name for w in GLASS_WORDS):
+        return "GLASS"
+    if any(w in obj_name for w in ROOF_WORDS):
+        return "ROOF"
+    if any(w in obj_name for w in WET_WORDS) or any(w in m for w in ("沥青", "path", "base", "步道", "铺地")):
+        return "WET"
+    return "DRY"
+
+
+# ---------------------------------------------------------------- legacy inputs
+legacy = GLB(str(LEGACY_DIR / "campus.glb"))
+LEGACY_GLB_SHA = hashlib.sha256((LEGACY_DIR / "campus.glb").read_bytes()).hexdigest()
+legacy_map = json.loads((LEGACY_DIR / "map.json").read_text(encoding="utf-8"))
+legacy_sources = json.loads((LEGACY_DIR / "floor-sources.json").read_text(encoding="utf-8"))
+FP = json.loads((LEGACY_DIR / "fingerprints.json").read_text(encoding="utf-8"))
+_npz = np.load(LEGACY_DIR / "fingerprints.npz")
+FP_KEYS, FP_OFF = _npz["keys"], _npz["offsets"]
+
+
+def legacy_keys(name):
+    s = FP[name]["slot"]
+    return FP_KEYS[FP_OFF[s]:FP_OFF[s + 1]]
+
+
+# ---------------------------------------------------------------- scan the blend
+dg = bpy.context.evaluated_depsgraph_get()
+# material recipe (recipe.py): weld + bevel modifiers only change what is drawn; physics, support and
+# ceilings come from the same objects with those modifiers switched off, so they do not move
+RCP_MODS = [(o, m) for o in candidates(bpy.context.scene) for m in o.modifiers
+            if m.name.startswith("RCP_") and m.show_viewport]
+phys_plain = {}
+if RCP_MODS:
+    for _, m in RCP_MODS:
+        m.show_viewport = False
+    dg.update()
+    for o in {o for o, _ in RCP_MODS}:
+        phys_plain[o.name] = extract(o, dg, want_uv=False)
+    for _, m in RCP_MODS:
+        m.show_viewport = True
+    dg.update()
+log(f"recipe modifiers {len(RCP_MODS)} on {len(phys_plain)} objects; physics reads them unmodified")
+kept, fresh, trees = set(), [], defaultdict(list)
+# Street-level legacy ground (plazas, courts, roads, lawns) that the legacy runtime never gave floor
+# support: feet stood on the base slab 0.15-0.4 m below the visible surface, which plays as a pit.
+# Unchanged objects keep their legacy triangles; only their up-facing faces are added as support.
+LEGACY_FLOORED = {s[0] for s in legacy_sources}
+SUNKEN_ZONES = [z["poly"] for z in json.loads((REPO / "docs/artbook/regions.json").read_text(encoding="utf-8"))["zones"]
+                if z["code"] in ("S1", "W2")]   # sunken courts by design
+ground_fill = []
+for obj in candidates(bpy.context.scene):
+    data = extract(obj, dg)
+    if data is None:
+        continue
+    info = FP.get(obj.name)
+    hidden_render = obj.get("lockdown_render") == "none"   # recipe.py redrew it as decals; physics stays
+    if info and info["fingerprint"] == data["fingerprint"] and not hidden_render:
+        kept.add(obj.name)
+        lo, hi = data["pos"].min(0), data["pos"].max(0)
+        if obj.name not in LEGACY_FLOORED and -3.5 <= lo[1] and hi[1] <= 0.75 and not is_tree(obj):
+            ground_fill.append((obj.name, data["pos"], data["tris"]))
+        continue
+    stadium = any(c.name in STADIUM_COLLS for c in obj.users_collection)
+    lo, hi = data["pos"].min(0), data["pos"].max(0)
+    # fold.py trims ground at the hinge; play / touches still follow the untrimmed footprint
+    x0, z0, x1, z1 = obj.get("lockdown_play_ref", (lo[0], lo[2], hi[0], hi[2]))
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    play = stadium or in_play(cx, cz)
+    touches = play or any(in_play(x, z) for x, z in ((x0, z0), (x0, z1), (x1, z0), (x1, z1)))
+    if is_tree(obj):
+        trees[obj.data.name].append(obj)
+        continue
+    if not play and not touches and not obj.get("lockdown_recipe"):
+        size = hi - lo
+        if max(size) < 0.6 or any(w in obj.name for w in DECOR_SKIP_WORDS):
+            continue
+    plain = phys_plain.get(obj.name) or data
+    if obj.get("lockdown_physics") == "legacy" and obj.name not in LEGACY_FLOORED and -3.5 <= lo[1] and hi[1] <= 0.75:
+        ground_fill.append((obj.name, plain["pos"], plain["tris"]))   # hidden-face edit of unsupported ground
+    del data["keys"]
+    # fold.py: trimmed ground keeps its untrimmed original (hidden) as the physics source
+    src = obj.get("lockdown_physics_source")
+    phys_data = extract(bpy.data.objects[src], dg, want_uv=False) if src and src in bpy.data.objects \
+        else phys_plain.get(obj.name)
+    fresh.append({"name": obj.name, "data": data, "phys_data": phys_data, "play": play, "touches": touches,
+                  "render": not hidden_render,
+                  "stadium": stadium,
+                  "cap": obj.get("lockdown_collide_max"), "phys": obj.get("lockdown_physics"),
+                  "fold": obj.get("lockdown_fold")})
+removed = [n for n in FP if n not in kept]
+log(f"kept legacy {len(kept)}, removed/edited legacy {len(removed)}, fresh {len(fresh)}, tree meshes {len(trees)}")
+log("low-match removed:", [(n, FP[n]["match"]) for n in removed if FP[n]["match"] < 0.6][:40])
+
+# ---------------------------------------------------------------- legacy filtering
+kept_union = np.unique(np.concatenate([legacy_keys(n) for n in kept])) if kept else np.zeros(0, np.int64)
+removed_union = np.unique(np.concatenate([legacy_keys(n) for n in removed])) if removed else np.zeros(0, np.int64)
+removed_boxes = [(n, np.array(FP[n]["min"]) - 0.03, np.array(FP[n]["max"]) + 0.03, FP[n]["match"]) for n in removed]
+removed_names = set(removed)
+# massing.py hidden-face pass: these lost only faces nobody can see, so their legacy colliders,
+# floor sources, ceilings and shelters stay and no new physics is generated for them
+legacy_phys = {f["name"] for f in fresh if f["phys"] == "legacy" and f["name"] in FP}
+phys_removed = [n for n in removed if n not in legacy_phys]
+phys_removed_names = set(phys_removed)
+phys_union = np.unique(np.concatenate([legacy_keys(n) for n in phys_removed])) if phys_removed else np.zeros(0, np.int64)
+phys_boxes = [b for b in removed_boxes if b[0] in phys_removed_names]
+log(f"hidden-face edits keeping legacy physics: {len(legacy_phys)}")
+
+
+def owned_by_removed(tri, union=None, boxes=None):
+    """tri [T,3,3] positions -> bool mask of triangles that belong to removed objects."""
+    union = removed_union if union is None else union
+    boxes = removed_boxes if boxes is None else boxes
+    low = [b for b in boxes if b[3] < 0.6]
+    keys = vertex_keys(tri.reshape(-1, 3)).reshape(-1, 3)
+    all_removed = np.isin(keys, union).all(1)
+    all_kept = np.isin(keys, kept_union).all(1)
+    cent = tri.mean(1)
+    cand = np.flatnonzero(all_removed & ~all_kept)
+    mask = np.zeros(len(tri), bool)
+    if len(cand):
+        c = cent[cand]
+        hit = np.zeros(len(cand), bool)
+        for _, lo, hi, _ in boxes:
+            hit |= ((c >= lo) & (c <= hi)).all(1)
+        mask[cand[hit]] = True
+    for _, lo, hi, _ in low:
+        mask |= ((cent >= lo) & (cent <= hi)).all(1) & ~all_kept
+    return mask
+
+
+# W1 junction posts / stringers: hand-placed in the legacy runtime only (w1_paths.py)
+W1_IDS, W1_BOXES = W1.legacy_drop(legacy_map["colliders"], FP)
+log(f"W1 legacy drops: {len(W1_IDS)} collider ids, {len(W1_BOXES)} boxes")
+
+legacy_prims, legacy_instanced = [], []
+cut_tris = w1_tris = 0
+for ni, node in enumerate(legacy.json["nodes"]):
+    if "mesh" not in node:
+        continue
+    for prim in legacy.json["meshes"][node["mesh"]]["primitives"]:
+        attrs = prim["attributes"]
+        if "extensions" in node:
+            legacy_instanced.append((node, prim))
+            continue
+        pos = legacy.accessor(attrs["POSITION"]).astype(np.float64)
+        nrm = legacy.accessor(attrs["NORMAL"])
+        uv = legacy.accessor(attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else None
+        idx = legacy.accessor(prim["indices"]).reshape(-1, 3).astype(np.int64)
+        drop = owned_by_removed(pos[idx])
+        if len(W1_BOXES):
+            w1 = W1.inside_any(pos[idx], W1_BOXES) & ~drop
+            w1_tris += int(w1.sum())
+            drop |= w1
+        if FOLDED:
+            tri = pos[idx]
+            drop |= ((tri[:, :, 0].min(1) < FOLD_HINGE["x"] - FOLD_STALE)
+                     | (tri[:, :, 2].min(1) < FOLD_HINGE["z"] - FOLD_STALE))
+        cut_tris += int(drop.sum())
+        idx = idx[~drop]
+        if not len(idx):
+            continue
+        used = np.unique(idx)
+        remap = np.full(len(pos), -1, np.int64)
+        remap[used] = np.arange(len(used))
+        legacy_prims.append({"name": node.get("name", f"legacy{ni}"), "material": prim["material"],
+                             "pos": pos[used], "nrm": nrm[used], "uv": uv[used] if uv is not None else None,
+                             "idx": remap[idx]})
+log(f"legacy visual triangles cut: {cut_tris} (W1 posts / stringers {w1_tris})")
+
+colliders = [c for c in legacy_map["colliders"] if c["id"] not in phys_removed_names and c["id"] not in W1_IDS]
+floor_parts, sources, start = [], [], 0
+floors_legacy = np.array(legacy_map["floorTriangles"], dtype=np.float64).reshape(-1, 9)
+for name, s, count, kind in legacy_sources:
+    if name in phys_removed_names:
+        continue
+    floor_parts.append(floors_legacy[s:s + count])
+    sources.append([name, start, count, kind])
+    start += count
+def merge_flat(f, angle=math.radians(0.5)):
+    """Support triangles [F,9] -> the same surface with coplanar runs merged (dense road meshes
+    cost nav-build time per triangle, not per square metre)."""
+    bm = bmesh.new()
+    verts = [bm.verts.new(v) for v in f.reshape(-1, 3)]
+    for i in range(len(f)):
+        try:
+            bm.faces.new(verts[3 * i:3 * i + 3])
+        except ValueError:
+            pass
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
+    bmesh.ops.dissolve_limit(bm, angle_limit=angle, use_dissolve_boundaries=False, verts=bm.verts, edges=bm.edges)
+    bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="BEAUTY", ngon_method="BEAUTY")
+    out = np.array([[c for v in face.verts for c in v.co] for face in bm.faces], np.float64).reshape(-1, 9)
+    bm.free()
+    if not len(out):
+        return f
+    e1, e2 = out[:, 3:6] - out[:, 0:3], out[:, 6:9] - out[:, 0:3]
+    n = np.cross(e1, e2)
+    flip = n[:, 1] < 0   # keep the up-facing winding the physics expects
+    out[flip] = out[flip][:, [0, 1, 2, 6, 7, 8, 3, 4, 5]]
+    return out
+
+
+filled = filled_area = 0.0
+for name, pos, tris in ground_fill:
+    lo, hi = pos.min(0), pos.max(0)
+    if any(point_in_polygon((lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2, zp) for zp in SUNKEN_ZONES):
+        continue   # whole objects only, so no new step appears at a zone line
+    f, _ = support_and_ceiling(pos, tris, name)
+    if not len(f):
+        continue
+    cx, cz = (f[:, 0] + f[:, 3] + f[:, 6]) / 3, (f[:, 2] + f[:, 5] + f[:, 8]) / 3
+    f = f[np.array([in_play(x, z, 1.0) for x, z in zip(cx, cz)], bool)]
+    e1, e2 = f[:, 3:6] - f[:, 0:3], f[:, 6:9] - f[:, 0:3]
+    area = 0.5 * np.linalg.norm(np.cross(e1, e2), axis=1).sum() if len(f) else 0.0
+    if area < 0.5 or (lo[1] < -0.3 and (area < 50.0 or any(w in name for w in ("UG", "H10", "地堡", "体育场")))):
+        continue   # below-grade parts only for big walk surfaces that ramp down (roads into W2), not stair-well trims
+    if len(f) > 200:
+        n0, f = len(f), merge_flat(f)
+        log(f"  {name}: support {n0} -> {len(f)} triangles")
+    floor_parts.append(f)
+    sources.append([name, start, len(f), "ground"])
+    start += len(f)
+    filled += 1
+    filled_area += area
+log(f"legacy ground given support: {int(filled)} objects, {filled_area:.0f} m2")
+ceil_legacy = np.array(legacy_map["ceilingTriangles"], dtype=np.float64).reshape(-1, 9)
+ceil_keep = ~owned_by_removed(ceil_legacy.reshape(-1, 3, 3), phys_union, phys_boxes) if len(ceil_legacy) else np.zeros(0, bool)
+ceiling_parts = [ceil_legacy[ceil_keep]]
+shelters = [s for s in legacy_map["shelters"] if s["id"] not in phys_removed_names]
+log(f"legacy colliders {len(colliders)}/{len(legacy_map['colliders'])}, "
+    f"floor sources {len(sources)}/{len(legacy_sources)}, ceilings {int(ceil_keep.sum())}/{len(ceil_legacy)}, "
+    f"shelters {len(shelters)}")
+
+# ---------------------------------------------------------------- materials
+writer = GLBWriter()
+gj = writer.json
+material_index = {}
+legacy_material_remap = {}
+restyled_legacy = 0
+pending_legacy = list(enumerate(legacy.json["materials"]))
+image_cache = {}
+gj["images"], gj["textures"] = [], []
+
+
+def texture_for(image):
+    """Embed a packed or on-disk Blender image once; returns a texture index or None."""
+    if image is None:
+        return None
+    if image.name in image_cache:
+        return image_cache[image.name]
+    data = None
+    if image.packed_file is not None:
+        data = bytes(image.packed_file.data)
+    else:
+        path = bpy.path.abspath(image.filepath)
+        if path and os.path.exists(path):
+            data = open(path, "rb").read()
+    mime = None
+    if data:
+        mime = "image/png" if data[:4] == b"\x89PNG" else "image/jpeg" if data[:2] == b"\xff\xd8" else None
+    if mime is None:
+        image_cache[image.name] = None
+        return None
+    view = writer.raw_view(data)
+    gj["images"].append({"name": image.name, "mimeType": mime, "bufferView": view})
+    gj["textures"].append({"source": len(gj["images"]) - 1, "sampler": 0})
+    image_cache[image.name] = len(gj["textures"]) - 1
+    return image_cache[image.name]
+
+
+gj["samplers"] = json.loads(json.dumps(legacy.json.get("samplers", [{"magFilter": 9729, "minFilter": 9987}])))
+for img in legacy.json.get("images", []):
+    view = writer.raw_view(legacy.view_bytes(img["bufferView"]))
+    gj["images"].append({"name": img.get("name", ""), "mimeType": img["mimeType"], "bufferView": view})
+for tex in legacy.json.get("textures", []):
+    gj["textures"].append(json.loads(json.dumps(tex)))
+for i, mat in enumerate(legacy.json["materials"]):
+    mat = json.loads(json.dumps(mat))
+    base = mat["name"].split("_", 1)[1]
+    bmat = bpy.data.materials.get(base)
+    if bmat is not None and bmat.get(palette.STYLE_PROP):
+        params = palette.material_params(bmat, mat["name"].split("_", 1)[0])
+        if params["image"] is not None and "baseColorTexture" not in mat.get("pbrMetallicRoughness", {}):
+            tex = texture_for(params["image"])
+            if tex is not None:
+                mat.setdefault("pbrMetallicRoughness", {})["baseColorTexture"] = {"index": tex}
+        elif params["image"] is None:
+            mat.get("pbrMetallicRoughness", {}).pop("baseColorTexture", None)
+        palette.apply_params(mat, params)
+        restyled_legacy += 1
+    gj["materials"].append(mat)
+    material_index[mat["name"]] = len(gj["materials"]) - 1
+    legacy_material_remap[i] = material_index[mat["name"]]
+
+RECIPE_PAINT, RECIPE_DECAL = set(), set()
+RECIPE_TILE = 4.0   # metres per detail-map tile, the same on every object
+
+
+def material_for(cat, bmat_name, decor):
+    bmat = bpy.data.materials.get(bmat_name) if bmat_name else None
+    recipe = bmat.get("lockdown_recipe") if bmat is not None else None
+    if decor and cat != "LEAF" and not recipe:
+        key = palette.decor_key(bmat, cat)
+        name = f"{cat}_DECOR_{key}"
+        if name not in material_index:
+            gj["materials"].append(palette.decor_material(name, key, cat))
+            material_index[name] = len(gj["materials"]) - 1
+        return material_index[name]
+    name = f"{cat}_{bmat_name or 'base'}"
+    if name in material_index:
+        return material_index[name]
+    bmat = bpy.data.materials.get(bmat_name) if bmat_name else None
+    mat = {"name": name, "pbrMetallicRoughness": {}}
+    if bmat is not None:
+        params = palette.material_params(bmat, cat)
+        palette.apply_params(mat, params)
+        tex = texture_for(params.get("image"))
+        if tex is not None:
+            mat["pbrMetallicRoughness"]["baseColorTexture"] = {"index": tex}
+            if cat == "LEAF":
+                mat["alphaMode"], mat["alphaCutoff"] = "MASK", 0.4
+    else:
+        palette.apply_params(mat, {"color": (0.6, 0.6, 0.6, 1), "metallic": 0, "roughness": 0.8})
+    mat["doubleSided"] = cat in ("LEAF", "GLASS", "ROOF")
+    if recipe:   # recipe paints and decals are single-sided; the rain shader reads the profile
+        mat["doubleSided"] = recipe == "cloth"
+        mat["extras"] = {"weatherProfile": "decal" if recipe == "decal" else "recipe"}
+        if recipe == "decal":
+            mat["alphaMode"], mat["alphaCutoff"] = "MASK", 0.5
+    gj["materials"].append(mat)
+    material_index[name] = len(gj["materials"]) - 1
+    if recipe == "paint":
+        RECIPE_PAINT.add(material_index[name])
+    elif recipe in ("decal", "hero"):   # heroes.py GLB paints keep their authored UVs (flipped back like decals)
+        RECIPE_DECAL.add(material_index[name])
+    return material_index[name]
+
+
+def box_uv(p):
+    """World-space box projection [3k,3] -> [3k,2]: each triangle maps along its dominant axis at
+    RECIPE_TILE metres per tile (walls keep v running up the image)."""
+    t = p.reshape(-1, 3, 3)
+    ax = np.argmax(np.abs(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])), 1)
+    ax = np.repeat(ax, 3)
+    uv = np.where((ax == 0)[:, None], np.stack([p[:, 2], -p[:, 1]], 1),
+                  np.where((ax == 1)[:, None], np.stack([p[:, 0], p[:, 2]], 1), np.stack([p[:, 0], -p[:, 1]], 1)))
+    return uv / RECIPE_TILE
+
+
+def is_open(pos, tris):
+    """True when the (evaluated) mesh has boundary edges, i.e. it is a sheet seen from both sides."""
+    _, vid = np.unique(np.round(pos[tris].reshape(-1, 3) * 1000).astype(np.int64), axis=0, return_inverse=True)
+    vid = vid.reshape(-1, 3)
+    e = np.sort(np.concatenate([vid[:, [0, 1]], vid[:, [1, 2]], vid[:, [2, 0]]]), 1)
+    _, cnt = np.unique(e, axis=0, return_counts=True)
+    return bool((cnt == 1).any())
+
+
+# ---------------------------------------------------------------- batch fresh geometry
+batches = defaultdict(lambda: {"pos": [], "nrm": [], "uv": [], "idx": [], "count": 0, "has_uv": False})
+new_floors, new_ceilings, new_colliders = [], [], []
+phys_objects = 0
+for item in fresh:
+    d, name = item["data"], item["name"]
+    pos, tris, nrm, uv, mi, mats = d["pos"], d["tris"], d["normals"], d["uv"], d["mat"], d["mats"]
+    decor = not item["play"]
+    cell = DECOR_CELL if decor else PLAY_CELL
+    cent = pos[tris].mean(1)
+    sheet = None
+    for slot in (np.unique(mi) if item["render"] else []):
+        sel = np.flatnonzero(mi == slot)
+        bname = mats[slot]
+        cat = category(name, bname)
+        if item.get("fold") and cat == "WET":
+            cat = "DRY"   # rain puddles and the planar reflection assume level ground
+        bm_ = bpy.data.materials.get(bname) if bname else None
+        recipe_paint = bm_ is not None and bm_.get("lockdown_recipe") == "paint"
+        # recipe paints are single-sided everywhere, so roofs share the wall material (one draw, not two)
+        mat = material_for("DRY" if recipe_paint and cat == "ROOF" else cat, bname, decor)
+        need_uv = uv is not None and "baseColorTexture" in gj["materials"][mat].get("pbrMetallicRoughness", {})
+        need_uv = need_uv or mat in RECIPE_PAINT
+        backs = False
+        if mat in RECIPE_PAINT and cat == "ROOF":   # was double-sided: open roof sheets get real backs
+            sheet = is_open(pos, tris) if sheet is None else sheet
+            backs = sheet
+        cx = np.floor(cent[sel, 0] / cell).astype(int)
+        cz = np.floor(cent[sel, 2] / cell).astype(int)
+        for key in set(zip(cx.tolist(), cz.tolist())):
+            part = sel[(cx == key[0]) & (cz == key[1])]
+            corners = (part[:, None] * 3 + np.arange(3)[None]).reshape(-1)
+            p = pos[tris[part]].reshape(-1, 3)
+            n = nrm[corners]
+            if backs:
+                p = np.concatenate([p, p.reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3)])
+                n = np.concatenate([n, -n.reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3)])
+            if mat in RECIPE_PAINT:
+                u = box_uv(p)
+            elif need_uv:
+                u = uv[corners]
+                if mat in RECIPE_DECAL:   # Blender UVs (v up) -> glTF (v down) for the atlas
+                    u = np.stack([u[:, 0], 1.0 - u[:, 1]], 1)
+            else:
+                u = None
+            q = np.concatenate([np.round(p * 1000), np.round(n * 500)] + ([np.round(u * 4096)] if need_uv else []), 1)
+            uniq, inv = np.unique(q, axis=0, return_inverse=True)
+            first = np.zeros(len(uniq), np.int64)
+            first[inv.reshape(-1)] = np.arange(len(inv))
+            b = batches[(decor, key, mat)]
+            b["pos"].append(p[first])
+            b["nrm"].append(n[first])
+            b["uv"].append(u[first] if need_uv else None)
+            b["idx"].append(inv.reshape(-1, 3) + b["count"])
+            b["count"] += len(uniq)
+            b["has_uv"] |= need_uv
+    if (item["play"] or item["touches"]) and item["phys"] not in ("none", "legacy"):   # massing.py tags
+        phys_objects += 1
+        if item.get("phys_data") is not None:
+            pos, tris = item["phys_data"]["pos"], item["phys_data"]["tris"]
+        f, c = support_and_ceiling(pos, tris, name)
+        if not item["play"]:
+            keep_f = np.array([in_play(t[0::3].mean(), t[2::3].mean(), 1.0) for t in f], bool) if len(f) else []
+            f = f[keep_f] if len(f) else f
+            keep_c = np.array([in_play(t[0::3].mean(), t[2::3].mean(), 1.0) for t in c], bool) if len(c) else []
+            c = c[keep_c] if len(c) else c
+        if len(f):
+            new_floors.append(f)
+            sources.append([name, start, len(f), "ground" if category(name, None) == "WET" else "slab"])
+            start += len(f)
+        if len(c):
+            new_ceilings.append(c)
+        if item["phys"] == "support":
+            continue   # flush ground patches: support triangles only
+        boxes = colliders_for(
+            pos, tris, name, (lambda x, z, lo, hi: True) if item["play"] else (lambda x, z, lo, hi: in_play(x, z, 2.0)))
+        if item["cap"] is not None:   # unreachable upper volumes: bullets use triangles, feet never get there
+            boxes = [b for b in boxes if b["minY"] < float(item["cap"])]
+        new_colliders.extend(boxes)
+log(f"fresh batches {len(batches)}, physics objects {phys_objects}, colliders +{len(new_colliders)}")
+
+# ---------------------------------------------------------------- write geometry
+for p in legacy_prims:
+    writer.add_primitive_mesh(p["name"], legacy_material_remap[p["material"]], p["pos"], p["nrm"], p["idx"], p["uv"])
+for (decor, key, mat), b in sorted(batches.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
+    pos = np.concatenate(b["pos"])
+    nrm = np.concatenate(b["nrm"])
+    idx = np.concatenate(b["idx"])
+    uv = np.concatenate([u for u in b["uv"] if u is not None]) if b["has_uv"] and all(u is not None for u in b["uv"]) else None
+    tag = "decor" if decor else "play"
+    writer.add_primitive_mesh(f"{tag}{key[0]}_{key[1]}_m{mat}", mat, pos, nrm, idx, uv)
+
+gj.setdefault("extensionsUsed", [])
+if any("KHR_materials_emissive_strength" in m.get("extensions", {}) for m in gj["materials"]):
+    gj["extensionsUsed"].append("KHR_materials_emissive_strength")
+log(f"materials {len(gj['materials'])} (legacy restyled {restyled_legacy}), images {len(gj['images'])}")
+if legacy_instanced or trees:
+    gj["extensionsUsed"].append("EXT_mesh_gpu_instancing")
+
+
+def add_instanced(name, mesh_prims, trs):
+    """mesh_prims: list of (material, pos, nrm, idx, uv); trs: (T[n,3], R[n,4], S[n,3])."""
+    prims = []
+    for mat, pos, nrm, idx, uv in mesh_prims:
+        attrs = {"POSITION": writer.accessor(pos.astype(np.float32), "VEC3", 34962, bounds=True),
+                 "NORMAL": writer.accessor(nrm.astype(np.float32), "VEC3", 34962)}
+        if uv is not None:
+            attrs["TEXCOORD_0"] = writer.accessor(uv.astype(np.float32), "VEC2", 34962)
+        prims.append({"attributes": attrs, "material": mat,
+                      "indices": writer.accessor(idx.astype(np.uint32).reshape(-1), "SCALAR", 34963)})
+    gj["meshes"].append({"primitives": prims})
+    t, r, s = trs
+    ext = {"attributes": {"TRANSLATION": writer.accessor(t.astype(np.float32), "VEC3"),
+                          "ROTATION": writer.accessor(r.astype(np.float32), "VEC4"),
+                          "SCALE": writer.accessor(s.astype(np.float32), "VEC3")}}
+    gj["nodes"].append({"name": name, "mesh": len(gj["meshes"]) - 1,
+                        "extensions": {"EXT_mesh_gpu_instancing": ext}})
+    gj["scenes"][0]["nodes"].append(len(gj["nodes"]) - 1)
+
+
+# legacy tree instances: copied, minus the trees that were deleted or re-exported fresh. A removed
+# tree-sized legacy object whose box centre and base sit on an instance's trunk owns that instance.
+removed_tree_bases = np.array([[(FP[n]["min"][0] + FP[n]["max"][0]) / 2, FP[n]["min"][1],
+                                (FP[n]["min"][2] + FP[n]["max"][2]) / 2] for n in removed
+                               if FP[n]["max"][1] - FP[n]["min"][1] > 2.5
+                               and max(FP[n]["max"][0] - FP[n]["min"][0], FP[n]["max"][2] - FP[n]["min"][2]) < 30]
+                              ).reshape(-1, 3)
+dropped_tree_instances = []
+instanced_by_node = defaultdict(list)
+for node, prim in legacy_instanced:
+    instanced_by_node[id(node)].append((node, prim))
+for group in instanced_by_node.values():
+    node = group[0][0]
+    inst = node["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
+    t_, r_, s_ = (legacy.accessor(inst[k]) for k in ("TRANSLATION", "ROTATION", "SCALE"))
+    keep = np.ones(len(t_), bool)
+    if len(removed_tree_bases):
+        d = np.abs(t_[:, None, :] - removed_tree_bases[None, :, :])
+        keep = ~((d[:, :, 0] < 0.8) & (d[:, :, 2] < 0.8) & (d[:, :, 1] < 0.5)).any(1)
+    dropped_tree_instances += [tuple(round(float(v), 1) for v in t_[i]) for i in np.flatnonzero(~keep)]
+    if not keep.any():
+        continue
+    prims = []
+    for _, prim in group:
+        a = prim["attributes"]
+        prims.append((legacy_material_remap[prim["material"]], legacy.accessor(a["POSITION"]),
+                      legacy.accessor(a["NORMAL"]), legacy.accessor(prim["indices"]).astype(np.uint32),
+                      legacy.accessor(a["TEXCOORD_0"]) if "TEXCOORD_0" in a else None))
+    add_instanced(node["name"], prims, (t_[keep], r_[keep], s_[keep]))
+log(f"legacy tree instances dropped with their objects: {len(dropped_tree_instances)}", dropped_tree_instances)
+
+tree_instances = 0
+decimated_trees = 0
+
+
+def decimated_local(obj, ratio):
+    tmp = bpy.data.objects.new("__decor_tree_tmp", obj.data)
+    bpy.context.scene.collection.objects.link(tmp)
+    mod = tmp.modifiers.new("decimate", "DECIMATE")
+    mod.ratio = ratio
+    mod.use_collapse_triangulate = True
+    dg2 = bpy.context.evaluated_depsgraph_get()
+    dg2.update()
+    try:
+        return local_mesh_game(tmp, dg2)
+    finally:
+        bpy.data.objects.remove(tmp)
+
+
+for mesh_name, objs in trees.items():
+    decor_only = not any(in_play(*instance_matrix_game(o)[[0, 2], 3]) for o in objs)
+    if decor_only:
+        local = decimated_local(objs[0], DECOR_TREE_RATIO)
+        decimated_trees += 1
+    else:
+        local = local_mesh_game(objs[0], dg)
+    prims = []
+    for slot in np.unique(local["mat"]):
+        sel = np.flatnonzero(local["mat"] == slot)
+        bname = local["mats"][slot]
+        mat = material_for(category(objs[0].name, bname), bname, False)
+        corners = (sel[:, None] * 3 + np.arange(3)[None]).reshape(-1)
+        p = local["pos"][local["tris"][sel]].reshape(-1, 3)
+        prims.append((mat, p, local["normals"][corners], np.arange(len(p)).reshape(-1, 3),
+                      local["uv"][corners] if local["uv"] is not None else None))
+    by_cell = defaultdict(list)
+    for o in objs:
+        m = instance_matrix_game(o)
+        by_cell[(int(m[0, 3] // DECOR_CELL), int(m[2, 3] // DECOR_CELL))].append(m)
+    for key, mats in by_cell.items():
+        trs = [matrix_to_trs(m) for m in mats]
+        add_instanced(f"TREES_new_{mesh_name}_{key[0]}_{key[1]}", prims,
+                      (np.array([t for t, _, _ in trs]), np.array([r for _, r, _ in trs]),
+                       np.array([s for _, _, s in trs])))
+        tree_instances += len(mats)
+log(f"new tree instances {tree_instances} ({decimated_trees} decor-only meshes decimated)")
+
+RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+glb_path = RUNTIME_DIR / "campus.glb"
+size = writer.write(str(glb_path))
+glb_sha = hashlib.sha256(glb_path.read_bytes()).hexdigest()
+log(f"campus.glb {size / 1e6:.1f} MB")
+
+# ---------------------------------------------------------------- map.json
+floors = np.concatenate(floor_parts + new_floors) if floor_parts or new_floors else np.zeros((0, 9))
+ceilings = np.concatenate(ceiling_parts + new_ceilings) if new_ceilings else ceiling_parts[0]
+extra = json.loads(bpy.context.scene.get("lockdown_runtime_extra", "{}"))
+shelters.extend(extra.get("shelters", []))
+stadium_items = [f for f in fresh if f["stadium"]]
+if stadium_items and not any(s["id"].startswith("UG_STADIUM") for s in shelters):
+    lo = np.min([f["data"]["pos"].min(0) for f in stadium_items], 0)
+    hi = np.max([f["data"]["pos"].max(0) for f in stadium_items], 0)
+    shelters.append({"id": "UG_STADIUM_顶板", "min": [round(float(lo[0]), 3), round(float(lo[1]), 3), round(float(lo[2]), 3)],
+                     "max": [round(float(hi[0]), 3), 0.4, round(float(hi[2]), 3)], "authoredLight": True})
+    out_stadium_box = {"min": [float(v) for v in lo], "max": [float(v) for v in hi]}
+else:
+    out_stadium_box = None
+colliders.extend(new_colliders)
+blend_path = bpy.data.filepath
+blend_sha = hashlib.sha256(open(blend_path, "rb").read()).hexdigest()
+out = dict(legacy_map)
+out["source"] = "lockdown-source/" + os.path.basename(blend_path)
+# boxes outside the boundary ring or wholly inside another box of the same kind never touch anything
+colliders, pruned = prune_colliders(colliders, out["boundary"])
+log(f"colliders pruned (unreachable / redundant): {pruned} -> {len(colliders)}")
+out["colliders"] = colliders
+out["floorTriangles"] = [round(float(v), 4) for v in floors.reshape(-1)]
+out["ceilingTriangles"] = [round(float(v), 4) for v in ceilings.reshape(-1)]
+out["shelters"] = shelters[:64]
+out["landmarks"] = legacy_map["landmarks"] + extra.get("landmarks", [])
+out["ladders"] = legacy_map["ladders"]
+out["navMinY"] = -15 if stadium_items else -5
+if out_stadium_box:
+    out["undergroundStadium"] = {k: [round(v, 3) for v in out_stadium_box[k]] for k in ("min", "max")}
+out["build"] = {
+    "pipeline": "tools/map/export_runtime.py (delta on legacy-runtime)",
+    "sourceSHA256": blend_sha,
+    "legacySourceSHA256": legacy_map["build"]["sourceSHA256"],
+    "legacyModelSHA256": legacy_map["build"]["runtimeAdaptation"]["modelSHA256"],
+    "runtimeAdaptation": {
+        "id": REVISION_ID,
+        "script": "tools/map/export_runtime.py",
+        "reason": "Full campus restored around the Lockdown play polygon; perimeter walls removed; "
+                  "underground stadium joined; Marathon-style restyle of the play area.",
+        "upstreamGLBSHA256": LEGACY_GLB_SHA,
+        "modelSHA256": glb_sha,
+        "legacy": legacy_map["build"]["runtimeAdaptation"],
+    },
+    "prunedColliders": pruned,
+    "keptLegacyObjects": len(kept),
+    "replacedLegacyObjects": len(removed),
+    "freshObjects": len(fresh),
+    "freshTreeInstances": tree_instances,
+    "legacyTrianglesCut": cut_tris,
+    "collisionBoxes": len(colliders),
+    "floorTriangleCount": len(floors),
+    "ceilingTriangleCount": len(ceilings),
+    "shelters": len(out["shelters"]),
+    "bytes": size,
+    "modelSHA256": glb_sha,
+}
+(RUNTIME_DIR / "map.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+(RUNTIME_DIR / "floor-sources.json").write_text(json.dumps(sources, ensure_ascii=False, separators=(",", ":")),
+                                               encoding="utf-8")
+(RUNTIME_DIR / "build-report.json").write_text(json.dumps(out["build"], ensure_ascii=False, indent=2) + "\n",
+                                              encoding="utf-8")
+def digest(name):
+    data = (RUNTIME_DIR / name).read_bytes()
+    return hashlib.sha256(data.replace(b"\r\n", b"\n") if name.endswith(".json") else data).hexdigest()
+
+
+revision_path = RUNTIME_DIR / "revision.json"
+old_rev = json.loads(revision_path.read_text(encoding="utf-8")) if revision_path.exists() else {"files": {}}
+revision = {
+    "revision": REVISION_ID,
+    "source": out["source"],
+    "sourceSHA256": blend_sha,
+    "files": {n: digest(n) for n in ("campus.glb", "map.json", "floor-sources.json", "build-report.json")},
+    "runtimeAdaptation": REVISION_ID,
+    "upstreamGLBSHA256": LEGACY_GLB_SHA,
+}
+revision["files"]["ballistic.json"] = old_rev["files"].get("ballistic.json", "")  # export-ballistics.py refreshes it
+revision_path.write_text(json.dumps(revision, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+log("map.json written", json.dumps({k: v for k, v in out["build"].items() if isinstance(v, int)}))

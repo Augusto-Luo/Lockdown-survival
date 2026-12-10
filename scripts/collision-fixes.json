@@ -1,0 +1,549 @@
+{
+  "note": "Hand corrections applied by scripts/audit-collision.mjs before it fills and prunes. Game-space metres. drop: remove boxes whose id contains `id` (and lie inside `within`). cut: remove the slice of matching boxes between `from` and `to` on `axis`. add: extra boxes. probes: routes the capsule must be able to walk. openCeilings: cut a rectangle (x, z) out of the ceiling triangles in a height band. keepOpen: boxes inside which visible walls are left without collision (the game is meant to let a body through). sealed: rectangles (x, z) the fill is expected to close off; standing cells lost anywhere else are reported as stray.",
+  "drop": [],
+  "cut": [
+    {
+      "why": "The B08 ground stair (V38_云梯地面步梯_B08接口) lands on the B08-B09 skybridge from the south, but the bridge's south handrail proxies ran straight across the stair mouth between the stair's own rails (x 26.14..27.58).",
+      "id": "V38_云梯_B08至B09_扶手1_",
+      "axis": "X",
+      "from": 26.14,
+      "to": 27.56,
+      "within": {
+        "minX": 25.5,
+        "maxX": 28.5,
+        "minY": 7.5,
+        "maxY": 10,
+        "minZ": 53.4,
+        "maxZ": 54.4
+      }
+    }
+  ],
+  "add": [],
+  "probes": [
+    {
+      "name": "B08 ground stair up to the skybridge, then west to B09",
+      "path": [
+        [
+          27,
+          0.45,
+          66.5
+        ],
+        [
+          27,
+          4.5,
+          59.5
+        ],
+        [
+          26.9,
+          8.5,
+          53
+        ],
+        [
+          22,
+          8.3,
+          52.5
+        ],
+        [
+          19,
+          8.2,
+          52.4
+        ]
+      ]
+    },
+    {
+      "name": "B07 ground stair up to its landing, then west along the skybridge",
+      "path": [
+        [
+          79,
+          0.45,
+          -3.5
+        ],
+        [
+          79,
+          4.5,
+          -12.5
+        ],
+        [
+          79,
+          8.5,
+          -19.6
+        ],
+        [
+          78.9,
+          8.5,
+          -20.6
+        ],
+        [
+          75,
+          8.5,
+          -20.6
+        ]
+      ]
+    },
+    {
+      "name": "ST01 straight stair from the west terrace up to the array yard",
+      "path": [
+        [
+          -106.4,
+          -3.3,
+          2.8
+        ],
+        [
+          -97.2,
+          0.1,
+          0.6
+        ]
+      ]
+    },
+    {
+      "name": "UG01 bunker stair from the surface down through the shaft's end wall",
+      "path": [
+        [
+          -30.6,
+          0.3,
+          9.3
+        ],
+        [
+          -32.6,
+          -3.8,
+          0
+        ],
+        [
+          -33.3,
+          -4.6,
+          -1.2
+        ],
+        [
+          -34,
+          -4.6,
+          -5.5
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: east stair -> 5m bridge -> P03 door",
+      "path": [
+        [
+          -53,
+          0.41,
+          -32.15
+        ],
+        [
+          -53,
+          5,
+          -44.34
+        ],
+        [
+          -55,
+          5,
+          -44
+        ],
+        [
+          -56,
+          5,
+          -44
+        ],
+        [
+          -57.55,
+          5,
+          -44
+        ],
+        [
+          -58.6,
+          5,
+          -44
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: P03-P04 bridge -> 5m platform -> 4.05 -> P01 roof",
+      "path": [
+        [
+          -57.55,
+          5,
+          -44
+        ],
+        [
+          -57.55,
+          5,
+          -42
+        ],
+        [
+          -57.55,
+          5,
+          -40.5
+        ],
+        [
+          -57.55,
+          5,
+          -39.4
+        ],
+        [
+          -57.55,
+          4.05,
+          -32.6
+        ],
+        [
+          -57.55,
+          4.05,
+          -30.5
+        ],
+        [
+          -57.55,
+          4.05,
+          -29
+        ],
+        [
+          -59,
+          4.05,
+          -29
+        ],
+        [
+          -59.9,
+          3.96,
+          -29.3
+        ],
+        [
+          -60,
+          3.96,
+          -30.6
+        ],
+        [
+          -61.5,
+          3.96,
+          -31
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: P01-P02 bridge to P02 door",
+      "path": [
+        [
+          -58,
+          4.05,
+          -29
+        ],
+        [
+          -56.4,
+          4.05,
+          -29
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: 7.2 platform -> V41 roof bridge -> V41 west stair",
+      "path": [
+        [
+          -66.1,
+          7.2,
+          -40.1
+        ],
+        [
+          -66.1,
+          7.36,
+          -41.7
+        ],
+        [
+          -68.3,
+          7.36,
+          -41.7
+        ],
+        [
+          -68.3,
+          3.885,
+          -32.2
+        ],
+        [
+          -66.3,
+          3.885,
+          -32.2
+        ],
+        [
+          -66.3,
+          0.41,
+          -42.1
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: V41 roof bridge -> P03 roof",
+      "path": [
+        [
+          -66.5,
+          7.36,
+          -41.7
+        ],
+        [
+          -64.3,
+          7.36,
+          -41.7
+        ],
+        [
+          -63.4,
+          7.36,
+          -41.7
+        ],
+        [
+          -63.2,
+          7.36,
+          -43.6
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: 7.2 platform -> high diagonal -> P02-P03 bridge -> P02 roof",
+      "path": [
+        [
+          -65.8,
+          7.2,
+          -40.4
+        ],
+        [
+          -61.5,
+          7.2,
+          -38.35
+        ],
+        [
+          -57.8,
+          7.2,
+          -36.55
+        ],
+        [
+          -56.6,
+          7.15,
+          -35.6
+        ],
+        [
+          -53,
+          6.9,
+          -31.9
+        ],
+        [
+          -53,
+          6.76,
+          -29.5
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: P02-P03 bridge -> P03 roof",
+      "path": [
+        [
+          -56.6,
+          7.15,
+          -35.6
+        ],
+        [
+          -61.8,
+          7.5,
+          -41
+        ],
+        [
+          -63.2,
+          7.36,
+          -43.6
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: R05 short stair (upperdeck test)",
+      "path": [
+        [
+          -64.25,
+          7.36,
+          -41.55
+        ],
+        [
+          -68.3,
+          7.36,
+          -41.75
+        ],
+        [
+          -70.05,
+          7.36,
+          -41.75
+        ],
+        [
+          -75.1,
+          9.6,
+          -41.75
+        ],
+        [
+          -75.1,
+          9.6,
+          -45.5
+        ]
+      ]
+    },
+    {
+      "name": "W1 walkway: 5m bridge -> 转接 -> P04 roof stair landing",
+      "path": [
+        [
+          -56,
+          5,
+          -43.9
+        ],
+        [
+          -56,
+          5,
+          -45.2
+        ],
+        [
+          -55,
+          4.6,
+          -45.5
+        ],
+        [
+          -54.5,
+          4.36,
+          -45.6
+        ]
+      ]
+    },
+    {
+      "name": "UG01 corridor into the stadium hall, through the paint band",
+      "path": [
+        [
+          -33,
+          -13.55,
+          1.5
+        ],
+        [
+          -37.4,
+          -13.55,
+          1.1
+        ],
+        [
+          -42.5,
+          -13.55,
+          0.9
+        ]
+      ]
+    },
+    {
+      "name": "UG02 corridor into the stadium hall, through the paint band",
+      "path": [
+        [
+          -38.688,
+          -13.55,
+          -22.5
+        ],
+        [
+          -43.088,
+          -13.55,
+          -22.9
+        ],
+        [
+          -48.188,
+          -13.55,
+          -23.1
+        ]
+      ]
+    },
+    {
+      "name": "UG03 corridor into the stadium hall, through the paint band",
+      "path": [
+        [
+          -44.376,
+          -13.55,
+          -46.5
+        ],
+        [
+          -48.776,
+          -13.55,
+          -46.9
+        ],
+        [
+          -53.876,
+          -13.55,
+          -47.1
+        ]
+      ]
+    },
+    {
+      "name": "UG04 corridor into the stadium hall, through the paint band",
+      "path": [
+        [
+          -50.064,
+          -13.55,
+          -70.5
+        ],
+        [
+          -54.464,
+          -13.55,
+          -70.9
+        ],
+        [
+          -59.564,
+          -13.55,
+          -71.1
+        ]
+      ]
+    }
+  ],
+  "openCeilings": [
+    {
+      "why": "The top treads of the B08 ground stair run under the skybridge slab (underside 8.32-8.34 m); the slab was never notched, so the capsule met a ceiling 1.5 cm below its step allowance and stopped two treads short of the deck.",
+      "minX": 25.7,
+      "maxX": 28.3,
+      "minZ": 53.3,
+      "maxZ": 54.3,
+      "minY": 8.2,
+      "maxY": 8.45
+    }
+  ],
+  "keepOpen": [
+    {
+      "why": "Bunker entrance UG01: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "minX": -35.2,
+      "maxX": -31.45,
+      "minY": -4.8,
+      "maxY": 0.3,
+      "minZ": -3.6,
+      "maxZ": -2.4
+    },
+    {
+      "why": "Bunker entrance UG02: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "minX": -40.888,
+      "maxX": -37.138,
+      "minY": -4.8,
+      "maxY": 0.3,
+      "minZ": -27.6,
+      "maxZ": -26.4
+    },
+    {
+      "why": "Bunker entrance UG03: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "minX": -46.576,
+      "maxX": -42.826,
+      "minY": -4.8,
+      "maxY": 0.3,
+      "minZ": -51.6,
+      "maxZ": -50.4
+    },
+    {
+      "why": "Bunker entrance UG04: the stair shaft's north end wall is drawn one-sided across the foot of the stair, and it is the only way into the underground stadium. Visual defect in the map source; collision stays open.",
+      "minX": -52.265,
+      "maxX": -48.515,
+      "minY": -4.8,
+      "maxY": 0.3,
+      "minZ": -75.6,
+      "maxZ": -74.4
+    }
+  ],
+  "sealed": [
+    {
+      "name": "N1-03 B06 lecture hall interior",
+      "minX": -26.5,
+      "maxX": 3.6,
+      "minZ": -163.4,
+      "maxZ": -130.1
+    },
+    {
+      "name": "S1-04 B11 lecture hall interior",
+      "minX": -78.4,
+      "maxX": -51.8,
+      "minZ": 33.1,
+      "maxZ": 64.6
+    }
+  ]
+}
