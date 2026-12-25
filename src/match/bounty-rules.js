@@ -8,6 +8,11 @@
 //
 // `state` is the referee's truth, hidden things included. Anything a team shows or acts on comes
 // from `view(team)`: the surface phase is silent, and a team only knows what it did or walked up to.
+//
+// In a networked match one page referees (the host) and the others hold a mirror: the same object
+// made with `mirror: true`, which decides nothing. The host's `snapshot()` goes into the mirror's
+// `restore()` a few times a second and the host's events are replayed to whoever listens, so the
+// HUD, the props and the prompts read a mirror exactly as they read the real thing.
 import { BOUNTY, BOUNTY_NAMES } from "./bounty-config.js";
 import { GARRISON } from "./teams.js";
 
@@ -25,7 +30,7 @@ const copy = (pos) => ({ x: pos.x, y: pos.y || 0, z: pos.z });
 // emit(type, payload): every change worth telling someone. Map-wide broadcasts carry
 // `broadcast: true` and a ready-made `text`. Everything else that names a `team` is for that team's
 // eyes only.
-export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {} }) {
+export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {}, mirror = false }) {
   const status = new Map(); // combatant id -> { state, bleed, grace, revived, hold }
   const intel = new Map(); // team id -> { cleared: Set<elite id>, seen: Map<item id, pos> }
   const state = {
@@ -147,29 +152,40 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
 
   const terminalNear = (pos) => state.gates.find((gate) => near(pos, gate.pos, config.gate.range));
 
+  // What a hold is called on screen. Made from this page's own names, so a hold that came in a
+  // snapshot reads right here ("救起 你" is only true on the page of whoever is down).
+  function holdLabel(kind, target) {
+    if (kind === "revive") return `救起 ${roster.get(target)?.name || ""}`;
+    if (kind === "pickup") return `拾取${state.bounties.find((bounty) => bounty.id === target)?.name || ""}`;
+    if (kind === "take") {
+      const item = state.items.find((entry) => entry.id === target);
+      return item?.kind === "key" ? `拾取${item.name}` : `装上特性 · ${config.perks[item?.perk]?.name || item?.perk || ""}`;
+    }
+    return "插入闸门密钥";
+  }
+
   // What an interact press would do for this combatant right now, most urgent first.
   function action(combatant) {
     const pos = posOf(combatant);
     const { downed, bounty: pick, pickup } = config;
     for (const mate of roster.mates(combatant.id)) {
       if (of(mate.id).state === DOWNED && near(pos, posOf(mate), downed.reviveRange))
-        return { kind: "revive", target: mate.id, seconds: downed.reviveSeconds, label: `救起 ${mate.name}` };
+        return { kind: "revive", target: mate.id, seconds: downed.reviveSeconds, label: holdLabel("revive", mate.id) };
     }
     for (const bounty of state.bounties) {
       if (bounty.state === "ground" && near(pos, bounty.pos, pick.range))
-        return { kind: "pickup", target: bounty.id, seconds: pick.pickupSeconds, label: `拾取${bounty.name}` };
+        return { kind: "pickup", target: bounty.id, seconds: pick.pickupSeconds, label: holdLabel("pickup", bounty.id) };
     }
     for (const kind of ["key", "chip"]) {
       const item = state.items.find((entry) => entry.kind === kind && entry.state === "ground" && near(pos, entry.pos, pickup.range));
       if (!item) continue;
       // A perk the team already has is left for someone else.
       if (kind === "chip" && perksOf(combatant.team).has(item.perk)) continue;
-      const label = kind === "key" ? `拾取${item.name}` : `装上特性 · ${config.perks[item.perk]?.name || item.perk}`;
-      return { kind: "take", target: item.id, seconds: pickup.seconds, label };
+      return { kind: "take", target: item.id, seconds: pickup.seconds, label: holdLabel("take", item.id) };
     }
     if (state.gate.state === "sealed" && holding(combatant.id).some((item) => item.kind === "key")) {
       const gate = terminalNear(pos);
-      if (gate) return { kind: "gate", target: gate.id, seconds: config.gate.insertSeconds, label: "插入闸门密钥" };
+      if (gate) return { kind: "gate", target: gate.id, seconds: config.gate.insertSeconds, label: holdLabel("gate", gate.id) };
     }
     return null;
   }
@@ -282,9 +298,29 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     }
   }
 
+  // Numbers on the wire are short: a centimetre and a hundredth of a second are plenty.
+  const short = (value) => Math.round(value * 100) / 100;
+  const spot = (pos) => [short(pos.x), short(pos.y), short(pos.z)];
+  const unspot = ([x, y, z]) => ({ x, y, z });
+
+  // A mirror between two snapshots: nothing is decided, the clocks on screen just keep running.
+  function coast(dt) {
+    state.time += dt;
+    if (state.gate.state === "opening") state.gate.left = Math.max(0, state.gate.left - dt);
+    for (const entry of status.values()) {
+      if (entry.state === DOWNED) {
+        entry.grace = Math.max(0, entry.grace - dt);
+        entry.bleed = Math.max(0, entry.bleed - dt);
+      }
+      if (entry.hold) entry.hold.t = Math.min(entry.hold.seconds, entry.hold.t + dt);
+    }
+    for (const entry of state.extracting.values()) entry.progress = Math.min(0.999, entry.progress + dt / config.extraction.seconds);
+  }
+
   const rules = {
     state,
     config,
+    mirror,
     statusOf: (id) => of(id).state,
     isUp: (id) => of(id).state === UP,
     carrying: (id) => carried(id).map((bounty) => bounty.id),
@@ -315,6 +351,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     // or "dead". Someone already down, out of revives, or with no mate standing dies outright.
     lethal(id, { cause = "combat" } = {}) {
       const combatant = hunter(id);
+      if (mirror) return of(id).state; // the host decides; its event says what happened
       if (!combatant || state.over) return DEAD;
       const entry = of(id);
       if (entry.state === DEAD) return DEAD;
@@ -341,7 +378,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     // the team that did it.
     eliteKilled({ site, by = null, pos }) {
       const elite = state.elites.find((entry) => entry.id === site);
-      if (!elite?.alive) return;
+      if (mirror || !elite?.alive) return;
       elite.alive = false;
       const killer = by && hunter(by);
       const drops = state.items.filter((item) => item.site === site && item.state === "held");
@@ -356,7 +393,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
 
     // The Boss fell: its core is on the ground where it died, for anyone.
     bossKilled({ by = null, pos }) {
-      if (!state.boss.alive) return;
+      if (mirror || !state.boss.alive) return;
       state.boss.alive = false;
       const bounty = state.bounties[0];
       bounty.state = "ground";
@@ -368,6 +405,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     // intents: { [combatant id]: { interact: boolean } } — a held interact key, or a bot's wish.
     update(dt, intents = {}) {
       if (state.over || !(dt > 0)) return;
+      if (mirror) return coast(dt);
       state.time += dt;
       for (const combatant of roster.hunters) {
         const entry = of(combatant.id);
@@ -406,6 +444,69 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
         return { kind: "locked", label, progress: state.gate.state === "opening" ? 1 - state.gate.left / config.gate.openSeconds : 0, passive: true };
       }
       return null;
+    },
+
+    // A hunter is out of the match for good without being shot: the host's own player walked
+    // away from a match its page goes on refereeing.
+    forfeit(id) {
+      if (!mirror && !state.over && hunter(id)) kill(id, "left");
+    },
+
+    // The match is called off from outside the rules: the host of a networked match is gone, or
+    // nobody is left to play it. Nobody wins.
+    stop(reason = "aborted") {
+      finish(null, reason);
+    },
+
+    // Everything a mirror needs to answer like this object, as plain JSON. Static things (where
+    // the gates and the ways out are) are not in it: both sides dealt them from the same seed.
+    snapshot() {
+      return {
+        time: short(state.time),
+        over: state.over,
+        boss: state.boss.alive ? 1 : 0,
+        elites: state.elites.map((elite) => (elite.alive ? 1 : 0)),
+        items: state.items.map((item) => [item.state, spot(item.pos), item.carrier, item.team]),
+        gate: [state.gate.state, short(state.gate.left)],
+        bounties: state.bounties.map((bounty) => [bounty.state, spot(bounty.pos), bounty.carrier, bounty.team, short(bounty.reveal)]),
+        perks: [...state.perks].map(([team, set]) => [team, [...set]]),
+        extracting: [...state.extracting].map(([team, entry]) => [team, entry.point, short(entry.progress), entry.carrier]),
+        wiped: [...state.wiped],
+        status: [...status].map(([id, entry]) => [id, entry.state, short(entry.bleed), short(entry.grace), entry.revived,
+          entry.hold ? [entry.hold.kind, entry.hold.target, entry.hold.seconds, short(entry.hold.t)] : null]),
+        intel: [...intel].map(([team, info]) => [team, [...info.cleared], [...info.seen].map(([id, pos]) => [id, spot(pos)])]),
+      };
+    },
+
+    // A snapshot from the referee replaces what this object holds. Announces nothing: the events
+    // travel on their own.
+    restore(snap) {
+      state.time = snap.time;
+      state.over = snap.over || null;
+      state.boss.alive = Boolean(snap.boss);
+      state.elites.forEach((elite, index) => { elite.alive = Boolean(snap.elites[index]); });
+      state.items.forEach((item, index) => {
+        const [itemState, pos, carrier, team] = snap.items[index];
+        Object.assign(item, { state: itemState, pos: unspot(pos), carrier, team });
+      });
+      [state.gate.state, state.gate.left] = snap.gate;
+      state.bounties.forEach((bounty, index) => {
+        const [bountyState, pos, carrier, team, reveal] = snap.bounties[index];
+        Object.assign(bounty, { state: bountyState, pos: unspot(pos), carrier, team, reveal });
+      });
+      state.perks.clear();
+      for (const [team, list] of snap.perks) state.perks.set(team, new Set(list));
+      state.extracting.clear();
+      for (const [team, point, progress, carrier] of snap.extracting) state.extracting.set(team, { point, progress, carrier });
+      state.wiped.clear();
+      for (const team of snap.wiped) state.wiped.add(team);
+      status.clear();
+      for (const [id, entryState, bleed, grace, revived, hold] of snap.status) {
+        status.set(id, { state: entryState, bleed, grace, revived,
+          hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: holdLabel(hold[0], hold[1]) } : null });
+      }
+      intel.clear();
+      for (const [team, cleared, seen] of snap.intel) intel.set(team, { cleared: new Set(cleared), seen: new Map(seen.map(([id, pos]) => [id, unspot(pos)])) });
     },
 
     timeLeft: () => Math.max(0, config.matchSeconds - state.time),

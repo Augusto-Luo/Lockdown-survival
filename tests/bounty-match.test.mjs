@@ -5,9 +5,9 @@ import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
 // Pacing over sixteen seeded bot raids, as rates: any single seed may run long or end in a draw (a
 // change to where squads insert reshuffles every seed), so the test holds the spread the game had
-// when it was tuned: over 120 seeds 85% of first keys within 2:00-6:30, 89% of gates within
-// 2:30-10:00, 25% draws, 60% extractions within 9:00-16:00 (tests/bounty-pace.mjs prints a raid).
-test("sixteen seeded campus raids keep the pace: keys, gates, extraction wins for both openings, few draws", async t => {
+// when 3v3 was measured: over 96 seeds 88% of first keys within 2:00-6:30, 91% of gates within
+// 2:30-10:00, 16% draws, 81% extractions within 7:30-16:00 (tests/bounty-pace.mjs prints a raid).
+test("sixteen seeded campus raids keep the pace: keys, gates, extraction wins for both squads, few draws", async t => {
   const results = [];
   for (let seed = 1; seed <= 16; seed++) {
     const result = await simulate(seed);
@@ -23,8 +23,8 @@ test("sixteen seeded campus raids keep the pace: keys, gates, extraction wins fo
   assert.ok(results.filter(r => r.first >= 120 && r.first <= 390).length >= 12, "first keys on time");
   assert.ok(results.filter(r => r.gate >= 150 && r.gate <= 600).length >= 12, "gates on time");
   assert.ok(results.filter(r => !r.winner).length <= 5, "draws");
-  assert.ok(results.filter(r => r.reason === "extract" && r.seconds >= 540 && r.seconds <= 960).length >= 8, "extractions on time");
-  for (const team of ["hounds", "vultures"]) assert.ok(results.some(r => r.winner === team), team + " never wins");
+  assert.ok(results.filter(r => r.reason === "extract" && r.seconds >= 450 && r.seconds <= 960).length >= 8, "extractions on time");
+  for (const { id: team } of BOUNTY.teams) assert.ok(results.some(r => r.winner === team), team + " never wins");
 });
 
 test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 budget", async t => {

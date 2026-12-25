@@ -22,12 +22,18 @@ export function createHunterBots(context) {
     match = null;
   }
 
-  function begin({ roster, rules, teams, sites, rng = context.rng || Math.random, config = BOUNTY }) {
+  // net: the link of a networked match (src/net/match-link.js), or null. With one, every seat gets
+  // an insertion spot (`shared`), the bodies other pages own become puppets as they deploy, and on
+  // a page that is not the host no AI runs at all (`remote`): the host's reports move everything.
+  function begin({ roster, rules, teams, sites, rng = context.rng || Math.random, config = BOUNTY, net = null }) {
     reset();
     const player = roster.get("player");
     const playerTeam = player?.kind === "player" ? player.team : null;
     match = { roster, rules, sites, rng, config, physics: context.physics, level: context.level,
-      player: playerTeam ? player.body : null, playerDownAt: -Infinity };
+      player: playerTeam ? player.body : null, playerDownAt: -Infinity,
+      shared: Boolean(net), remote: Boolean(net && !net.host),
+      // the bodies of humans playing from other pages: the host fights in detail around them too
+      get humans() { return units.filter(entry => entry.body.remote?.player).map(entry => entry.body); } };
     for (const team of teams) teamsById.set(team.id, { id: team.id,
       opening: team.opening || config.teams.find(t => t.id === team.id)?.opening || "elite", report: null });
     try {
@@ -39,6 +45,7 @@ export function createHunterBots(context) {
         body.hunt = { id, match, target: null, plan,
           destination: null, travelSpeed: 0, distant: true, thinkAt: units.length * 0.021,
           companion, shotAt: 0 };
+        net?.adopt(entry);
         units.push(entry);
       });
     } catch (error) {
@@ -120,11 +127,11 @@ export function createHunterBots(context) {
 
   function update(dt) {
     const intents = {};
-    if (!match || match.rules.state.over || !(dt > 0)) return intents;
+    if (!match || match.remote || match.rules.state.over || !(dt > 0)) return intents;
     const { rules } = match, now = rules.state.time;
     const hunters = match.roster.list.filter(entry => entry.kind !== GARRISON && entry.body.alive && rules.isUp(entry.id));
     for (const { id, body } of units) {
-      if (!body.alive || body.downed) continue;
+      if (!body.alive || body.downed || body.remote) continue; // a puppet has its own brain elsewhere
       const hunt = body.hunt;
       if ((context.time?.t ?? now) < (body.blindUntil || 0)) {
         body.dropTarget();

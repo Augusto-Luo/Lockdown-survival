@@ -101,7 +101,9 @@ function createCombat(context) {
       explode(n, s = 5, o = 80, r = "player") {
         for (let l of context.enemies.list) {
           const sourceId = typeof r === "string" ? r : combatantId(l.hunt?.match, r);
-          if (!l.alive || !canHit(l.hunt?.match, sourceId, l.hunt?.id)) continue;
+          // A blast is settled by whoever owns each body: every page of a networked match sees the
+          // same grenade go off and hurts only its own (src/net/match-link.js).
+          if (!l.alive || l.remote || !canHit(l.hunt?.match, sourceId, l.hunt?.id)) continue;
           let c = l.pos.distanceTo(n);
           c < s &&
             context.physics.lineOfSight(

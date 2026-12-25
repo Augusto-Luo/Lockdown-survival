@@ -308,6 +308,9 @@ async function createRenderer(context) {
     from: 1,
     wasted: 0,
     hold: 0,
+    top: 0,
+    slow: 0,
+    judder: 0,
   };
   // Dynamic resolution holds 60 fps: the average frame time of the last 45 frames (about a second)
   // steps the render scale down above DOWN ms and back up below UP ms. One 100 ms hitch in a window
@@ -316,19 +319,40 @@ async function createRenderer(context) {
   // scale is left alone for a while. At the floor and still over SLOW ms, the preset drops. A lower
   // preset sheds pixels and passes, not draw calls, so a frame bound by draw calls drops it only as a
   // last resort, over STUCK ms.
+  // Between UP and DOWN the average says nothing is wrong while one frame in ten or twenty misses its
+  // refresh, which is seen as judder (a machine bound by its GPU sat there for half a minute at
+  // 55 fps after a step up). So frames over MISS ms are counted as well: JUDDER of them in each of
+  // three windows running is a step down too, and a step up waits for a window with at most one.
+  // A step down goes as far as the frame time asks for at once: the cost that scales with pixels is
+  // at most the whole frame, so scale * sqrt(TARGET / frame) is never lower than what is needed. The
+  // window's single longest frame is left out of that, so one hitch does not size the step.
   const DOWN = 18.6,
     UP = 17.4,
     SLOW = 20,
-    STUCK = 26;
+    STUCK = 26,
+    TARGET = 16.7,
+    MISS = 20,
+    JUDDER = 3;
   function z(ie) {
     if (!S.enabled || !_ || ie > 1500) return;
     if (((S.settle -= ie / 1e3), (S.upWait -= ie / 1e3), (S.hold -= ie / 1e3), S.settle > 0)) {
-      ((S.acc = 0), (S.n = 0));
+      ((S.acc = 0), (S.n = 0), (S.top = 0), (S.slow = 0));
       return;
     }
-    if (((S.acc += ie), S.n++, S.n < 45 && S.acc < 900)) return;
-    let F = S.acc / S.n;
-    ((S.acc = 0), (S.n = 0));
+    if (
+      ((S.acc += ie),
+      S.n++,
+      ie > S.top && (S.top = ie),
+      ie > MISS && S.slow++,
+      S.n < 45 && S.acc < 900)
+    )
+      return;
+    let F = S.acc / S.n,
+      typical = S.n > 1 ? (S.acc - S.top) / (S.n - 1) : F,
+      slow = S.slow;
+    ((S.acc = 0), (S.n = 0), (S.top = 0), (S.slow = 0));
+    S.judder = F <= DOWN && slow >= JUDDER ? S.judder + 1 : 0;
+    let down = F > DOWN || S.judder >= 3;
     let X = S.scale,
       stuck = !1;
     if (S.before) {
@@ -338,13 +362,17 @@ async function createRenderer(context) {
     }
     if (
       (stuck ||
-        (F > DOWN && X > 0.6 && S.hold <= 0
+        (down && X > 0.6 && S.hold <= 0
           ? (S.wasted || (S.from = X),
             (S.before = F),
-            (X = F > 45 ? 0.6 : Math.max(0.6, X - (F > 30 ? 0.2 : 0.1))),
+            (S.judder = 0),
+            (X = Math.max(
+              0.6,
+              Math.min(X - 0.1, Math.floor(X * Math.sqrt(TARGET / typical) * 10 + 1e-6) / 10),
+            )),
             (S.upDelay = Math.min(60, S.upDelay * 2)),
             (S.upWait = S.upDelay))
-          : F < UP && X < 1 && S.upWait <= 0
+          : F < UP && slow <= 1 && X < 1 && S.upWait <= 0
             ? ((X = Math.min(1, X + 0.1)), (S.upWait = 2))
             : F < UP && X >= 1 && (S.upDelay = 4)),
       (X = Math.round(X * 10) / 10),
@@ -399,6 +427,13 @@ async function createRenderer(context) {
       context.level.visibility.inHall
     );
   }
+  // The view model (weapon and arms, layer 1) is drawn from the same scene as the world, by a camera
+  // that no light is on the layer of. three.js keeps one light state per scene object and gives it a
+  // new version whenever the set of lights it holds changes, so drawing world, view model, world,
+  // ... had every lit material look its program up again in both passes of every frame (about 150
+  // lookups a frame). The view pass is keyed by this stand-in instead: the same scene through its
+  // prototype, a separate entry in the renderer's per-scene tables.
+  const viewScene = Object.create(r);
   function C() {
     (a.updateMatrixWorld(!0),
       (l.matrixAutoUpdate = !1),
@@ -416,7 +451,7 @@ async function createRenderer(context) {
       (n.shadowMap.needsUpdate = !(Se() && h.shadow.map)),
       n.render(r, a),
       n.clearDepth(),
-      n.render(r, l));
+      n.render(viewScene, l));
   }
   function j(ie) {
     (n.toneMapping !== NoToneMapping && (n.toneMapping = NoToneMapping),
@@ -451,7 +486,7 @@ async function createRenderer(context) {
     (re && (r.environment = N.interiorEnv),
       (r.environmentIntensity = F * (re ? Ky / Jy : 1) * (N.viewFill || 1.35)));
     try {
-      n.render(r, l);
+      n.render(viewScene, l);
     } finally {
       (s.depthRange(0, 1), (r.environmentIntensity = F), (r.environment = X));
     }
@@ -471,6 +506,43 @@ async function createRenderer(context) {
       o.post)
     )
       throw new Error("a post shader failed to compile");
+  }
+  // One frame's passes: the occasional pre-passes, then world, view model and post.
+  function paint(ie) {
+    // Campus: hall and surface batches are drawn by where the camera is. A frame that has to build
+    // the sun's shadow map from nothing draws everything, so the hall roof is in the map.
+    context.level &&
+      context.level.updateVisibility &&
+      context.level.updateVisibility(a, !h.shadow.map);
+    // The sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
+    // themselves are told which frames those are, so they can keep off them.
+    let shadowFrame =
+      !Se() && context.quality.name !== "ultra" && !e.shot && (T & 1) === 0;
+    for (let ne of H)
+      try {
+        ne(n, r, a, { shadowFrame });
+      } catch (re) {
+        q("pre", "[render] pre-pass threw: " + ((re && re.stack) || re));
+      }
+    if (_)
+      try {
+        j(ie);
+      } catch (ne) {
+        _ = !1;
+        try {
+          (s.depthRange(0, 1), n.setRenderTarget(null));
+        } catch {}
+        (console.error(
+          "[render] advanced pipeline disabled, falling back to forward rendering: " +
+            ((ne && ne.stack) || ne),
+        ),
+          N.resize());
+      }
+    (_ || G(),
+      (U = {
+        calls: n.info.render.calls,
+        tris: n.info.render.triangles,
+      }));
   }
   let N = {
       renderer: n,
@@ -565,13 +637,13 @@ async function createRenderer(context) {
           if (
             (_ && n.setRenderTarget(m),
             await n.compileAsync(r, a),
-            context.campus && await n.compileAsync(r, l),
+            context.campus && await n.compileAsync(viewScene, l),
             N.interiorEnv)
           ) {
             let ie = r.environment;
             r.environment = N.interiorEnv;
             try {
-              n.compile(r, l);
+              n.compile(viewScene, l);
             } finally {
               r.environment = ie;
             }
@@ -579,7 +651,7 @@ async function createRenderer(context) {
         } catch {} finally {
           warmRoots.forEach((root,index)=>{root.visible=warmVisibility[index];});
         }
-        (n.setRenderTarget(null), (S.settle = 3.5), (S.acc = 0), (S.n = 0));
+        (n.setRenderTarget(null), (S.settle = 3.5), (S.acc = 0), (S.n = 0), (S.top = 0), (S.slow = 0), (S.judder = 0));
       },
       setQuality(ie) {
         context.quality = ie;
@@ -637,40 +709,15 @@ async function createRenderer(context) {
               : 0),
           (u.material.uniforms.uFlash.value = Math.max(0, w.value)),
           C());
-        // Campus: hall and surface batches are drawn by where the camera is. A frame that has to build
-        // the sun's shadow map from nothing draws everything, so the hall roof is in the map.
-        context.level &&
-          context.level.updateVisibility &&
-          context.level.updateVisibility(a, !h.shadow.map);
-        // The sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
-        // themselves are told which frames those are, so they can keep off them.
-        let shadowFrame =
-          !Se() && context.quality.name !== "ultra" && !e.shot && (T & 1) === 0;
-        for (let ne of H)
-          try {
-            ne(n, r, a, { shadowFrame });
-          } catch (re) {
-            q("pre", "[render] pre-pass threw: " + ((re && re.stack) || re));
-          }
-        if (_)
-          try {
-            j(ie);
-          } catch (ne) {
-            _ = !1;
-            try {
-              (s.depthRange(0, 1), n.setRenderTarget(null));
-            } catch {}
-            (console.error(
-              "[render] advanced pipeline disabled, falling back to forward rendering: " +
-                ((ne && ne.stack) || ne),
-            ),
-              N.resize());
-          }
-        (_ || G(),
-          (U = {
-            calls: n.info.render.calls,
-            tris: n.info.render.triangles,
-          }));
+        // A frame draws the scene up to four times (reflection, scope, world, view model) and
+        // three.js recomputes every world matrix in it, hidden pool members included, on each of
+        // those. Nothing moves between them, so it is done once here.
+        (r.updateMatrixWorld(), (r.matrixWorldAutoUpdate = !1));
+        try {
+          paint(ie);
+        } finally {
+          r.matrixWorldAutoUpdate = !0;
+        }
       },
       stats() {
         let ie = n.info;

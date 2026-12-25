@@ -110,7 +110,7 @@ function createHUD(context) {
     S = createElement(
       "div",
       "h-health",
-      '<div class="h-vitals-head"><span class="h-k">VITALS // RUNNER</span><span>01</span></div><div class="h-hp-row"><div class="h-hp-track"><div class="h-hp-bar">' +
+      '<div class="h-vitals-head"><span class="h-k">VITALS // OPERATOR</span><span>01</span></div><div class="h-hp-row"><div class="h-hp-track"><div class="h-hp-bar">' +
         "<i></i>".repeat(10) +
         '</div></div><b class="h-hp-n">100</b><span class="h-hp-unit">HP</span></div><div class="h-vitals-foot"><span>NEURAL LINK</span><b>ONLINE</b></div>',
     ),
@@ -532,7 +532,7 @@ function createHUD(context) {
           ut = Math.round(Math.hypot(Oe, pt));
         if (ut !== be.lastD) {
           be.lastD = ut;
-          let Un = ut + "m";
+          let Un = ut + " 米";
           be.cDist.textContent = Un;
           if (be.wDist) be.wDist.textContent = Un;
         }

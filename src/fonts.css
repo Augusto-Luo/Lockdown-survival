@@ -346,3 +346,21 @@
     U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
     U+2215, U+FEFF, U+FFFD;
 }
+
+/* Industrial GRID (display) and Industrial SIGNAL (mono): 95 printable ASCII glyphs each, from
+   "Marathon Skin for DeepSeek Harness" (MIT, see licenses/marathon-skin-MIT.txt). Chinese falls
+   through to the system face. */
+@font-face {
+  font-family: "Industrial GRID";
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url(/fonts/industrial-grid.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Industrial SIGNAL";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/industrial-signal.woff2) format("woff2");
+}

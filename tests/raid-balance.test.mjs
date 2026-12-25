@@ -130,8 +130,8 @@ test("clearing an elite squad with a starting kit is never a net loss in supplie
 });
 
 test("the bounty config names real kits, profiles and zones, and the strongholds sit in hot zones", () => {
-  assert.equal(BOUNTY.teams.length, 3);
-  assert.ok(BOUNTY.teams.every((team) => team.members.length === 2));
+  assert.equal(BOUNTY.teams.length, 2);
+  assert.ok(BOUNTY.teams.every((team) => team.members.length === 3));
   assert.equal(BOUNTY.teams.filter((team) => team.members.includes("player")).length, 1);
   for (const [id, archetype] of Object.entries(BOUNTY.archetypes)) {
     assert.ok(KITS.some((kit) => kit.id === archetype.kit), id);

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createInventory } from "../src/raid/inventory.js";
-import { KITS, kitDef } from "../src/raid/kits.js";
+import { KITS, KIT_RESERVE, kitDef, kitReserve } from "../src/raid/kits.js";
+import { ARSENAL } from "../src/weapons/arsenal.js";
 import { ITEMS } from "../src/raid/items.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 
@@ -62,4 +63,15 @@ test("the loadout and the tally live in memory only and a match settles once", (
   assert.deepEqual(again.state.record, { matches: 0, wins: 0, kills: 0 });
   assert.equal(again.state.credits, undefined);
   assert.equal(again.state.stash, undefined);
+});
+
+test("a kit's primary starts with two spare magazines: twice the reserve of a gun found in the field", () => {
+  assert.equal(KIT_RESERVE, 2);
+  const start = Object.fromEntries(KITS.map((kit) => {
+    const def = ARSENAL.find((entry) => entry.id === kit.primary);
+    assert.equal(def.reserve, def.magSize, `${kit.primary}: a field gun comes with one spare magazine`);
+    return [kit.id, kitReserve(def.reserve)];
+  }));
+  assert.deepEqual(start, { assault: 60, breacher: 10, recon: 64 });
+  assert.equal(kitReserve(undefined), 0);
 });

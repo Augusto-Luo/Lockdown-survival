@@ -11,6 +11,7 @@ import {
   Vector3,
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
+import { loadBuffer } from "../app/preload.js";
 import { applyScopeGlass } from "./scope.js";
 
 export const ARSENAL = [
@@ -431,9 +432,15 @@ function proxyModel(def) {
   return { group, mag, bolt, scale };
 }
 
+// A gun's file by address. `def.url` is written from the site's root; the game may be served from
+// a folder (GitHub Pages, a sub-path behind a proxy), so it is resolved against the page instead.
+export function weaponUrl(def) {
+  return new URL(`${import.meta.env?.BASE_URL || "./"}${def.url.replace(/^\//, "")}`, document.baseURI).href;
+}
+
 async function loadGLB(def) {
-  const loader = new GLTFLoader();
-  const gltf = await loader.loadAsync(def.url);
+  // a download started ahead of time (src/app/preload.js) is picked up here
+  const gltf = await new GLTFLoader().parseAsync(await loadBuffer(weaponUrl(def)), "");
   const scene = gltf.scene;
   scene.rotation.y = Math.PI;
 

@@ -1,5 +1,5 @@
 // Bounty match HUD layer: the match clock, the contract step by step (key, gate, Boss and bounty),
-// the team's perks and grenades, the mate, map-wide broadcasts, the gate countdown, the downed
+// the team's perks and grenades, both squadmates, map-wide broadcasts, the gate countdown, the downed
 // screen, the flashbang white-out and the map. It hangs off the main HUD root, so it shows and hides with it.
 import { Vector3 } from "../vendor/three-r180.js";
 import { REGIONS } from "../world/regions.js";
@@ -7,7 +7,11 @@ import { locationLabel } from "../world/region-query.js";
 
 // The art book's play plate (docs/artbook, plates.play): game (x, z) -> image fraction.
 const PLATE = { x0: -130.5, z0: -181, w: 293.4008, h: 321.5501 };
-const LIME = "#b4ff33", RED = "#ff3b2f", BONE = "#edf1e6", AMBER = "#ffbc3d", CYAN = "#7fe8ff", INK = "#050505";
+// the map canvas cannot read CSS variables: these repeat the --ax-* palette of ui/acid.css
+const LIME = "#c1fe04", RED = "#ff3b3b", BONE = "#e9e9e4", AMBER = "#ffb020", CYAN = "#7fe8ff", INK = "#0b0c0d";
+// Industrial GRID has Latin glyphs only and runs wide; Chinese marks fall back to the system face.
+const GRID_FACE = '"Industrial GRID", "PingFang SC", "Microsoft YaHei", sans-serif';
+const isLatin = (text) => /^[\x20-\x7e]*$/.test(text);
 export const clock = (seconds) => {
   const s = Math.max(0, Math.ceil(seconds));
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -31,10 +35,7 @@ export function createBountyHud(context) {
         <div class="bh-perks" data-bh="perks"></div>
         <div class="bh-throw" data-bh="throw" hidden><kbd>G</kbd><b data-bh="throw-name"></b><em data-bh="throw-count"></em><span data-bh="throw-other"></span></div>
       </div>
-      <div class="bh-mate" data-bh="mate" data-state="up">
-        <span class="bh-mate-id"><b data-bh="mate-name"></b><em data-bh="mate-note"></em></span>
-        <span class="bh-mate-bar"><i data-bh="mate-bar"></i></span>
-      </div>
+      <div class="bh-mates" data-bh="mates"></div>
     </div>
     <div class="bh-side">
       <div class="bh-tally"><div><span>剩余</span><b data-bh="clock">20:00</b></div><div><span>击杀</span><b data-bh="kills">0</b></div></div>
@@ -48,7 +49,7 @@ export function createBountyHud(context) {
     </div>
     <div class="bh-down" hidden>
       <div class="bh-down-card">
-        <span class="bh-k">RUNNER DOWN // 你已倒地</span>
+        <span class="bh-k">OPERATOR DOWN // 你已倒地</span>
         <b data-bh="down-clock">30</b>
         <p data-bh="down-text"></p>
         <span class="bh-down-bar"><i data-bh="down-bar"></i></span>
@@ -62,7 +63,7 @@ export function createBountyHud(context) {
   const field = (name) => root.querySelector(`[data-bh="${name}"]`);
   const mini = root.querySelector(".bh-map canvas"), big = root.querySelector(".bh-big canvas");
   const bigPanel = root.querySelector(".bh-big"), cast = root.querySelector(".bh-cast"), down = root.querySelector(".bh-down");
-  const castText = cast.querySelector("b"), mate = field("mate"), bounties = field("bounties");
+  const castText = cast.querySelector("b"), mates = field("mates"), bounties = field("bounties");
   const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), perks = field("perks"), thrown = field("throw");
   const image = new Image();
   let imageReady = false;
@@ -78,6 +79,10 @@ export function createBountyHud(context) {
     if (shown[name] === value) return;
     shown[name] = value;
     apply ? apply(value) : (field(name).textContent = value);
+  }
+  // Rows that were rebuilt start empty: drop what their old selves showed (keys "b0-name", "m1-bar", …).
+  function forget(prefix) {
+    for (const key of Object.keys(shown)) if (key.startsWith(prefix) && /^\d/.test(key.slice(prefix.length))) delete shown[key];
   }
 
   function diamond(g, x, y, r) {
@@ -99,13 +104,13 @@ export function createBountyHud(context) {
       g.globalAlpha = 1;
     }
     if (detailed) {
-      g.font = '700 22px "Big Shoulders Display", "Arial Narrow", sans-serif';
+      g.font = `900 19px ${GRID_FACE}`;
       g.textAlign = "center";
       for (const label of zoneLabels) {
         g.fillStyle = "rgba(5, 5, 5, 0.6)";
         g.fillRect(px(label.x) - 26, pz(label.z) - 20, 52, 26);
         g.fillStyle = "rgba(237, 241, 230, 0.7)";
-        g.fillText(label.code, px(label.x), pz(label.z));
+        g.fillText(label.code, px(label.x), pz(label.z) - 2);
       }
     }
     g.lineJoin = "miter";
@@ -116,7 +121,8 @@ export function createBountyHud(context) {
       g.lineWidth = weight;
       g.strokeRect(x - r, y - r, r * 2, r * 2);
       g.fillStyle = colour;
-      g.font = `700 ${Math.round(r * 1.45)}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+      // one Chinese character fills the frame; a code ("东1") or Latin text is set smaller to fit
+      g.font = `${isLatin(text) ? 900 : 700} ${Math.round(r * (isLatin(text) || text.length > 1 ? 1.05 : 1.35))}px ${GRID_FACE}`;
       g.textAlign = "center";
       g.textBaseline = "middle";
       g.fillText(text, x, y + 1);
@@ -146,7 +152,7 @@ export function createBountyHud(context) {
     for (const door of view.gates || []) {
       const opening = view.gateState === "opening";
       const colour = view.gateState === "open" ? LIME : opening && pulse % 0.5 < 0.25 ? RED : AMBER;
-      frame(px(door.pos.x), pz(door.pos.z), 6 * unit, colour, door.short, opening ? 3.5 : 2.5);
+      frame(px(door.pos.x), pz(door.pos.z), (detailed ? 8 : 6) * unit, colour, detailed ? door.short : "", opening ? 3.5 : 2.5);
     }
     // what our team knows is lying around: a key (amber) or a perk chip (cyan)
     for (const item of view.items || []) {
@@ -189,17 +195,16 @@ export function createBountyHud(context) {
       g.lineWidth = 2;
       g.stroke();
     }
-    if (view.mate) {
-      const x = px(view.mate.pos.x), y = pz(view.mate.pos.z), r = 5.5 * unit;
-      if (view.mate.state !== "downed" || pulse % 0.6 < 0.36) {
-        g.beginPath();
-        g.arc(x, y, r, 0, Math.PI * 2);
-        g.fillStyle = view.mate.state === "downed" ? RED : LIME;
-        g.fill();
-        g.strokeStyle = INK;
-        g.lineWidth = 2;
-        g.stroke();
-      }
+    for (const mate of view.mates || []) {
+      const x = px(mate.pos.x), y = pz(mate.pos.z), r = 5.5 * unit;
+      if (mate.state === "downed" && pulse % 0.6 >= 0.36) continue;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fillStyle = mate.state === "downed" ? RED : LIME;
+      g.fill();
+      g.strokeStyle = INK;
+      g.lineWidth = 2;
+      g.stroke();
     }
     // the player: an arrow along the view direction (north is up, -z)
     const r = detailed ? 13 : 11;
@@ -254,12 +259,13 @@ export function createBountyHud(context) {
       perks.replaceChildren();
       for (const key of Object.keys(shown)) delete shown[key];
       bounties.replaceChildren();
+      mates.replaceChildren();
       drawIn = locIn = 0;
     },
-    // state: { timeLeft, kills, goal, bounties: [{ id, name, text, tone }], mate: { name, note, health, state } | null,
+    // state: { timeLeft, kills, goal, bounties: [{ id, name, text, tone }], mates: [{ name, note, health, state }],
     //          down: { left, max, text } | null, bigLine, perks: [{ id, name, line }], throwable: { name, count, other },
     //          flash: 0..1, gate: { left, total } | null,
-    //          map: { lair, elites, gates, gateState, items, exit, bounties, mate } }
+    //          map: { lair, elites, gates, gateState, items, exit, bounties, mates: [{ pos, state }] } }
     update(dt, state) {
       pulse = (pulse + dt) % 6;
       const pos = context.player.pos;
@@ -267,12 +273,14 @@ export function createBountyHud(context) {
       set("clock-tone", state.timeLeft <= 120 ? "hot" : "", (tone) => { field("clock").dataset.tone = tone; });
       set("kills", String(state.kills));
       set("goal", state.goal || "");
-      if (bounties.children.length !== state.bounties.length)
+      if (bounties.children.length !== state.bounties.length) {
         bounties.replaceChildren(...state.bounties.map(() => {
           const row = document.createElement("li");
           row.innerHTML = "<i></i><b></b><span></span>";
           return row;
         }));
+        forget("b"); // new rows are empty: what the old ones showed no longer counts
+      }
       state.bounties.forEach((bounty, index) => {
         const row = bounties.children[index];
         set(`b${index}-name`, bounty.name, (value) => { row.children[1].textContent = value; });
@@ -300,13 +308,23 @@ export function createBountyHud(context) {
         set("gate-clock", String(Math.ceil(state.gate.left)));
         set("gate-bar", Math.round((1 - state.gate.left / state.gate.total) * 200), (value) => { field("gate-bar").style.transform = `scaleX(${value / 200})`; });
       }
-      set("mate-on", state.mate ? "1" : "", (value) => { mate.hidden = !value; });
-      if (state.mate) {
-        set("mate-name", state.mate.name);
-        set("mate-note", state.mate.note);
-        set("mate-state", state.mate.state, (value) => { mate.dataset.state = value; });
-        set("mate-bar", Math.round(Math.max(0, Math.min(1, state.mate.health)) * 50), (value) => { field("mate-bar").style.transform = `scaleX(${value / 50})`; });
+      const squad = state.mates || [];
+      if (mates.children.length !== squad.length) {
+        mates.replaceChildren(...squad.map(() => {
+          const row = document.createElement("div");
+          row.className = "bh-mate";
+          row.innerHTML = '<span class="bh-mate-id"><b></b><em></em></span><span class="bh-mate-bar"><i></i></span>';
+          return row;
+        }));
+        forget("m");
       }
+      squad.forEach((mate, index) => {
+        const row = mates.children[index];
+        set(`m${index}-name`, mate.name, (value) => { row.querySelector("b").textContent = value; });
+        set(`m${index}-note`, mate.note, (value) => { row.querySelector("em").textContent = value; });
+        set(`m${index}-state`, mate.state, (value) => { row.dataset.state = value; });
+        set(`m${index}-bar`, Math.round(Math.max(0, Math.min(1, mate.health)) * 50), (value) => { row.querySelector("i").style.transform = `scaleX(${value / 50})`; });
+      });
       set("down-on", state.down ? "1" : "", (value) => { down.hidden = !value; });
       if (state.down) {
         set("down-clock", String(Math.ceil(state.down.left)));

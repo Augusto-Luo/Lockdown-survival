@@ -1,5 +1,5 @@
-// Procedural operators: a rigid-skinned torso with line limbs, animated by
-// layered procedural clips (gait, low-ready, shouldered aim, fire, reload,
+// Procedural bodies (operators and garrison robots, see operator-mesh.js): one
+// rigid-skinned mesh each, animated by layered procedural clips (gait, low-ready, shouldered aim, fire, reload,
 // melee, stagger, peek, crouch and three death falls). All clips are driven by
 // continuous weights so every transition blends instead of popping.
 //
@@ -21,13 +21,17 @@ import {
 import { createGripSolver } from "./human-pose.js";
 import {
   FOREARM,
+  HUNTER_STYLES,
+  OPERATOR_STYLES,
   REST,
   SHIN,
   THIGH,
   UPPER_ARM,
   buildOperatorGeometry,
   buildRifleGeometry,
+  operatorDepthMaterial,
   operatorMaterial,
+  prewarmBodies,
 } from "./operator-mesh.js";
 
 const LOADOUTS = ["m77", "bully", "wstr"];
@@ -49,7 +53,7 @@ function makeRifle(weaponId = "m77") {
   const geometry = buildRifleGeometry(id);
   const rifle = new Group();
   rifle.name = "human-rifle";
-  const mesh = new Mesh(geometry, operatorMaterial());
+  const mesh = new Mesh(geometry, operatorMaterial("rigid"));
   mesh.castShadow = true;
   rifle.add(mesh);
   rifle.userData.weaponId = id;
@@ -113,9 +117,10 @@ function createRigInstance(template) {
   body.name = "human-body";
   root.add(body);
   const bones = createSkeleton();
-  const skin = new SkinnedMesh(buildOperatorGeometry(template.style), operatorMaterial());
+  const skin = new SkinnedMesh(buildOperatorGeometry(template.style, template.team), operatorMaterial());
   skin.name = `human-skin-${template.id}`;
   skin.castShadow = true;
+  skin.customDepthMaterial = operatorDepthMaterial();
   skin.receiveShadow = false;
   // A fixed bound keeps frustum culling on without re-skinning on the CPU.
   skin.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.9);
@@ -132,6 +137,7 @@ function createRigInstance(template) {
 // Kept async: callers await it during boot, and bodies no longer need any
 // download — geometry is generated on first use and cached per archetype.
 export async function loadHumanShells() {
+  prewarmBodies();
   return [{ id: "operator", style: "raider" }];
 }
 
@@ -157,6 +163,7 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     solveGrip: instance.rifle.userData.solveGrip,
     weaponId: "m77",
     style: template.style,
+    team: template.team ?? null,
     variant,
     pelvisY: instance.bones.pelvis.position.y,
     headHeight: 1.62,
@@ -196,10 +203,13 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     human.body.add(human.rifle);
     human.weaponId = weaponId;
   };
-  human.setStyle = (style) => {
-    if (!style || human.style === style) return;
+  // Swap the look without rebuilding the rig. `team` is a team id or a colour
+  // (see buildOperatorGeometry); leave it out to keep the current one.
+  human.setStyle = (style, team = human.team) => {
+    if (!style || (human.style === style && human.team === team)) return;
     human.style = style;
-    human.skin.geometry = buildOperatorGeometry(style);
+    human.team = team;
+    human.skin.geometry = buildOperatorGeometry(style, team);
   };
   return human;
 }
@@ -313,7 +323,12 @@ function resetAfterRespawn(human, enemy) {
 
 export function updateHumanShell(human, dt, enemy) {
   if (!human) return;
-  if (enemy.archetype) human.setStyle(enemy.archetype);
+  // Look: an explicit `enemy.look = { style, team }` wins; a hunter wears its
+  // operator look in its team's colour; the garrison wears its grade.
+  const hunter = enemy.hunter;
+  if (enemy.look) human.setStyle(enemy.look.style, enemy.look.team);
+  else if (hunter) human.setStyle(OPERATOR_STYLES[hunter.character] ? hunter.character : HUNTER_STYLES[hunter.archetype] || "vanguard", hunter.team);
+  else if (enemy.archetype) human.setStyle(enemy.archetype);
   const { bones } = human;
   const flash = human.rifle.userData.flash;
   if (!enemy.alive) {

@@ -20,6 +20,7 @@ import { createDroneModel, createWalkerModel } from "./models.js";
 import { WALKER_TUNING, createWalker } from "./walker.js";
 import { DRONE_TUNING, createDrone } from "./drone.js";
 import { loadHumanShells } from "./human-shells.js";
+import { showcaseBodies } from "./bodies/showcase.js";
 import { createSquadTactics } from "./squad-tactics.js";
 
 import { createQueryBudget } from "./tactical-navigation.js";
@@ -569,7 +570,7 @@ async function createEnemies(context) {
         let G = null;
         for (let j = 0; j < t.length; j++) {
           let N = t[j];
-          if (!N.alive || N === ignore) continue;
+          if (!N.alive || N.absent || N === ignore) continue;
           let Q = N.pos.x - T.x,
             K = N.pos.y + (N.type === "hound" ? 0.6 : 0) - T.y,
             ie = N.pos.z - T.z,
@@ -719,6 +720,8 @@ function HC(i, e, t, n) {
 }
 
 async function showcaseEnemies(context) {
+  // The procedural body sheet needs no enemy pool: see bodies/showcase.js.
+  if (context.params.eshow === "bodies") return showcaseBodies(context);
   let e = await createEnemies(context);
   context.enemies = e;
   let t = (l, c, u) => new Vector3(l, c, u),

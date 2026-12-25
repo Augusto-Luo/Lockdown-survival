@@ -21,15 +21,14 @@ const pick = (seed) => chooseMatchSites({
   labelOf: (pos) => locationLabel(pos.x, pos.z, pos.y), rng: createRandom(seed),
 });
 
-test("three teams insert far apart on the surface and the same seed gives the same match", () => {
+test("both teams insert far apart on the surface and the same seed gives the same match", () => {
   const openings = new Set();
   for (let seed = 1; seed <= 40; seed++) {
     const sites = pick(seed);
     assert.deepEqual(sites.teams.map((team) => team.id), BOUNTY.teams.map((team) => team.id));
     const starts = sites.teams.map((team) => team.start);
-    assert.equal(new Set(starts.map((start) => start.id)).size, 3);
-    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++)
-      assert.ok(flat(starts[i].pos, starts[j].pos) >= BOUNTY.teamStartDistance, `seed ${seed}`);
+    assert.equal(new Set(starts.map((start) => start.id)).size, BOUNTY.teams.length);
+    assert.ok(flat(starts[0].pos, starts[1].pos) >= BOUNTY.teamStartDistance, `seed ${seed}`);
     assert.ok(starts.every((start) => zoneOf(start.pos) !== "UG"), "nobody starts behind the gate");
     openings.add(starts[0].id);
     const again = pick(seed);

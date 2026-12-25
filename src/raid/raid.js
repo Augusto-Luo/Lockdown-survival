@@ -1,18 +1,15 @@
-// Bounty extraction match: three teams insert, take a gate key off an elite squad, open the bunker
+// Bounty extraction match: two teams of three insert, take a gate key off an elite squad, open the bunker
 // gates, kill the Boss in the hall below and carry its core up out of the bunker to their own way
 // out on the surface.
 // This file is the glue: it picks the sites, builds the roster and the rules, feeds them the
 // player's intent, and turns what the rules announce into HUD, props and the end screens.
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "../vendor/three-r180.js";
 import { mountContainer } from "./container-models.js";
-import { createMenus } from "../ui/menus.js";
-import { createPrepUI } from "../ui/prep.js";
 import { createRaidOverlay } from "./overlay.js";
-import { createInventory } from "./inventory.js";
 import { itemDef } from "./items.js";
 import { createArmorState, equipVest, absorbDamage, repairArmor } from "./armor.js";
 import { characterDef } from "./characters.js";
-import { kitDef } from "./kits.js";
+import { kitDef, kitReserve } from "./kits.js";
 import { moveRaidItem } from "./equipment.js";
 import { formationFits, isSafeGroundPoint } from "./spawning.js";
 import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
@@ -22,6 +19,7 @@ import { loadEffects } from "./weight.js";
 import { createThrowAction, THROW_PHASE_NAMES } from "../weapons/throw-action.js";
 import { createBountyProps } from "./bounty-props.js";
 import { BOUNTY } from "../match/bounty-config.js";
+import { matchConfig, distinctNames, squadmates, rescueLine, lossLine } from "../match/squad-view.js";
 import { createRoster } from "../match/teams.js";
 import { createBountyRules } from "../match/bounty-rules.js";
 import { chooseMatchSites, clearDisc } from "../match/sites.js";
@@ -29,10 +27,11 @@ import { createHunterBots } from "../enemies/hunter-bots.js";
 import { createThrowables } from "../weapons/throwables.js";
 import { createBountyHud, clock } from "../ui/bounty-hud.js";
 import { locationLabel, zoneAt } from "../world/region-query.js";
-import { createLocalTransport } from "../net/local-transport.js";
-import { applyAction, createRoom, matchSetup, seatOf } from "../net/room.js";
-import { forgetPlayerSaves } from "../app/forget-saves.js";
 import { behindGates } from "../match/gates.js";
+import { canHit } from "../combat/combatants.js";
+import { createRandom } from "../core/random.js";
+import { createMatchLink } from "../net/match-link.js";
+import { quitNote, seatId, subSeed } from "../net/sync.js";
 
 const TUNE = {
   searchSeconds: 1.8,
@@ -43,7 +42,7 @@ const PLAYER = "player";
 let OWN = BOUNTY.teams[0].id;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-function createRaidFlow(context) {
+function createRaidFlow(context, front) {
   const { player, input, enemies, hud, level, events } = context;
   // Attack tokens limit how many opponents press the player at once.
   // Archetype hearing keeps gunfire alerts local without a global aggro radius.
@@ -54,17 +53,20 @@ function createRaidFlow(context) {
     maxTokens: 2,
     maxTokensCrowd: 3,
   });
-  const inventory = createInventory();
+  const inventory = front.inventory;
   const armor = createArmorState();
   const raid = {
     time: 0, raidId: 0, state: "title", skillCd: 0, search: null, armor,
-    rules: null, roster: null, sites: null, teams: [], mateId: null,
-    downed: false, held: 0, log: [], markerKey: "", fate: null,
+    rules: null, roster: null, sites: null, teams: [], config: BOUNTY,
+    downed: false, held: 0, log: [], markerKey: "", fate: null, deploying: false, staged: false,
     // what our team's perks do to the player: read by player.js, weapon.js and the use timers
     perkSpeed: 0, handling: 1,
     throwKind: "flashbang", gateOurs: false,
     // carried weight (src/raid/weight.js) and what the legs may do this frame: read by player.js
     load: null, motion: null,
+    // A match shared with other pages (src/net/match-link.js): the link while this page is in it
+    // or hosts it, `live` once it runs, the room's seed and the stream the deal is drawn from.
+    net: null, live: false, seed: null, matchRng: null, attacker: null,
   };
   const bots = createHunterBots(context);
   const bountyHud = createBountyHud(context);
@@ -118,124 +120,16 @@ function createRaidFlow(context) {
   const containers = [];
   const drops = [];
   const dropMat = new MeshBasicMaterial({ color: 0x57c8ff });
-  const rngOf = () => context.rng || Math.random;
+  // What a match is dealt from: the room's seed when the authority sent one (every page of a
+  // networked match then deals the same), else the page's own stream (?seed= keeps a solo run repeatable).
+  const rngOf = () => raid.matchRng || context.rng || Math.random;
   const teamName = (id) => BOUNTY.teams.find((team) => team.id === id)?.name || id;
   const archetypeOf = (id) => BOUNTY.archetypes[id] || BOUNTY.archetypes[BOUNTY.mateDefault];
 
-  // ---------------------------------------------------------------- login and the room
-
-  // No accounts and no saves: a name makes a player for as long as the page is open. The room
-  // lives behind a transport (src/net/local-transport.js): today an in-page one where every other
-  // seat is a bot; a network transport plugs in here without the screens noticing.
-  forgetPlayerSaves();
-  const transport = createLocalTransport();
-  const session = {
-    client: null,
-    unsubscribe: null,
-    launched: 0, // the room's launch counter last deployed, so one launch deploys once
-    get me() { return session.client?.id || null; },
-    get room() { return session.client?.room || null; },
-    get record() { return inventory.state.record; },
-    send: (action) => (session.client ? session.client.send(action) : Promise.resolve({ ok: false, error: "请先创建玩家" })),
-  };
-
-  async function login(name) {
-    if (session.client) return { ok: true };
-    try {
-      const client = await transport.connect({ name });
-      session.client = client;
-      session.launched = client.room.match;
-      session.unsubscribe = client.subscribe(onRoom);
-      menus.setAuth(client.room.players[client.id]);
-      prep.open("loadout");
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error.message };
-    }
-  }
-
-  async function logout() {
-    const client = session.client;
-    if (!client) return;
-    session.unsubscribe?.();
-    session.client = null;
-    session.unsubscribe = null;
-    await client.leave();
-    // the tally belonged to the player who just left
-    Object.assign(inventory.state.record, { matches: 0, wins: 0, kills: 0 });
-    menus.setAuth(null);
-    if (flow.state !== "title") toTitle();
-    else menus.show("title");
-  }
-
-  // Every room change from any client lands here.
-  function onRoom(room) {
-    prep.refresh();
-    if (flow.state === "title" && menus.screen === "title") menus.setProfile(profile());
-    if (room.phase === "launching" && room.match !== session.launched) {
-      session.launched = room.match;
-      deploy(matchSetup(room, session.me));
-    }
-  }
-
-  function openRoom() {
-    if (!session.client) {
-      if (flow.state !== "title") toTitle();
-      menus.setAuth(null);
-      return;
-    }
-    if (flow.state !== "title") toTitle();
-    prep.open("loadout");
-  }
-
-  // Back from the room to the title: a player who walks away is not ready.
-  function leaveRoomScreen() {
-    if (session.room?.players[session.me]?.ready) session.send({ type: "setReady", ready: false });
-    menus.show("title");
-  }
-
-  function profile() {
-    const room = session.room, me = room?.players[session.me];
-    if (!me) return { name: "未登录", runner: "—", kit: "", squad: "—", ...inventory.state.record };
-    const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad);
-    return { name: me.name, runner: characterDef(me.character).name, kit: `${kitDef(me.kit).name}包`, squad: squad?.name || "—", ...inventory.state.record };
-  }
-
-  // A raid without the room (?shot=1, ?autostart=1, the benchmark): a throwaway solo room.
-  function soloSetup() {
-    if (session.client) return matchSetup(session.room, session.me);
-    const { room } = applyAction(createRoom(), { type: "join", by: "solo", name: "测试" });
-    return matchSetup(room, "solo");
-  }
-
-  // Every deployment runs behind the shutter transition; start() fires while
-  // the screen is covered, well inside the click's pointer-lock grace period.
-  function deploy(setup) {
-    if (menus.transitioning || raid.deploying) return;
-    menus.transition(async () => {
-      await start(setup);
-      if (flow.state !== "playing") return;
-      menus.locationCard(true);
-      setTimeout(() => menus.locationCard(false), 3600);
-    });
-  }
-  const menus = createMenus(context, {
-    deploy: () => openRoom(),
-    resume: () => resume(),
-    restart: () => openRoom(),
-    retry: () => openRoom(),
-    redeploy: () => openRoom(),
-    title: () => toTitle(),
-    login: (name) => login(name),
-    logout: () => logout(),
-    abandon: () => {
-      if (flow.state !== "paused") return;
-      context.audio.setPaused && context.audio.setPaused(false);
-      conclude(false, { sting: "放弃对局", title: "放弃对局", line: "你中途离开了封锁区，记为一场失败。" });
-    },
-    profile: () => profile(),
-  });
-  const prep = createPrepUI(context, { session, onBack: () => leaveRoomScreen(), menus });
+  // The entrance, the room, the lobby and the deployment sequence were there before the world
+  // (src/raid/front.js): the match reaches the screens and the room through them.
+  const { session, menus, prep, intro } = front;
+  const openRoom = () => front.openRoom();
 
   const round = (pos) => [pos.x, pos.y, pos.z].map((value) => +value.toFixed(2));
   const flow = {
@@ -244,10 +138,53 @@ function createRaidFlow(context) {
     prep,
     menus,
     session,
+    intro,
     start,
     update,
     pause,
     resume,
+    openRoom,
+    toTitle: () => toTitle(),
+    // Leave a paused match for good: it counts as lost.
+    abandon() {
+      if (flow.state !== "paused") return;
+      context.audio.setPaused && context.audio.setPaused(false);
+      const report = { sting: "放弃对局", title: "放弃对局", line: "你中途离开了封锁区，记为一场失败。" };
+      if (raid.net?.host) {
+        // This page goes on refereeing for the others: only its own hunter leaves the match.
+        raid.fate = report;
+        raid.rules.forfeit(PLAYER);
+        return;
+      }
+      conclude(false, report, { quit: true });
+    },
+    // A networked match is running through this page: the world keeps simulating whatever this
+    // player's own screen shows (paused, dead, or the host back in the lobby). src/app/runtime.js
+    get simulating() { return Boolean(raid.net && raid.live); },
+    // The room changed (src/raid/front.js). A match whose host has left the room is off for
+    // everyone; the host hands the seat of a human who left to its AI.
+    onRoom(room) {
+      const setup = raid.setup;
+      if (!setup?.host) return;
+      const ours = room.phase === "launching" && room.match === setup.match;
+      if (ours && !room.players[setup.host]) {
+        if (raid.net) callOff("host");
+        session.send({ type: "endMatch" });
+      } else if (ours) raid.net?.onRoom(room);
+      else if (raid.net && raid.live && !raid.rules.state.over) callOff("aborted"); // the room called the match back
+    },
+    // This player is leaving the room for good.
+    left() {
+      const net = raid.net;
+      if (!net) return;
+      raid.net = null;
+      raid.live = false;
+      net.host ? net.end() : net.quit();
+    },
+    get deploying() { return raid.deploying; },
+    // A match is set up in the world (from start() until the way back to the title): the world
+    // is drawn, also under the deployment sequence before the match goes live.
+    get staged() { return raid.staged; },
     snapshot: () => {
       const rules = raid.rules;
       return {
@@ -276,10 +213,11 @@ function createRaidFlow(context) {
         } : null,
         bots: bots.status().map((bot) => ({ ...bot, pos: round(bot.pos), health: +bot.health.toFixed(1) })),
         garrison: enemies.list.filter((enemy) => enemy.alive && !enemy.hunter).length,
+        net: raid.net ? raid.net.snapshot() : null,
       };
     },
     // Debug and test handles (window.__G.game.debug): the live match objects.
-    debug: { raid, bots, bountyHud, props, throwables, throwAction, inventory, overlay, transport, session, conclude: (won, report) => conclude(won, report) },
+    debug: { raid, bots, bountyHud, props, throwables, throwAction, inventory, overlay, session, conclude: (won, report) => conclude(won, report) },
   };
   context.game = flow;
 
@@ -299,8 +237,9 @@ function createRaidFlow(context) {
   }
 
   function placeContainers() {
-    for (const point of level.supplyPoints || []) {
+    for (const [index, point] of (level.supplyPoints || []).entries()) {
       const container = mountContainer(point, lootGroup);
+      container.seedKey = `crate:${index}`;
       container.risk = zoneRisk(point.pos);
       container.label += " · " + RISK_NAMES[container.risk];
       containers.push(container);
@@ -309,7 +248,7 @@ function createRaidFlow(context) {
 
   // Compass and world markers follow the match, and only ever show what our team knows: the
   // strongholds while the gates are sealed, the bunker doors once a key is in play, then the lair,
-  // the bounty, our own way out and the mate. Rebuilt only when that set changes.
+  // the bounty, our own way out and the squadmates. Rebuilt only when that set changes.
   function refreshMarkers(force = false) {
     const rules = raid.rules;
     if (!rules) return;
@@ -317,10 +256,9 @@ function createRaidFlow(context) {
     const carrying = state.bounties.some((bounty) => bounty.state === "carried" && bounty.team === OWN);
     const holdsKey = view.keys.length > 0, sealed = view.gate.state === "sealed", open = view.gate.state === "open";
     const below = behindGates(raid.sites.gates, player.pos); // past the gates
-    const mate = raid.mateId && raid.roster.get(raid.mateId);
-    const mateStatus = mate ? rules.statusOf(mate.id) : "dead";
+    const mates = squad().map((mate) => ({ ...mate, status: rules.statusOf(mate.id) }));
     const key = [
-      view.gate.state, state.boss.alive, carrying, holdsKey, below, mateStatus, view.perks.join(","),
+      view.gate.state, state.boss.alive, carrying, holdsKey, below, mates.map((mate) => mate.status).join(","), view.perks.join(","),
       view.elites.map((elite) => +elite.cleared).join(""),
       ...view.items.map((item) => `${item.id}:${item.pos.x.toFixed(1)},${item.pos.z.toFixed(1)}`),
       ...state.bounties.map((bounty) => `${bounty.state}:${bounty.team}:${bounty.pos.x.toFixed(1)},${bounty.pos.z.toFixed(1)}`),
@@ -349,13 +287,13 @@ function createRaidFlow(context) {
     }
     // Our way out is ours alone: on the compass once the gates are open, in the world once we hold the core.
     if (view.extraction && open) markers.push({ id: view.extraction.id, kind: "exit", short: "撤离", label: view.extraction.label, pos: view.extraction.pos, compassOnly: !carrying });
-    if (mate && mateStatus !== "dead") markers.push({
-      id: "mate", kind: mateStatus === "downed" ? "mate down" : "mate", short: mateStatus === "downed" ? "倒地" : mate.name, label: mate.name, pos: mate.body.pos,
+    for (const mate of mates) if (mate.status !== "dead") markers.push({
+      id: `mate-${mate.id}`, kind: mate.status === "downed" ? "mate down" : "mate", short: mate.status === "downed" ? `${mate.name}倒地` : mate.name, label: mate.name, pos: mate.body.pos,
     });
     hud.setMarkers(markers);
   }
 
-  function makeDrop(pos, table, items = null) {
+  function makeDrop(pos, table, items = null, seedKey = null) {
     const group = new Group();
     const mesh = new Mesh(new BoxGeometry(0.28, 0.28, 0.28), dropMat);
     mesh.position.y = 0.2;
@@ -363,7 +301,7 @@ function createRaidFlow(context) {
     group.position.copy(pos);
     lootGroup.add(group);
     const drop = {
-      pos: pos.clone(), table, tier: table, group, mesh,
+      pos: pos.clone(), table, tier: table, group, mesh, seedKey,
       loot: items ? items.map((entry) => ({ ...entry })) : null,
       ground: Boolean(items), opened: false,
       label: items ? "地面物资袋" : "敌方遗留物资",
@@ -437,7 +375,8 @@ function createRaidFlow(context) {
     cancelUseAction();
     raid.container = target;
     if (!target.loot) {
-      const random = context.rng || Math.random;
+      // In a networked match a crate or a body holds the same on every page that opens it.
+      const random = raid.seed != null && target.seedKey ? createRandom(subSeed(raid.seed, target.seedKey)) : context.rng || Math.random;
       target.loot = target.table ? enemyLoot(target.table, random) : containerLoot(target.tier, target.risk, random);
     }
     target.opened = false;
@@ -474,12 +413,12 @@ function createRaidFlow(context) {
 
   // ---------------------------------------------------------------- match setup
 
-  // Three insertions and the elite strongholds on the surface, the lair in the hall and a way out
+  // An insertion per team and the elite strongholds on the surface, the lair in the hall and a way out
   // per team back on the surface, all on ground a body can reach (the nav mesh is baked with the
   // gates open).
   // Where our squad went in over the last few matches of this page: the next insertion is elsewhere.
   const recentStarts = [];
-  function pickSites(rng) {
+  function pickSites(rng, shared = false) {
     const physics = context.physics;
     const anchor = level.playerStart?.pos;
     const reachable = (pos) => isSafeGroundPoint(physics, pos) && (!anchor || !physics.nav?.canReach || physics.nav.canReach(anchor, pos));
@@ -497,48 +436,88 @@ function createRaidFlow(context) {
       lairFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos, BOUNTY.lairClear) &&
         formationFits(physics, pos, BOUNTY.garrison.bossSquad.length),
       rng,
-      own: OWN,
-      recent: recentStarts,
+      // What one page remembers must not sway a deal every page has to make alike.
+      own: shared ? null : OWN,
+      recent: shared ? [] : recentStarts,
     });
   }
 
-  // The room's squads, seat by seat: the local human is the player, every other seat a bot with
-  // that seat's behaviour and kit. A remote human's seat is played by a bot carrying that player's
-  // kit until a network transport brings the real player in.
+  // The room's squads, seat by seat: the local human is the player, every other seat a body with
+  // that seat's behaviour and kit. Over a relay the other humans play their own seats from their
+  // own pages (src/net/match-link.js); in a room of one's own a bot carries their kit.
   function buildMatch(setup) {
     OWN = setup.own;
+    const channel = session.channel;
+    const net = channel && setup.host && setup.seed != null
+      ? createMatchLink(context, { channel, me: session.me, setup, hooks: netHooks }) : null;
+    raid.seed = net ? setup.seed : null;
+    raid.matchRng = setup.seed != null ? createRandom(setup.seed) : null;
     const rng = rngOf();
-    const picked = pickSites(rng);
+    const picked = pickSites(rng, Boolean(net));
     const roster = createRoster();
     roster.add({ id: PLAYER, team: OWN, kind: "player", name: "你", body: player });
     const teams = picked.teams.map(({ id, start }) => {
-      const squad = setup.teams.find((team) => team.id === id);
-      const members = squad.members.map((member, index) => {
-        if (member.local) return { id: PLAYER, slot: "player", name: "你" };
-        const name = member.kind === "human" ? `${member.name}（AI 代打）` : id === OWN ? member.name : `${squad.name}-${index + 1}`;
-        return { id: `${id}-${index + 1}`, slot: member.archetype, kit: member.kit, name };
-      });
-      return { id, opening: squad.opening, start: { ...start, pos: start.pos.clone() }, members };
+      const team = setup.teams.find((entry) => entry.id === id);
+      const names = distinctNames(team.members.map((member, index) => member.local ? "你"
+        : member.kind === "human" ? (net ? member.name : `${member.name}（AI 代打）`) : id === OWN ? member.name : `${team.name}-${index + 1}`));
+      const members = team.members.map((member, index) => member.local
+        ? { id: PLAYER, slot: "player", name: "你" }
+        : { id: seatId(id, index), slot: member.archetype, kit: member.kit, character: member.character || null, name: names[index],
+          human: net && member.kind === "human" ? member.id : null });
+      return { id, opening: team.opening, start: { ...start, pos: start.pos.clone() }, members };
     });
     const sites = { lair: picked.lair, elites: picked.elites, gates: picked.gates, shafts: picked.shafts, extractions: picked.extractions };
-    const rules = createBountyRules({ roster, sites, config: BOUNTY, emit: onRulesEvent });
-    Object.assign(raid, {
-      rules, roster, sites, teams,
-      mateId: teams.find((team) => team.id === OWN).members.find((member) => member.id !== PLAYER)?.id || null,
-    });
-    bots.begin({ roster, rules, teams, sites, rng, config: BOUNTY });
+    const config = matchConfig(setup.settings); // the room sets the clock
+    // One page referees a networked match; the others mirror what it decides.
+    const rules = createBountyRules({ roster, sites, config, emit: onRulesEvent, mirror: Boolean(net && !net.host) });
+    Object.assign(raid, { rules, roster, sites, teams, config });
+    bots.begin({ roster, rules, teams, sites, rng, config, net });
     props.begin(sites, { team: OWN, physics: context.physics });
-    const ours = teams.find((team) => team.id === OWN).start;
-    recentStarts.unshift(ours.pos.clone());
-    recentStarts.length = Math.min(recentStarts.length, 3);
-    return ours;
+    const ours = teams.find((team) => team.id === OWN);
+    // Dealt for everybody, each human stands on their own spot of the ring; alone, in its middle.
+    const spawn = net && ours.spot ? { ...ours.start, pos: ours.spot.clone() } : ours.start;
+    if (net) {
+      net.begin({ roster, rules, sites, spot: spawn.pos, weapon: kitDef(inventory.state.loadout.kit).primary });
+      raid.net = net;
+    } else {
+      recentStarts.unshift(ours.start.pos.clone());
+      recentStarts.length = Math.min(recentStarts.length, 3);
+    }
+    return spawn;
   }
 
+  // What the link asks of the match (src/net/match-link.js).
+  const netHooks = {
+    event: (type, payload) => onRulesEvent(type, payload),
+    // Somebody on another page hit this player: armour and health are settled here.
+    hurt(amount, attackerId, from) {
+      if (!raid.rules || !canHit({ rules: raid.rules, roster: raid.roster }, attackerId, PLAYER)) return;
+      raid.attacker = attackerId;
+      try {
+        hurtPlayer(amount, from || undefined);
+      } finally {
+        raid.attacker = null;
+      }
+    },
+    replaced() {
+      if (inMatch()) conclude(false, { sting: "失去联系", title: "座位已由 AI 接手", line: "这一页太久没有向房主报告，你的座位已由 AI 接手。" });
+    },
+    active: () => inMatch() && player.alive,
+  };
+  // This page's player is in a running match (a networked one does not stop for a pause menu).
+  const inMatch = () => flow.state === "playing" || Boolean(raid.net && raid.live && flow.state === "paused");
+
+  // Our squadmates as the roster has them, in seat order; the player is not one of them.
+  const squad = () => raid.roster ? raid.roster.mates(PLAYER) : [];
+  const isMate = (id) => id !== PLAYER && squad().some((mate) => mate.id === id);
+  const own = () => ({ rules: raid.rules, roster: raid.roster, id: PLAYER });
+
   // setup: matchSetup() of the room that launched. Anything else (the boot's autostart options)
-  // deploys a solo room.
-  async function start(setup) {
-    if (raid.deploying) return;
-    if (!setup?.teams || !setup.own || !setup.local) setup = soloSetup();
+  // deploys a solo room. With `hold` everything is in place but the match does not run yet: the
+  // function it resolves to starts it (null when the deployment failed).
+  async function start(setup, { hold = false } = {}) {
+    if (raid.deploying) return null;
+    if (!setup?.teams || !setup.own || !setup.local) setup = front.soloSetup();
     raid.deploying = true;
     inventory.setLoadout(setup.local);
     prep.isOpen && prep.hide();
@@ -548,20 +527,29 @@ function createRaidFlow(context) {
       await context.weapon.setPrimary(kitDef(inventory.state.loadout.kit).primary);
     } catch (error) {
       console.error("无法载入出击装备", error);
-      session.send({ type: "endMatch" });
+      intro.drop();
+      // A match shared with others goes on without this player (the host's AI takes the seat);
+      // a room of one's own, or the host's own failure, calls it back.
+      if (session.channel && setup.host && setup.host !== session.me) session.channel.send(quitNote(setup.match), setup.host);
+      else session.send({ type: "endMatch" });
       openRoom();
-      return;
+      return null;
     } finally {
       raid.deploying = false;
     }
     cancelUseAction();
     raid.container = null;
     overlay.closeSearch();
+    raid.net?.end();
+    raid.net = null;
+    raid.live = false;
     bots.reset();
     enemies.clear();
     clearLoot();
     context.combat.reset();
     context.weapon.reset();
+    // A kit's primary starts with twice the reserve a field gun carries (src/raid/kits.js).
+    context.weapon.addAmmo(kitReserve(context.weapon.reserve) - context.weapon.reserve);
     const loadout = inventory.startMatch();
     const character = characterDef(loadout.character);
     raid.character = character;
@@ -590,10 +578,26 @@ function createRaidFlow(context) {
     hud.show(true);
     input.setGameplay && input.setGameplay(true);
     context.weapon.setVisible(true);
-    setState("playing");
-    const where = locationLabel(raid.spawnPoint.pos.x, raid.spawnPoint.pos.z, raid.spawnPoint.pos.y);
-    const mate = raid.mateId && raid.roster.get(raid.mateId);
-    hud.radio(`已插入${where ? " " + where : ""}。${mate ? `${mate.name}跟着你。` : ""}三处精英据点里藏着两把闸门密钥，Boss 在地下掩体，撤离点在地面`, 8);
+    raid.staged = true;
+    const raidId = raid.raidId;
+    const go = () => {
+      if (raid.raidId !== raidId || flow.state === "playing") return;
+      input.setGameplay && input.setGameplay(true);
+      raid.live = Boolean(raid.net);
+      setState("playing");
+      const where = locationLabel(raid.spawnPoint.pos.x, raid.spawnPoint.pos.z, raid.spawnPoint.pos.y);
+      const mates = squad().map((mate) => mate.name).join("和");
+      // Bots follow the player of the page that runs them: on a guest's page the squad's bots
+      // (the host's) work the contract on their own.
+      const company = !mates ? "" : raid.net && !raid.net.host ? `${mates}和你同队。` : `${mates}跟着你。`;
+      hud.radio(`已插入${where ? " " + where : ""}。${company}三处精英据点里藏着两把闸门密钥，Boss 在地下掩体，撤离点在地面`, 8);
+    };
+    if (hold) {
+      input.setGameplay && input.setGameplay(false); // nothing moves until the sequence uncovers the match
+      return go;
+    }
+    go();
+    return go;
   }
 
   // ---------------------------------------------------------------- downed, revived, dead
@@ -601,15 +605,19 @@ function createRaidFlow(context) {
   // Armour first; a hit that would kill asks the rules whether a mate can still pick us up.
   function hurtPlayer(amount, source) {
     const rules = raid.rules;
-    if (!player.alive || player.invulnerable || !rules || flow.state !== "playing") return;
+    if (!player.alive || player.invulnerable || !rules || !inMatch()) return;
+    // A human on another page did this: their seat is the cause, so their page can count the kill.
+    const cause = raid.attacker && raid.roster.get(raid.attacker)?.human ? raid.attacker : "combat";
+    // On a page that mirrors the rules the host says whether this is down or dead; its event follows.
+    const lethal = () => (rules.mirror ? (raid.net?.lethal(cause), "asked") : rules.lethal(PLAYER, { cause }));
     if (raid.downed) {
-      rules.lethal(PLAYER, { cause: "combat" }); // past the grace period this is the finishing shot
+      lethal(); // past the grace period this is the finishing shot
       return;
     }
     const dealt = absorbDamage(armor, amount * (1 + rules.perkValue(PLAYER, "damageTaken")));
     if (player.health - dealt > 0) return rawDamage(dealt, source);
-    const outcome = rules.lethal(PLAYER, { cause: "combat" });
-    if (outcome === "downed") rawDamage(Math.max(0, player.health - 1), source);
+    const outcome = lethal();
+    if (outcome === "downed" || outcome === "asked") rawDamage(Math.max(0, player.health - 1), source); // one point until the answer
     else if (player.alive) rawDamage(dealt, source);
   }
 
@@ -667,7 +675,9 @@ function createRaidFlow(context) {
   }
 
   // Everything the rules announce lands here once, then goes out to the bots and the HUD.
+  // In a networked match the host's rules announce and every other page replays it here.
   function onRulesEvent(type, payload) {
+    raid.net?.announce(type, payload);
     events.emit("bounty:event", { type, ...payload });
     const rules = raid.rules;
     const mine = payload.team === OWN;
@@ -680,27 +690,27 @@ function createRaidFlow(context) {
     }
     if (type === "hunter:downed") {
       if (payload.id === PLAYER) goDown();
-      else if (payload.id === raid.mateId) {
+      else if (isMate(payload.id)) {
         hud.warn("队友倒地");
         events.emit("audio:cue", { cue: "cue_mate_down" });
         hud.radio(`${raid.roster.get(payload.id).name}倒地了，${Math.round(payload.seconds)} 秒内靠近按住 F 救起`, 6);
       }
     } else if (type === "hunter:revived") {
       if (payload.id === PLAYER) getUp(payload.health);
-      else if (payload.id === raid.mateId) hud.radio(`${raid.roster.get(payload.id).name}已救起`, 4);
+      else if (isMate(payload.id)) hud.radio(`${raid.roster.get(payload.id).name}已救起`, 4);
     } else if (type === "hunter:dead") {
       if (payload.id === PLAYER) playerDied(payload.cause);
-      else if (payload.id === raid.mateId) hud.radio(`${raid.roster.get(payload.id).name}阵亡，接下来只有你一个人`, 6);
+      else if (isMate(payload.id)) hud.radio(lossLine(own(), payload.id), 6);
     } else if (type === "elite:killed" && mine) {
       hud.warn("精英已清除");
       hud.radio(payload.key ? "精英倒下：掉了闸门密钥和一枚特性芯片，按住 F 拾取" : "精英倒下：没有密钥，只掉了一枚特性芯片", 6);
     } else if (type === "elite:found" && mine) {
       const site = rules.state.elites.find((elite) => elite.id === payload.site);
-      hud.radio(`${site?.label || "这处据点"}已经被别的队伍清掉了`, 5);
+      hud.radio(`${site?.label || "这处据点"}已经被对手清掉了`, 5);
     } else if (type === "item:picked" && mine && payload.kind === "key") {
       if (payload.by === PLAYER) {
         hud.warn("密钥到手");
-        hud.radio("去任意一道地堡闸门：东侧入口下到 -1 层平台，或西缘台地的崖壁门。在闸门终端按住 F 插入密钥。别的队伍不知道密钥在你手里", 7);
+        hud.radio("去任意一道地堡闸门：东侧入口下到 -1 层平台，或西缘台地的崖壁门。在闸门终端按住 F 插入密钥。对手不知道密钥在你手里", 7);
       } else hud.radio(`${raid.roster.get(payload.by).name}拿到了闸门密钥`, 5);
     } else if (type === "item:dropped" && mine && payload.kind === "key") {
       hud.radio("闸门密钥掉了，就在倒下的位置", 5);
@@ -761,7 +771,7 @@ function createRaidFlow(context) {
     if (key) return `闸门密钥在地上 · ${metres(key.pos)}`;
     const stronghold = closest(view.elites.filter((elite) => !elite.cleared));
     if (stronghold) return `击杀精英小队，找出闸门密钥 · 最近据点 ${metres(stronghold.pos)}`;
-    return "三处据点都空了：密钥在别的队伍手里，守住地堡入口";
+    return teamsAlive() > 1 ? "三处据点都空了：密钥在对手手里，守住地堡入口" : "三处据点都空了，对手已全灭：密钥掉在他们倒下的地方";
   }
 
   // The contract, step by step: key, gate, Boss and bounty, plus what our team has picked up.
@@ -791,21 +801,6 @@ function createRaidFlow(context) {
     return rows;
   }
 
-  function mateView() {
-    const mate = raid.mateId && raid.roster.get(raid.mateId);
-    if (!mate) return null;
-    const status = raid.rules.statusOf(mate.id);
-    const body = bots.status().find((bot) => bot.id === mate.id);
-    const far = `${Math.round(flat(mate.body.pos, player.pos))} 米`;
-    return {
-      name: mate.name,
-      state: status,
-      health: status === "dead" ? 0 : body && body.maxHealth ? body.health / body.maxHealth : 1,
-      note: status === "dead" ? "阵亡" : status === "downed" ? `倒地 ${Math.ceil(raid.rules.bleedLeft(mate.id))} 秒 · ${far}` : far,
-      pos: mate.body.pos,
-    };
-  }
-
   function teamsAlive() {
     return raid.roster.teams.filter((team) => !raid.rules.state.wiped.has(team)).length;
   }
@@ -822,7 +817,7 @@ function createRaidFlow(context) {
       left: raid.rules.timeLeft(),
       teams: teamsAlive(),
       total: BOUNTY.teams.length,
-      bounty: bountyRows().map((row) => `${row.name}：${row.text}`).join("　"),
+      bounty: bountyRows().map((row) => `${row.name}：${row.text}`).join("\n"),
     });
     menus.show("paused");
   }
@@ -852,8 +847,10 @@ function createRaidFlow(context) {
   }
 
   // The one way a match ends on screen. report: { sting, title, line }.
-  function conclude(won, report) {
+  // quit: this player walked out of a networked match that goes on (the host's AI takes the seat).
+  function conclude(won, report, { quit = false } = {}) {
     if (flow.state !== "playing" && flow.state !== "paused") return;
+    if (flow.state === "paused") context.audio.setPaused?.(false);
     const kills = context.combat.stats.kills;
     const stats = context.combat.stats;
     inventory.endMatch({ won, kills });
@@ -870,11 +867,56 @@ function createRaidFlow(context) {
     });
     setState(won ? "won" : "dead");
     menus.show(won ? "won" : "dead");
-    // everyone goes back to the room, unready, for the next raid
-    session.send({ type: "endMatch" });
+    const net = raid.net;
+    if (!net) {
+      // everyone goes back to the room, unready, for the next raid
+      session.send({ type: "endMatch" });
+    } else if (raid.rules.state.over) closeNet();
+    else if (!net.host) {
+      // Out of a match the others are still playing: this page has nothing more to tell them.
+      raid.net = null;
+      raid.live = false;
+      quit ? net.quit() : net.end();
+    }
+    // The host's page goes on running the match behind the debrief: background().
+  }
+
+  // A networked match is over for everybody: the host sends the room back to the lobby.
+  function closeNet() {
+    const net = raid.net;
+    if (!net) return;
+    raid.net = null;
+    raid.live = false;
+    net.end(); // the last events go out first
+    if (net.host) session.send({ type: "endMatch" });
+    if (flow.state === "title") teardown(); // it ran on behind the lobby: nothing of it is on screen
+  }
+
+  // The match is called off from outside the rules (the host left, the room took it back).
+  function callOff(reason) {
+    const running = raid.live;
+    raid.rules.stop(reason);
+    // Deploying or on screen, the next frame of update() ends it with the verdict; otherwise now.
+    if (running && !inMatch()) closeNet();
+  }
+
+  // The host's page keeps a networked match running while its own player is out of it (dead, or
+  // back in the lobby): the AI, the rules and the link go on, nothing of the player's does.
+  function background(dt) {
+    const net = raid.net, rules = raid.rules;
+    raid.time += dt;
+    const intents = bots.update(dt) || {};
+    net.update(intents, false);
+    rules.update(dt, intents);
+    props.update(dt, rules.state, rules.view(OWN));
+    throwables.update(dt);
+    net.flush();
+    if (!rules.state.over && !net.anyoneLeft) rules.stop("deserted"); // nobody is playing it any more
+    if (rules.state.over) closeNet();
   }
 
   // What the rules decided, in the player's terms.
+  const CALLED_OFF = "MATCH CALLED OFF // NO RESULT";
   function verdict(over) {
     const { state } = raid.rules;
     if (over.reason === "extract") {
@@ -882,8 +924,10 @@ function createRaidFlow(context) {
       if (over.winner === OWN) return [true, { title: "赏金撤出", line: `你的小队第一个带着${names}离开封锁区。` }];
       return [false, { sting: "赏金被带走", title: `${teamName(over.winner)}撤出`, line: `${teamName(over.winner)}带着${names}先一步撤离，对局结束。` }];
     }
-    if (over.reason === "timeout") return [false, { draw: true, sting: "流局", title: "无人撤出", line: `${clock(BOUNTY.matchSeconds)} 到时没有队伍带出赏金。本局流局，没有胜者。` }];
-    return [false, { sting: "全员阵亡", title: "无人生还", line: "三支队伍都没能活着离开。" }];
+    if (over.reason === "host") return [false, { draw: true, code: CALLED_OFF, sting: "对局中止", title: "房主掉线", line: "房主离开了房间，裁定对局的那一端不在了。本局中止，没有胜者。" }];
+    if (over.reason === "aborted" || over.reason === "deserted") return [false, { draw: true, code: CALLED_OFF, sting: "对局中止", title: "对局中止", line: over.reason === "deserted" ? "场上已经没有真人玩家，本局中止。" : "房间收回了这一局，没有胜者。" }];
+    if (over.reason === "timeout") return [false, { draw: true, sting: "流局", title: "无人撤出", line: `${clock(raid.config.matchSeconds)} 到时没有队伍带出赏金。本局流局，没有胜者。` }];
+    return [false, { sting: "全员阵亡", title: "无人生还", line: "两支队伍都没能活着离开。" }];
   }
 
   // ---------------------------------------------------------------- consumables, skill
@@ -1078,13 +1122,7 @@ function createRaidFlow(context) {
 
   function downView() {
     if (!raid.downed) return null;
-    const rules = raid.rules;
-    const mate = raid.mateId && raid.roster.get(raid.mateId);
-    const helping = mate && rules.prompt(mate.id);
-    const text = !mate || rules.statusOf(mate.id) !== "up" ? "没有人能来救你"
-      : helping?.kind === "revive" ? `${mate.name}正在救你 · ${((1 - helping.progress) * helping.seconds).toFixed(1)}s`
-        : `等待${mate.name}救援 · ${Math.round(flat(mate.body.pos, player.pos))} 米`;
-    return { left: rules.bleedLeft(PLAYER), max: BOUNTY.downed.bleedSeconds, text };
+    return { left: raid.rules.bleedLeft(PLAYER), max: BOUNTY.downed.bleedSeconds, text: rescueLine(own()) };
   }
 
   function update(dt) {
@@ -1100,7 +1138,11 @@ function createRaidFlow(context) {
       flow.state === "playing" ? pause() : flow.state === "paused" && resume();
       return;
     }
-    if (flow.state !== "playing") return;
+    const net = raid.live ? raid.net : null;
+    if (!inMatch()) {
+      if (net) background(dt);
+      return;
+    }
     const rules = raid.rules;
     raid.time += dt;
     if (raid.protectUntil && raid.time > raid.protectUntil) {
@@ -1114,7 +1156,12 @@ function createRaidFlow(context) {
     const hold = rules.statusOf(PLAYER) === "up" ? rules.prompt(PLAYER) : null;
     const action = interaction(dt, hold);
     if (action.intent) intents[PLAYER] = { interact: true };
+    // Over a relay: this player's report goes out, the other humans' held keys come in (the host
+    // referees with them), and what the rules then announce leaves with this frame.
+    net?.update(intents, Boolean(action.intent));
     rules.update(dt, intents);
+    net?.flush();
+    if (net?.host && !rules.state.over && !net.anyoneLeft) rules.stop("deserted");
     const view = rules.view(OWN);
     props.update(dt, rules.state, view);
     updateThrowing(dt);
@@ -1151,13 +1198,13 @@ function createRaidFlow(context) {
       raid.scene = scene;
       events.emit("music:scene", { scene });
     }
-    const mate = mateView();
+    const mates = squadmates(own());
     bountyHud.update(dt, {
       timeLeft: rules.timeLeft(),
       kills: context.combat.stats.kills,
       goal: goalText(),
       bounties: bountyRows(),
-      mate,
+      mates,
       down: downView(),
       bigLine: `剩余 ${clock(rules.timeLeft())} · 存活队伍 ${teamsAlive()} / ${BOUNTY.teams.length}`,
       perks: view.perks.map((perk) => ({ id: perk, name: BOUNTY.perks[perk].name, line: BOUNTY.perks[perk].line })),
@@ -1180,7 +1227,7 @@ function createRaidFlow(context) {
             age: BOUNTY.bounty.revealEvery - bounty.reveal,
           };
         }),
-        mate: mate && mate.state !== "dead" ? { pos: mate.pos, state: mate.state } : null,
+        mates: mates.filter((mate) => mate.state !== "dead").map((mate) => ({ pos: mate.pos, state: mate.state })),
       },
     });
     const using = useActions.current;
@@ -1208,10 +1255,10 @@ function createRaidFlow(context) {
 
   events.on("raid:skill", ({ text }) => overlay.toast(text));
   events.on("enemy:killed", ({ enemy }) => {
-    if (flow.state !== "playing" || !enemy) return;
+    if (!inMatch() || !enemy) return;
     // A hunter drops what its profile carries; the garrison drops by role.
     const table = enemy.hunter ? archetypeOf(enemy.hunter.archetype).profile : enemy.archetype || "scav";
-    makeDrop(enemy.pos.clone(), table);
+    makeDrop(enemy.pos.clone(), table, null, enemy.hunt ? `drop:${enemy.hunt.id}` : null);
   });
 
   // Title uses an authored campus camera, never the live first-person view model.
@@ -1228,24 +1275,29 @@ function createRaidFlow(context) {
     context.weapon.setVisible(false);
     hud.show(false);
   }
-  function toTitle() {
+  function teardown() {
     bots.reset();
     enemies.clear();
     props.reset();
     throwables.reset();
     clearLoot();
+  }
+  function toTitle() {
+    // A networked match this page hosts runs on behind the lobby until it is over (background()).
+    if (!raid.net) teardown();
     bountyHud.reset();
     hud.setMarkers([]);
     overlay.setVisible(false);
     showTitleCamera();
+    raid.staged = false;
     setState("title");
     menus.show("title");
   }
   context.render.exposure = 1.25;
   context.scene.environmentIntensity = 1.1;
   context.ground.setRain?.(false);
+  // The screens are the front's: created while a match deploys, this leaves them as they are.
   showTitleCamera();
-  menus.show("title");
   return flow;
 }
 

@@ -1,4 +1,20 @@
 import { behindGates } from "../match/gates.js";
+// Hunters travel without body collision, and squadmates bound for the same place share a route: the
+// one behind falls back a little instead of walking inside the one ahead.
+function trafficSpeed(enemy, speed) {
+  if (!enemy.hunter || !enemy.path || enemy.moveYaw === undefined) return speed;
+  for (const { id, body } of enemy.hunt.match.roster.members(enemy.hunter.team)) {
+    if (body === enemy || !body.hunt || !body.alive || body.downed || !body.speed) continue;
+    const dx = body.pos.x - enemy.pos.x, dz = body.pos.z - enemy.pos.z;
+    if (Math.hypot(dx, dz) > 1.6 || Math.abs(body.pos.y - enemy.pos.y) > 1.5) continue;
+    const ahead = dx * Math.sin(enemy.moveYaw) + dz * Math.cos(enemy.moveYaw);
+    if (Math.cos(body.moveYaw - enemy.moveYaw) <= 0) continue;
+    // Side by side, the roster id decides: with positions a step apart, both would see the other ahead.
+    if (Math.abs(ahead) < 0.6 ? id < enemy.hunt.id : ahead > 0) return speed * 0.4;
+  }
+  return speed;
+}
+
 // Walk a collision-checked polyline in 3D, consuming the whole movement step
 // even if several short stair nodes are crossed. Attack and travel requests
 // take turns in the same path budget.
@@ -34,14 +50,15 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
     enemy.wp = 0;
     enemy.nextPath = now + 0.9;
   }
-  let left = speed * dt;
+  const pace = trafficSpeed(enemy, speed);
+  let left = pace * dt;
   while (enemy.path && left > 0) {
     const waypoint = enemy.path[enemy.wp], distance = enemy.pos.distanceTo(waypoint);
     const step = Math.min(left, distance);
     if (distance > 0.001) {
       enemy.moveYaw = Math.atan2(waypoint.x - enemy.pos.x, waypoint.z - enemy.pos.z);
       enemy.pos.lerp(waypoint, step / distance);
-      enemy.speed = speed;
+      enemy.speed = pace;
     }
     left -= step;
     if (step < distance) break;

@@ -7,15 +7,15 @@ export const BOUNTY = {
   matchSeconds: 1200, // nobody out with the bounty by then: a draw, nobody wins
   protectSeconds: 6, // no damage right after insertion
 
-  // Three teams of two: the room's three squads (src/net/room.js). A slot's archetype is a key of
-  // `archetypes`; "player" and "mate" are the seats a first human and its bot mate default to. Any
-  // human may sit in any squad, so no squad is "yours" by name.
+  // Two teams of three (3v3): the room's two squads (src/net/room.js). A slot's archetype is a key
+  // of `archetypes`; "player" and "mate" are the seats a first human and its bot mate default to
+  // (a sentinel and a vanguard when no human sits there), so both squads field one of each bot by
+  // default. Any human may sit in either squad, so no squad is "yours" by name.
   teams: [
-    { id: "alpha", name: "苍狼", callsign: "WOLF", members: ["player", "mate"] },
-    // Opens on the nearest elite: the vanguard goes in, the sentinel covers. Opens the gate as soon as it holds a key.
-    { id: "hounds", name: "猎犬", callsign: "HOUND", members: ["vanguard", "sentinel"], opening: "elite" },
-    // Leaves the elites alone and loots; goes underground when the gate alarm sounds.
-    { id: "vultures", name: "秃鹫", callsign: "VULTURE", members: ["vulture", "sentinel"], opening: "loot" },
+    { id: "alpha", name: "苍狼", callsign: "WOLF", members: ["player", "mate", "vulture"] },
+    // Opens on the nearest elite: the vanguard goes in, the sentinel covers, the vulture loots on the
+    // way. Opens the gate as soon as it holds a key.
+    { id: "hounds", name: "猎犬", callsign: "HOUND", members: ["vanguard", "sentinel", "vulture"], opening: "elite" },
   ],
   mateDefault: "vanguard",
   teamStartDistance: 110, // metres between two teams' insertion points, at least
@@ -38,7 +38,7 @@ export const BOUNTY = {
     },
     vulture: {
       name: "秃鹫", kit: "recon", profile: "scav",
-      trait: "不碰精英先搜容器，闸门警报一响就下去抢",
+      trait: "贴着先锋侧翼打，路上顺手搜容器，不先惹 Boss 小队",
       follow: [6, 12],
       engage: [6, 20],
     },

@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { campus, campusSetup } from "./bounty-arena.mjs";
 import { clearDisc, chooseMatchSites } from "../src/match/sites.js";
-import { isSafeGroundPoint } from "../src/raid/spawning.js";
+import { formationFits, isSafeGroundPoint } from "../src/raid/spawning.js";
+import { insertSquad, INSERTION_SPACING } from "../src/enemies/hunt-deployment.js";
 import { zoneAt, locationLabel } from "../src/world/region-query.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { createRandom } from "../src/core/random.js";
@@ -50,7 +51,7 @@ test("every candidate gets used, none is a favourite, and squads stay far apart 
     }
   }
   const shares = [...counts.values()];
-  const fair = (runs * 3) / counts.size;
+  const fair = (runs * BOUNTY.teams.length) / counts.size;
   assert.ok(Math.min(...shares) >= fair * 0.35, `rarest insertion ${Math.min(...shares)} vs fair ${fair.toFixed(0)}`);
   assert.ok(Math.max(...shares) <= fair * 2.2, `favourite insertion ${Math.max(...shares)} vs fair ${fair.toFixed(0)}`);
 });
@@ -67,8 +68,19 @@ test("a squad is not put down where it went in over its last matches", () => {
   }
 });
 
+test("three bots and a full squad fit at every candidate, however the draw turns them", () => {
+  for (const point of level.playerStarts) {
+    assert.ok(formationFits(physics, point.pos, 3, 8), `${point.id} has no room for three`);
+    for (let seed = 1; seed <= 6; seed++) {
+      const placed = insertSquad(physics, point.pos, 3, createRandom(seed));
+      for (let i = 0; i < placed.length; i++) for (let j = 0; j < i; j++)
+        assert.ok(placed[i].distanceTo(placed[j]) >= INSERTION_SPACING, `${point.id} seed ${seed}`);
+    }
+  }
+});
+
 test("the arena harness still builds a full match on the new insertions", () => {
   const { teams, sites } = campusSetup(ctx);
-  assert.equal(teams.length, 3);
+  assert.deepEqual(teams.map((team) => team.members.length), [3, 3]);
   assert.equal(sites.elites.length, BOUNTY.elites.zones.length);
 });

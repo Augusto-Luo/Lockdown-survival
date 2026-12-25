@@ -1,27 +1,49 @@
-// The pre-raid room as plain data and one pure reducer. Three squads of two seats (BOUNTY.teams),
+// The pre-raid room as plain data and one pure reducer. Two squads of three seats (BOUNTY.teams),
 // up to six humans, bots in every seat without one. Nothing here touches the DOM, the clock or any
 // storage: a transport (src/net/local-transport.js today, a socket server later) owns one room,
 // runs `applyAction` on every request and hands the new room to everyone in it.
 //
-//   room    { id, phase: "lobby" | "launching", host, players: { [id]: player }, order: [id], squads, match }
-//   player  { id, name, character, kit, ready }
-//   squad   { id, name, callsign, opening, seats: [seat, seat] }
-//   seat    { player: id | null, bot: { archetype, kit } }   the bot plays the seat while it is empty
+//   room      { id, phase: "lobby" | "countdown" | "launching", players: { [id]: player }, order: [id], squads, settings, match, arm, seed, host }
+//   player    { id, name, role: "admin" | "player", character, kit, ready }
+//   squad     { id, name, callsign, opening, seats: [seat, seat, seat] }
+//   seat      { player: id | null, bot: { archetype, kit } }   the bot plays the seat while it is empty
+//   settings  { matchMinutes, lockTeams }
 //
-// Actions carry `by`, the acting player's id, which the transport stamps (never the client):
-//   join { name, character?, kit? }   leave   move { squad, seat }   setLoadout { character?, kit? }
-//   setBot { squad, seat, archetype?, kit? }   setReady { ready }   start   endMatch
-// A launch happens by itself the moment every human is ready; bots are always ready.
+// There are two ways in. A player picks an operator and a kit, readies up, and may change seats
+// unless the teams are locked. An admin is a player who also runs the room: its settings, who sits
+// where, every bot, removing a player and starting the raid. Which entrance a client may use is
+// the transport's decision: it stamps `role` on join, as it stamps `by` on everything; the in-page
+// transport grants what the title screen asked for.
+//
+// Actions carry `by`, the acting player's id (never set by the client):
+//   join { name, role?, character?, kit? }   leave   setLoadout { character?, kit? }   setReady { ready }
+//   move { squad, seat }                       your own seat
+//   setBot { squad, seat, archetype?, kit? }   an admin, or a human in that squad
+//   assign { player, squad, seat }   setSettings { matchMinutes?, lockTeams? }   kick { player }   start   (admin)
+//   endMatch
+//   launch { arm, seed? }                      the transport's own, never a client's (it carries no `by`)
+// The moment every human is ready (bots always are) the room starts counting down: phase
+// "countdown", `arm` one higher. The transport keeps the clock and sends `launch` for that `arm`
+// ROOM.countdownSeconds later. Until then a ready taken back returns the room to the lobby;
+// nothing else can change while it counts.
+//
+// A launch also fixes two things every client of a networked match has to agree on: `seed`, the
+// number the authority drew for this match (every client deals the same insertions, strongholds
+// and loot from it; null when the transport gives none, and the page uses its own), and `host`, the
+// player whose browser runs the garrison, the bots and the rules for everyone (matchHost()).
 import { BOUNTY } from "../match/bounty-config.js";
 import { KITS } from "../raid/kits.js";
 import { CHARACTERS } from "../raid/characters.js";
 
 export const ROOM = {
   maxHumans: 6,
-  seatsPerSquad: 2,
+  seatsPerSquad: 3,
   nameMax: 12, // characters, not bytes: 12 CJK characters fit as well as 12 letters
   // The bot each seat falls back to, by the slot BOUNTY.teams names for it.
   seatBot: { player: "sentinel", mate: BOUNTY.mateDefault },
+  matchMinutes: [15, 20, 25],
+  countdownSeconds: 3, // from everyone ready to the launch; a ready taken back in that time calls it off
+  settings: { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false },
 };
 
 export const ROOM_ERRORS = {
@@ -31,13 +53,18 @@ export const ROOM_ERRORS = {
   nameTaken: "这个代号已经有人用了",
   full: `房间已满（最多 ${ROOM.maxHumans} 名真人玩家）`,
   inMatch: "对局进行中，结束后再操作",
+  counting: "正在出击倒计时，取消准备后才能调整",
   noPlayer: "你不在这个房间里",
+  noTarget: "房间里没有这名玩家",
   badSeat: "没有这个座位",
-  sameSeat: "你已经在这个座位上",
+  sameSeat: "已经在这个座位上",
   badLoadout: "没有这个干员或装备包",
-  notAllowed: "只有房主或同队玩家可以调整这名 AI",
+  badSetting: "没有这个房间设置",
+  notAllowed: "只有管理员或同队玩家可以调整这名 AI",
+  teamsLocked: "阵营已锁定，换阵营请找管理员",
+  notAdmin: "只有管理员可以这样做",
+  kickSelf: "不能把自己移出房间",
   notReady: "还有玩家没有准备",
-  notHost: "只有房主可以开始",
   unknown: "未知操作",
 };
 
@@ -50,10 +77,13 @@ export function createRoom({ id = "local", config = BOUNTY } = {}) {
   return {
     id,
     phase: "lobby",
-    host: null,
     players: {},
     order: [],
+    settings: { ...ROOM.settings },
     match: 0, // launches so far: a new value tells every client a raid is starting
+    arm: 0, // countdowns so far: a new value tells every client one has begun
+    seed: null, // the launched match's seed, from the authority (null: each page deals its own)
+    host: null, // the launched match's host: the player whose browser runs its world
     squads: config.teams.map((team) => ({
       id: team.id,
       name: team.name,
@@ -82,6 +112,9 @@ export function validateName(raw, room = null, self = null) {
 
 export const humans = (room) => room.order.map((id) => room.players[id]).filter(Boolean);
 export const allReady = (room) => humans(room).length > 0 && humans(room).every((player) => player.ready);
+export const isAdmin = (room, playerId) => room?.players[playerId]?.role === "admin";
+// Whose browser runs a match's world: the admin who has been in the room longest, else whoever has.
+export const matchHost = (room) => room.order.find((id) => room.players[id]?.role === "admin") || room.order[0] || null;
 
 export function seatOf(room, playerId) {
   for (const squad of room.squads)
@@ -90,9 +123,16 @@ export function seatOf(room, playerId) {
   return null;
 }
 
-// Who may change a bot: the host, or a human in the same squad.
+// Who may change a bot: an admin, or a human in the same squad.
 export function canEditBot(room, by, squadId) {
-  if (by === room.host) return true;
+  if (isAdmin(room, by)) return true;
+  return seatOf(room, by)?.squad === squadId;
+}
+
+// Whether `by` may take a seat in `squadId` itself: always inside its own squad, and across squads
+// unless the admin locked the teams.
+export function canMoveTo(room, by, squadId) {
+  if (isAdmin(room, by) || !room.settings.lockTeams) return true;
   return seatOf(room, by)?.squad === squadId;
 }
 
@@ -113,16 +153,42 @@ function freeSeat(room) {
 function squadById(room, id) {
   return room.squads.find((squad) => squad.id === id) || null;
 }
+// What an action names is looked up as the room's own: a seat by its number, a player by an id the
+// room holds. Over a network the fields are whatever a client sent.
+const seatAt = (squad, index) => (squad && Number.isInteger(index) ? squad.seats[index] || null : null);
+const playerOf = (room, id) => (typeof id === "string" && Object.hasOwn(room.players, id) ? room.players[id] : null);
 
 function unready(room, ...ids) {
   for (const id of ids) if (room.players[id]) room.players[id].ready = false;
 }
 
+// Everyone ready starts the count; anyone not ready any more calls it off.
 function launchIfReady(room) {
   if (room.phase === "lobby" && allReady(room)) {
-    room.phase = "launching";
-    room.match++;
+    room.phase = "countdown";
+    room.arm++;
+  } else if (room.phase === "countdown" && !allReady(room)) {
+    room.phase = "lobby";
   }
+}
+
+// Put a human on a seat. Bots belong to their seat; a human in the way swaps places with the mover.
+function seatPlayer(room, playerId, squad, index) {
+  const from = seatOf(room, playerId);
+  const target = squad.seats[index];
+  const other = target.player;
+  squadById(room, from.squad).seats[from.seat].player = other;
+  target.player = playerId;
+  unready(room, playerId, other);
+}
+
+function removePlayer(room, playerId) {
+  const at = seatOf(room, playerId);
+  if (at) squadById(room, at.squad).seats[at.seat].player = null;
+  delete room.players[playerId];
+  room.order = room.order.filter((id) => id !== playerId);
+  if (!room.order.length) room.phase = "lobby";
+  else launchIfReady(room); // the last one not ready is gone
 }
 
 const fail = (room, error) => ({ ok: false, room, error });
@@ -133,7 +199,12 @@ export function applyAction(current, action) {
   const room = clone(current);
   const by = action.by;
   const me = room.players[by];
-  const locked = room.phase !== "lobby";
+  const admin = me?.role === "admin";
+  // Counting down, only a ready taken back or somebody leaving gets through; in a match, nothing.
+  const counting = room.phase === "countdown";
+  const calm = counting && (action.type === "setReady" || action.type === "leave" || action.type === "launch");
+  if (counting && !calm && action.type !== "endMatch") return fail(current, ROOM_ERRORS.counting);
+  const locked = room.phase === "launching";
 
   switch (action.type) {
     case "join": {
@@ -146,36 +217,39 @@ export function applyAction(current, action) {
       if (!seat) return fail(current, ROOM_ERRORS.full);
       const character = CHARACTER_IDS.includes(action.character) ? action.character : CHARACTER_IDS[0];
       const kit = KIT_IDS.includes(action.kit) ? action.kit : KIT_IDS[0];
-      room.players[by] = { id: by, name: named.name, character, kit, ready: false };
+      const role = action.role === "admin" ? "admin" : "player";
+      room.players[by] = { id: by, name: named.name, role, character, kit, ready: false };
       room.order.push(by);
       seat.squad.seats[seat.index].player = by;
-      if (!room.host) room.host = by;
       break;
     }
     case "leave": {
       if (!me) return fail(current, ROOM_ERRORS.noPlayer);
-      const at = seatOf(room, by);
-      if (at) squadById(room, at.squad).seats[at.seat].player = null;
-      delete room.players[by];
-      room.order = room.order.filter((id) => id !== by);
-      if (room.host === by) room.host = room.order[0] || null;
-      if (!room.order.length) room.phase = "lobby";
-      else launchIfReady(room); // the last one not ready left
+      removePlayer(room, by);
       break;
     }
     case "move": {
       if (!me) return fail(current, ROOM_ERRORS.noPlayer);
       if (locked) return fail(current, ROOM_ERRORS.inMatch);
       const squad = squadById(room, action.squad);
-      const target = squad?.seats[action.seat];
-      if (!target) return fail(current, ROOM_ERRORS.badSeat);
+      if (!seatAt(squad, action.seat)) return fail(current, ROOM_ERRORS.badSeat);
       const from = seatOf(room, by);
       if (from.squad === squad.id && from.seat === action.seat) return fail(current, ROOM_ERRORS.sameSeat);
-      // Bots belong to their seat; a human in the way swaps places with the mover.
-      const other = target.player;
-      squadById(room, from.squad).seats[from.seat].player = other;
-      target.player = by;
-      unready(room, by, other);
+      if (!canMoveTo(room, by, squad.id)) return fail(current, ROOM_ERRORS.teamsLocked);
+      seatPlayer(room, by, squad, action.seat);
+      break;
+    }
+    case "assign": {
+      if (!me) return fail(current, ROOM_ERRORS.noPlayer);
+      if (locked) return fail(current, ROOM_ERRORS.inMatch);
+      if (!admin) return fail(current, ROOM_ERRORS.notAdmin);
+      const who = playerOf(room, action.player);
+      if (!who) return fail(current, ROOM_ERRORS.noTarget);
+      const squad = squadById(room, action.squad);
+      if (!seatAt(squad, action.seat)) return fail(current, ROOM_ERRORS.badSeat);
+      const from = seatOf(room, who.id);
+      if (from.squad === squad.id && from.seat === action.seat) return fail(current, ROOM_ERRORS.sameSeat);
+      seatPlayer(room, who.id, squad, action.seat);
       break;
     }
     case "setLoadout": {
@@ -192,7 +266,7 @@ export function applyAction(current, action) {
       if (!me) return fail(current, ROOM_ERRORS.noPlayer);
       if (locked) return fail(current, ROOM_ERRORS.inMatch);
       const squad = squadById(room, action.squad);
-      const seat = squad?.seats[action.seat];
+      const seat = seatAt(squad, action.seat);
       if (!seat) return fail(current, ROOM_ERRORS.badSeat);
       if (!canEditBot(room, by, squad.id)) return fail(current, ROOM_ERRORS.notAllowed);
       const archetype = action.archetype ?? seat.bot.archetype;
@@ -203,6 +277,32 @@ export function applyAction(current, action) {
       seat.bot = { archetype, kit };
       break;
     }
+    case "setSettings": {
+      if (!me) return fail(current, ROOM_ERRORS.noPlayer);
+      if (locked) return fail(current, ROOM_ERRORS.inMatch);
+      if (!admin) return fail(current, ROOM_ERRORS.notAdmin);
+      const next = { ...room.settings };
+      if (action.matchMinutes !== undefined) {
+        if (!ROOM.matchMinutes.includes(action.matchMinutes)) return fail(current, ROOM_ERRORS.badSetting);
+        next.matchMinutes = action.matchMinutes;
+      }
+      if (action.lockTeams !== undefined) next.lockTeams = Boolean(action.lockTeams);
+      if (next.matchMinutes === room.settings.matchMinutes && next.lockTeams === room.settings.lockTeams)
+        return { ok: true, room: current };
+      // Nobody is launched into a raid whose length changed after they readied.
+      if (next.matchMinutes !== room.settings.matchMinutes) unready(room, ...room.order);
+      room.settings = next;
+      break;
+    }
+    case "kick": {
+      if (!me) return fail(current, ROOM_ERRORS.noPlayer);
+      if (locked) return fail(current, ROOM_ERRORS.inMatch);
+      if (!admin) return fail(current, ROOM_ERRORS.notAdmin);
+      if (action.player === by) return fail(current, ROOM_ERRORS.kickSelf);
+      if (!playerOf(room, action.player)) return fail(current, ROOM_ERRORS.noTarget);
+      removePlayer(room, action.player);
+      break;
+    }
     case "setReady": {
       if (!me) return fail(current, ROOM_ERRORS.noPlayer);
       if (locked) return fail(current, ROOM_ERRORS.inMatch);
@@ -210,12 +310,24 @@ export function applyAction(current, action) {
       launchIfReady(room);
       break;
     }
+    // The admin's own go: it counts as the admin's ready, and needs everyone else's.
     case "start": {
       if (!me) return fail(current, ROOM_ERRORS.noPlayer);
       if (locked) return fail(current, ROOM_ERRORS.inMatch);
-      if (by !== room.host) return fail(current, ROOM_ERRORS.notHost);
+      if (!admin) return fail(current, ROOM_ERRORS.notAdmin);
+      me.ready = true;
       if (!allReady(room)) return fail(current, ROOM_ERRORS.notReady);
       launchIfReady(room);
+      break;
+    }
+    // The count ran out. Only the transport says so, and only for the count it started.
+    case "launch": {
+      if (by != null) return fail(current, ROOM_ERRORS.unknown);
+      if (room.phase !== "countdown" || action.arm !== room.arm) return { ok: true, room: current };
+      room.phase = "launching";
+      room.match++;
+      room.seed = Number.isFinite(action.seed) ? action.seed >>> 0 : null;
+      room.host = matchHost(room);
       break;
     }
     case "endMatch": {
@@ -231,9 +343,10 @@ export function applyAction(current, action) {
   return { ok: true, room, error: null };
 }
 
-// What a launch hands the raid: every squad with its two seats resolved to a human or a bot, and
-// which one is this client. A human seat that is not this client is played by a bot with that
-// player's kit until a network layer carries the real player.
+// What a launch hands the raid: both squads with their three seats resolved to a human or a bot,
+// which one is this client, the room's settings, and the match's seed and host. A human seat that
+// is not this client is the real player when the transport carries a match (src/net/match-link.js),
+// and is played by a bot with that player's kit when it does not.
 export function matchSetup(room, localId) {
   const local = room.players[localId] || null;
   const own = seatOf(room, localId)?.squad || null;
@@ -253,7 +366,7 @@ export function matchSetup(room, localId) {
       return { seat: index, kind: "bot", id: null, name: BOUNTY.archetypes[seat.bot.archetype].name, local: false, character: null, ...seat.bot };
     }),
   }));
-  return { match: room.match, own, local: local && { ...local }, teams };
+  return { match: room.match, own, local: local && { ...local }, teams, settings: { ...room.settings }, seed: room.seed ?? null, host: room.host ?? null };
 }
 
 // The bot behaviour that stands in for a remote human: the archetype that carries that kit.

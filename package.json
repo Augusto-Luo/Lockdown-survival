@@ -16,6 +16,7 @@
     "verify:archive": "node scripts/verify-archive.mjs",
     "verify:refactor": "node scripts/verify-refactor.mjs",
     "test": "node --test tests/*.test.mjs",
+    "relay": "node server/relay.mjs",
     "play": "python3 scripts/serve.py --open"
   },
   "engines": {
@@ -28,5 +29,8 @@
     "prettier": "3.9.10",
     "sharp": "^0.35.6",
     "vite": "8.3.7"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   }
 }

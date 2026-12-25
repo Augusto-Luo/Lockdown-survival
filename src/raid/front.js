@@ -1,0 +1,376 @@
+// The way in: everything a player sees before a match. The entrance with its two doors, the room
+// and its lobby, and the deployment sequence. None of it needs the map.
+//
+// The world (level, physics, weather, weapons, enemies, HUD and the match in src/raid/raid.js) is
+// built by `loadWorld` the first time a match deploys, under the sequence's flat colour. Its files
+// start downloading when the player walks into the lobby (src/app/preload.js), so by the time
+// everyone is ready the wait is the building, not the network.
+//
+// Until then this object is `context.game`: state "title", nothing to update. Once the world is
+// there the match controller takes that place and reaches the screens through this one.
+import { createMenus } from "../ui/menus.js";
+import { createPrepUI } from "../ui/prep.js";
+import { createInventory } from "./inventory.js";
+import { characterDef } from "./characters.js";
+import { kitDef } from "./kits.js";
+import { BOUNTY } from "../match/bounty-config.js";
+import { createLocalTransport } from "../net/local-transport.js";
+import { createWsTransport, resolveRelayUrl } from "../net/ws-transport.js";
+import { createHostGate, isLocalHost } from "../net/host-key.js";
+import { predict } from "../net/predicted-client.js";
+import { applyAction, createRoom, matchSetup, seatOf } from "../net/room.js";
+import { quitNote } from "../net/sync.js";
+import { forgetPlayerSaves } from "../app/forget-saves.js";
+import { shutterSwap } from "../ui/shutter.js";
+import { createDeployIntro, DEPLOY } from "../ui/deploy-intro.js";
+import { squadColour, squadNumber } from "../ui/squad-colours.js";
+import { campusFiles, gateDoorCentres } from "../world/campus-level.js";
+import { ARSENAL, weaponUrl } from "../weapons/arsenal.js";
+import { hold, onProgress, progressOf } from "../app/preload.js";
+
+// A frame reaches the screen before the next piece of the world is built, so the readout on the
+// sequence moves. With the page hidden no frame comes: the timer lets the build go on.
+const paintGap = () => new Promise((resolve) => {
+  let done = false;
+  const go = () => { if (!done) { done = true; resolve(); } };
+  requestAnimationFrame(() => setTimeout(go, 0));
+  setTimeout(go, 80);
+});
+
+function createFront(context, { loadWorld }) {
+  const { input, events } = context;
+  let match = null; // the match controller (src/raid/raid.js), once the world is there
+  let building = false; // a deployment is building the world
+  const stateOf = () => match?.state || "title";
+
+  // ---------------------------------------------------------------- login and the room
+
+  // No accounts and no saves: a name makes a player for as long as the page is open. The room
+  // lives behind a transport, and the screens cannot tell which:
+  //   a relay address (the build's VITE_RELAY_URL, or ?relay=ws://... in the address)
+  //       the room is in the relay (server/relay.mjs) and the other humans in it are real: one
+  //       match for everybody (src/net/match-link.js). The relay checks the admin entrance.
+  //   none
+  //       the room is in this page (src/net/local-transport.js) and every other seat is a bot.
+  forgetPlayerSaves();
+  const inventory = createInventory();
+  const relayUrl = resolveRelayUrl(context.params.relay || import.meta.env?.VITE_RELAY_URL || "");
+  // Who may come in by the admin entrance of a room in this page: the deployment's key when it
+  // has one (VITE_HOST_KEY at build time); on a local run without one, any passphrase.
+  const hostGate = createHostGate({
+    key: import.meta.env?.VITE_HOST_KEY || "",
+    local: Boolean(import.meta.env?.DEV) || isLocalHost(location.hostname),
+  });
+  // ?lag=200 puts the in-page authority that many milliseconds away, to feel the lobby as over a network.
+  const transport = relayUrl
+    ? createWsTransport({ url: relayUrl })
+    : createLocalTransport({ hostGate, lagMs: Number(context.params.lag) || 0 });
+  const session = {
+    client: null,
+    unsubscribe: null,
+    launched: 0, // the room's launch counter last deployed, so one launch deploys once
+    get me() { return session.client?.id || null; },
+    get room() { return session.client?.room || null; },
+    // Match traffic to the other players of the room: only a network transport has one.
+    get channel() { return session.client?.channel || null; },
+    get record() { return inventory.state.record; },
+    send: (action) => (session.client ? session.client.send(action) : Promise.resolve({ ok: false, error: "请先创建玩家" })),
+  };
+
+  // `role` is the entrance the title screen was asked for: "admin" (opens the room, with the
+  // passphrase) or "player". The transport decides whether to grant it.
+  async function login(name, role = "player", passphrase = "") {
+    if (session.client) return { ok: true };
+    try {
+      // The room is predicted on this side (src/net/predicted-client.js): what this player does
+      // shows at once, whatever the distance to the authority.
+      const client = predict(await transport.connect({ name, role, passphrase }));
+      session.client = client;
+      session.launched = client.room.match;
+      session.armed = client.room.arm;
+      session.unsubscribe = client.subscribe(onRoom);
+      // The connection to the relay ended on its own: back to the entrance, with the reason.
+      session.unclose = client.onClose((error) => logout(error || "与中继的连接断开了。"));
+      menus.setAuth(client.room.players[client.id]);
+      fetchAhead();
+      await cut(() => prep.open(), lobbyFaces());
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message, field: error.code === "host" ? "passphrase" : "name" };
+    }
+  }
+
+  // `notice` goes on the title's entrance, for a player who did not leave by choice.
+  async function logout(notice = "") {
+    const client = session.client;
+    if (!client) return;
+    intro.drop();
+    session.unsubscribe?.();
+    session.unclose?.();
+    session.client = null;
+    session.unsubscribe = session.unclose = null;
+    match?.left?.(); // a networked match this player was in goes on without them
+    await client.leave();
+    // the tally belonged to the player who just left
+    Object.assign(inventory.state.record, { matches: 0, wins: 0, kills: 0 });
+    prep.isOpen && prep.hide();
+    menus.setAuth(null, notice);
+    toTitle();
+  }
+
+  // Every room change from any client lands here.
+  function onRoom(room, action) {
+    // An admin moved this player out of the room: back to the entrance.
+    if (!room.players[session.me]) {
+      logout("你已被管理员移出房间。");
+      return;
+    }
+    match?.onRoom?.(room, action); // a networked match hears who left it
+    fetchAhead(); // the kit may have changed, and with it the gun to fetch
+    prep.refresh();
+    if (stateOf() === "title" && menus.screen === "title") menus.setProfile(profile());
+    // Everyone is ready: the deployment sequence counts down over the lobby. A ready taken back
+    // (anyone's) calls it off and the lobby is there again.
+    if (room.phase === "countdown" && room.arm !== session.armed) {
+      session.armed = room.arm;
+      intro.arm(introInfo(room));
+      prep.cover(true);
+    } else if (room.phase === "lobby") {
+      // Called off (or a count this side guessed and the authority did not start): the next
+      // countdown is a new one whatever its number.
+      session.armed = -1;
+      if (intro.active && !intro.committed) {
+        intro.abort();
+        prep.cover(false);
+      }
+    }
+    if (room.phase === "launching" && room.match !== session.launched) {
+      session.launched = room.match;
+      deploy(matchSetup(room, session.me));
+    }
+  }
+
+  // Back to the entrance from wherever the match left things.
+  function toTitle() {
+    if (match && match.state !== "title") match.toTitle();
+    else menus.show("title");
+  }
+
+  function openRoom() {
+    if (match && match.state !== "title") match.toTitle();
+    if (!session.client) {
+      menus.setAuth(null);
+      return;
+    }
+    cut(() => prep.open(), lobbyFaces());
+  }
+
+  // Back from the room to the title: a player who walks away is not ready. The lobby calls this
+  // after it has hidden itself, so the way out is the quick two-slab cut.
+  function leaveRoomScreen() {
+    if (session.room?.players[session.me]?.ready) session.send({ type: "setReady", ready: false });
+    menus.show("title");
+  }
+
+  // ---------------------------------------------------------------- the match's files
+
+  // What a match needs off the network: the map and the gun of the kit this player picked.
+  function matchFiles() {
+    const kit = kitDef(session.room?.players[session.me]?.kit || inventory.state.loadout.kit);
+    const gun = ARSENAL.find((entry) => entry.id === kit.primary);
+    return [...campusFiles(), ...(gun ? [weaponUrl(gun)] : [])];
+  }
+  // Start them now, behind the lobby. Bytes only: nothing is parsed until the match deploys.
+  function fetchAhead() {
+    if (match) return;
+    for (const url of matchFiles()) hold(url);
+  }
+  // The lobby shows how far the download is.
+  onProgress(() => { if (!match) prep?.setData?.(progressOf(matchFiles())); });
+
+  // ---------------------------------------------------------------- transitions
+
+  // Screen changes around the lobby run behind the print-slab shutter, dressed in the colour and
+  // number of the squad the player sits in.
+  const uiRoot = document.getElementById("ui");
+  const cut = (swap, faces, cols = 3) => shutterSwap(uiRoot, { cols, faces }, swap);
+  // From everyone ready to the first frame of the match (src/ui/deploy-intro.js).
+  const intro = createDeployIntro({
+    host: uiRoot,
+    still: () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
+    onTick: (left) => events.emit(left ? "ui:hover" : "ui:click", {}),
+    onAbort: () => session.send({ type: "setReady", ready: false }),
+  });
+  // What the sequence's card says: the squad, the match, who is in it. The gates are drawn from
+  // the map's constants, since the level itself may not be there yet.
+  function introInfo(room) {
+    const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad) || room.squads[0];
+    const crew = squad.seats.map((seat) => (seat.player ? room.players[seat.player]?.name : BOUNTY.archetypes[seat.bot.archetype].name)).filter(Boolean);
+    const gates = gateDoorCentres();
+    return {
+      squad: { callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) },
+      lines: [`3V3 BOUNTY EXTRACTION | ${room.settings.matchMinutes}:00 | SECTOR FOLD`, `${squad.name}小队 · ${crew.join(" / ")}`],
+      notes: [`${gates.length} GATES · ${BOUNTY.elites.zones.length} ELITE SITES · ${BOUNTY.elites.keys} KEYS`, "ONE BOUNTY · ONE WAY OUT"],
+      gates,
+    };
+  }
+  function ownSquad() {
+    const room = session.room;
+    return room?.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad) || null;
+  }
+  function lobbyFaces() {
+    const squad = ownSquad();
+    const colour = squad ? squadColour(squad.id) : "var(--ax-paper)";
+    return [
+      { color: colour, big: squad ? squadNumber(squad.id) : "", text: squad ? `${squad.callsign} // ${squad.name}` : "LOBBY" },
+      { kind: "grid", text: "LOBBY // 大厅" },
+      { kind: "dither", color: colour },
+    ];
+  }
+  function deployFaces(setup) {
+    const squad = setup?.own ? BOUNTY.teams.find((team) => team.id === setup.own) : ownSquad();
+    const colour = squad ? squadColour(squad.id) : "var(--ax-paper)";
+    return [
+      { color: colour, big: squad ? squadNumber(squad.id) : "GO", text: "DEPLOYING // 部署中" },
+      { kind: "grid", text: "INSERTION · SECTOR FOLD" },
+      { kind: "dither", color: colour },
+      { color: "var(--ax-paper)", text: squad ? `${squad.callsign} // ${squad.name}` : "3V3" },
+    ];
+  }
+
+  function profile() {
+    const room = session.room, me = room?.players[session.me];
+    if (!me) return { name: "未登录", runner: "—", kit: "", squad: "—", ...inventory.state.record };
+    const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad);
+    return { name: me.name, runner: characterDef(me.character).name, kit: `${kitDef(me.kit).name}包`, squad: squad?.name || "—", ...inventory.state.record };
+  }
+
+  // A raid without the room (?shot=1, ?autostart=1, the benchmark): a throwaway solo room.
+  function soloSetup() {
+    if (session.client) return matchSetup(session.room, session.me);
+    const { room } = applyAction(createRoom(), { type: "join", by: "solo", name: "测试" });
+    return matchSetup(room, "solo");
+  }
+
+  // ---------------------------------------------------------------- deployment
+
+  // The world, built once. The gun the weapon system starts with is the kit's, so no other gun is
+  // fetched for a match that never uses it.
+  async function world(setup, report) {
+    context.loadout = { primary: kitDef(setup?.local?.kit || inventory.state.loadout.kit).primary };
+    return loadWorld(report);
+  }
+
+  // A deployment from the room runs under the deployment sequence: the world is built (the first
+  // time) and the match set up once the screen is one flat colour, and the match goes live as the
+  // colour breaks up. Without a room nobody counted in: the quick shutter.
+  function deploy(setup) {
+    if (menus.transitioning || building || match?.deploying || intro.committed) return;
+    const landed = () => {
+      menus.locationCard(true);
+      setTimeout(() => menus.locationCard(false), 3600);
+    };
+    if (!session.client) {
+      menus.transition(async () => {
+        const flow = await world(setup);
+        await flow.start(setup);
+        if (flow.state === "playing") landed();
+      }, deployFaces(setup));
+      return;
+    }
+    if (!intro.active) intro.arm(introInfo(session.room), { from: DEPLOY.zero }); // a launch this page did not see counted in
+    const covered = intro.commit();
+    // Still inside the grace period of the click that readied up: take the mouse now, so the match
+    // does not open with "click to capture". Not asked for otherwise: a refused request would
+    // switch the game to drag-to-look.
+    if (navigator.userActivation?.isActive) input.requestLock?.();
+    building = true;
+    (async () => {
+      let flow = null;
+      try {
+        await covered;
+        flow = await world(setup, async (label, fraction) => {
+          intro.progress(label, fraction);
+          await paintGap();
+        });
+      } catch (error) {
+        console.error("无法载入战区", error);
+      } finally {
+        building = false;
+      }
+      if (!flow) {
+        // The files did not arrive: back in the lobby, not ready, with the reason on it. A match
+        // shared with others goes on without this player (the host's AI takes the seat); a room of
+        // one's own is called back, and so is a match whose host this page was to be.
+        intro.drop();
+        document.exitPointerLock?.();
+        if (session.channel && setup.host && setup.host !== session.me) session.channel.send(quitNote(setup.match), setup.host);
+        else await session.send({ type: "endMatch" });
+        prep.cover(false);
+        prep.say("战区数据没有载入成功，请检查网络后再准备一次。");
+        return;
+      }
+      const go = await flow.start(setup, { hold: true });
+      if (!go) return intro.drop(); // the deployment failed and start() went back to the room
+      await intro.release(() => {
+        go();
+        landed();
+      });
+    })();
+  }
+
+  const menus = createMenus(context, {
+    deploy: () => openRoom(),
+    resume: () => match?.resume(),
+    restart: () => openRoom(),
+    retry: () => openRoom(),
+    redeploy: () => openRoom(),
+    title: () => toTitle(),
+    login: (name, role, passphrase) => login(name, role, passphrase),
+    hostMode: relayUrl ? "relay" : hostGate.mode,
+    logout: () => logout(),
+    abandon: () => match?.abandon(),
+    profile: () => profile(),
+  });
+  const prep = createPrepUI(context, {
+    session,
+    menus,
+    // leaving is quicker than arriving: two plain slabs
+    onBack: (hide) => cut(() => { hide(); leaveRoomScreen(); }, [{ color: "var(--ax-ink)" }, { kind: "grid" }], 2),
+  });
+
+  const front = {
+    state: "title",
+    inventory,
+    prep,
+    menus,
+    session,
+    intro,
+    openRoom,
+    soloSetup,
+    update: () => false,
+    pause() {},
+    resume() {},
+    // A match asked for before the world is there (a test, a tool): build it, then start.
+    start: async (setup, options) => (await world(setup)).start(setup, options),
+    snapshot: () => ({
+      state: "title",
+      world: building ? "building" : "none",
+      data: +progressOf(matchFiles()).toFixed(3),
+      record: { ...inventory.state.record },
+      room: session.room ? { phase: session.room.phase, match: session.room.match, me: session.me, humans: session.room.order.length } : null,
+    }),
+    // The world is there: from here on the match controller is the game.
+    attach(flow) {
+      match = flow;
+    },
+  };
+
+  menus.show("title");
+  // ?lobby=admin | player (&name=...): straight into the room, for local testing.
+  // (The admin door only opens this way where any passphrase does: never put a real one in an address.)
+  if (context.params.lobby) login(context.params.name || "测试员", context.params.lobby === "admin" ? "admin" : "player", "local-test");
+  return front;
+}
+
+export { createFront };

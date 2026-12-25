@@ -12,6 +12,10 @@ export function eyesClear(physics, actor, target) {
 export function needsDetail(context, unit) {
   const { player, physics, camera } = context;
   if (unit.hunt.match.player && player.pos.distanceToSquared(unit.pos) <= 55 ** 2) return true;
+  // The host of a networked match fights in detail wherever a human is, not only around itself.
+  for (const body of unit.hunt.match.humans || []) {
+    if (body.alive && !body.absent && body.pos.distanceToSquared(unit.pos) <= 55 ** 2) return true;
+  }
   if (!camera?.isPerspectiveCamera) return false;
   projected.copy(unit.pos).y += 1.3;
   projected.project(camera);
@@ -31,12 +35,14 @@ export function chooseTarget(enemy, context, order) {
   const candidates = [];
   for (const other of match.roster.list) {
     const body = other.body;
-    if (!body?.alive || !canHit(match, id, other.id)) continue;
+    if (!body?.alive || body.absent || !canHit(match, id, other.id)) continue;
     if (enemy.squadId === "lair" && body.pos.y > enemy.hunt.anchor.y + 1) continue;
     if (enemy.hunter && match.config.teams.find(team => team.id === enemy.hunter.team)?.opening === "loot" &&
         match.rules.state.time < 600 && body.squadId?.startsWith("elite-") &&
         !match.roster.members(enemy.hunter.team).some(member => body.hunt?.target === member.body)) continue;
-    if (enemy.hunter?.archetype === "vulture" && body.squadId === "lair" && body.hunt.target !== enemy) continue;
+    // The scout does not open on the Boss squad; it joins in once a squadmate is in that fight.
+    if (enemy.hunter?.archetype === "vulture" && body.squadId === "lair" && body.hunt.target !== enemy &&
+        !match.roster.members(enemy.hunter.team).some(member => member.body !== enemy && member.body.hunt?.target === body)) continue;
     const dist = enemy.pos.distanceToSquared(body.pos);
     if (dist > enemy.sightRange ** 2) continue;
     const dx = body.pos.x - enemy.pos.x, dz = body.pos.z - enemy.pos.z;
@@ -46,9 +52,10 @@ export function chooseTarget(enemy, context, order) {
         dx * Math.sin(enemy.yaw) + dz * Math.cos(enemy.yaw) < -0.17 * Math.hypot(dx, dz)) continue;
     let score = dist * (body === target ? 0.72 : 1);
     if (aiming || threatening || body === order) score *= 0.25;
-    // Against the garrison a duo focuses fire: what the partner is already shooting comes first.
-    if (enemy.hunter && !companion && !body.hunter && match.roster.members(enemy.hunter.team).some(member =>
-      member.body !== enemy && member.body.alive && member.body.hunt?.target === body)) score *= 0.35;
+    // Against the garrison a squad focuses fire: what a squadmate is already shooting comes first.
+    // For the player's bots that counts less than what threatens the player or what they shoot at.
+    if (enemy.hunter && !body.hunter && match.roster.members(enemy.hunter.team).some(member =>
+      member.body !== enemy && member.body.alive && member.body.hunt?.target === body)) score *= companion ? 0.6 : 0.35;
     if (body.squadRole === "leader" && enemy.hunt.plan === "hunt") score *= 0.08;
     if (!match.rules.isUp(other.id)) score += 100000;
     candidates.push({ body, score });

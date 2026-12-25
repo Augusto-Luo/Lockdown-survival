@@ -33,6 +33,15 @@ export const KITS = [
   },
 ];
 
+// A kit's primary goes in with this many times the reserve the gun carries by itself
+// (ARSENAL[*].reserve, one magazine's worth): two spare magazines. A gun found in the field still
+// comes with one.
+export const KIT_RESERVE = 2;
+
+export function kitReserve(baseReserve) {
+  return Math.round((baseReserve || 0) * KIT_RESERVE);
+}
+
 export function kitEntries({ primary, armor, supplies }) {
   return [{ id: primary, qty: 1 }, { id: armor, qty: 1 }, ...supplies];
 }

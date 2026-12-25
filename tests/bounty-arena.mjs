@@ -74,7 +74,7 @@ export function campusSetup(ctx, config = BOUNTY) {
       formationFits(physics, p, config.garrison.bossSquad.length),
   });
   const teams = config.teams.map(team => ({ ...team, start: sites.teams.find(t => t.id === team.id).start,
-    members: (team.id === "alpha" ? ["vanguard", "sentinel"] : team.members).map((slot, i) =>
+    members: (team.id === "alpha" ? ["sentinel", "vanguard", "vulture"] : team.members).map((slot, i) =>
       ({ id: team.id + "-" + i, slot, name: team.callsign + "-" + (i + 1) })) }));
   return { teams, sites };
 }

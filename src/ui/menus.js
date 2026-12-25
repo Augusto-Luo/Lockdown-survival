@@ -1,5 +1,15 @@
 // DOM menus, persisted settings and controls panels.
 import { PLAYER_DIMENSIONS, QUALITY_PRESETS } from "../core/config.js";
+import { shutter } from "./shutter.js";
+import { ROOM } from "../net/room.js";
+
+// Slab faces of a deployment when the caller names none.
+const DEPLOY_FACES = [
+  { color: "var(--ax-paper)", big: "GO", text: "DEPLOYING // 部署中" },
+  { kind: "grid", text: "INSERTION · SECTOR FOLD" },
+  { kind: "dither", color: "var(--ax-paper)" },
+  { color: "var(--ax-ink)", ink: "var(--ax-paper)", text: "3V3 // 封锁区" },
+];
 
 var SETTINGS_KEY = "campus-survival.settings.v1";
 
@@ -70,24 +80,30 @@ function createMenus(context, e) {
     <div class="m-bars"><i></i><i></i></div>
     <section class="m-screen m-title mx-title" data-s="title" data-auth="out" aria-label="封锁区">
       <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
-      <header class="mx-top"><span><b>LOCKDOWN</b> PROTOCOL</span><span>RUNNER TERMINAL // 07</span><span class="mx-live"><i></i>战区信号稳定</span></header>
+      <header class="mx-top"><span><b>LOCKDOWN</b> PROTOCOL</span><span>OPERATOR TERMINAL</span><span class="mx-live"><i></i>本地房间 · 最多 6 名真人</span></header>
       <div class="mx-title-main">
+        <button class="mx-notice" type="button" role="alert" data-f="login-notice" title="点击关闭" hidden></button>
         <p class="mx-eyebrow">猎 · 夺 · 带着赏金撤出去 <em>//</em> BOUNTY EXTRACTION</p>
         <h1 class="mx-word" aria-label="封锁区"><span>封</span><span>锁</span><span>区</span></h1>
         <p class="mx-latin" aria-hidden="true">L O C K D O W N</p>
-        <p class="mx-premise">三支双人队进入封锁区。从精英手里夺下闸门密钥，打开地下入口，击杀 Boss 拿到赏金；第一支带着赏金从地下撤出的队伍获胜。</p>
-        <form class="mx-login" data-login novalidate aria-label="创建玩家">
-          <label class="mx-login-label" for="mx-callsign"><span>代号 // CALLSIGN</span><small>输入代号即可创建玩家，不需要密码</small></label>
+        <p class="mx-premise">两支三人队进入封锁区。从精英手里夺下闸门密钥，打开地下入口，击杀 Boss 拿到赏金；先带着赏金撤出的阵营获胜。</p>
+        <form class="mx-login" data-login data-role="player" novalidate aria-label="进入封锁区">
+          <div class="ax-doors" role="radiogroup" aria-label="选择入口">
+            <button class="ax-door" type="button" role="radio" aria-checked="true" data-door="player"><i>01</i><b>玩家入口</b><span>PLAYER</span><small>选干员和装备，加入阵营，准备后出击</small></button>
+            <button class="ax-door" type="button" role="radio" aria-checked="false" tabindex="-1" data-door="admin"><i>02</i><b>管理员入口</b><span>ADMIN</span><small>凭口令建房，另可设置时长、调度阵营、移出玩家</small></button>
+          </div>
+          <label class="mx-login-label" for="mx-callsign"><span data-f="login-label">代号 // CALLSIGN</span><small data-f="login-hint">输入代号即可进入，不需要密码 · 最多 ${ROOM.nameMax} 个字</small></label>
           <div class="mx-login-row">
-            <input id="mx-callsign" name="callsign" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如：夜枭" aria-describedby="mx-login-error mx-login-note">
-            <button class="mx-btn mx-primary" type="submit"><b>创建玩家</b><span>ENTER →</span></button>
+            <input id="mx-callsign" name="callsign" type="text" maxlength="${ROOM.nameMax}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如：夜枭" aria-describedby="mx-login-error mx-login-note">
+            <input id="mx-hostkey" name="hostkey" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="建房口令" aria-label="建房口令" aria-describedby="mx-login-error" hidden>
+            <button class="mx-btn mx-primary" type="submit"><b data-f="login-go">进入大厅</b><span>ENTER →</span></button>
           </div>
           <p class="mx-login-error" id="mx-login-error" role="alert" data-f="login-error"></p>
           <p class="mx-login-note" id="mx-login-note">不存档：代号、干员、装备包和战绩只在本次打开页面时有效，关闭或刷新页面即全部清除。房间最多 6 名真人，空位由 AI 补齐。</p>
           <button class="mx-login-link" type="button" data-act="settings">设置</button>
         </form>
         <nav class="mx-nav" aria-label="主菜单">
-          <button class="mx-nav-item mx-primary" data-act="deploy"><i>01</i><b>出击</b><span>ROOM</span></button>
+          <button class="mx-nav-item mx-primary" data-act="deploy"><i>01</i><b>进入大厅</b><span>LOBBY</span></button>
           <button class="mx-nav-item" data-act="settings"><i>02</i><b>设置</b><span>SETTINGS</span></button>
           <button class="mx-nav-item" data-act="controls"><i>03</i><b>操作</b><span>CONTROLS</span></button>
           <button class="mx-nav-item" data-act="logout"><i>04</i><b>退出登录</b><span>LOG OUT</span></button>
@@ -179,7 +195,7 @@ function createMenus(context, e) {
       </div>
       <div class="panel-b" data-pane="controls" hidden><h3>桌面键鼠</h3>${KEYBOARD_CONTROLS_HTML}
         <p class="panel-note">罗盘上的红色光斑提示附近敌人大致方向，两侧箭头提醒侧后方来敌；小三角提示较高或较低的位置。</p>
-        <p class="panel-note">按 M 打开战区地图：红色三角是精英据点（旁边写着那里掉的特性），黄色方框是八道地堡闸门（E1–E4 在东侧地堡入口下一层楼梯的 -1 层平台，W1–W4 在西缘下沉台地的崖壁门口），一把密钥全开，红叉是地下的 Boss，绿色方框是本队的撤离点（在地面，离所有地堡出口都远），闪烁的菱形是赏金最近一次暴露的位置。靠近地上的密钥、芯片、赏金、闸门终端或倒地的队友时按住 F。带着赏金从任意一个地堡出口回到地面，走进本队撤离点会自动开始撤离，站满时间即获胜。</p>
+        <p class="panel-note">按 M 打开战区地图：红色三角是精英据点（旁边写着那里掉的特性），黄色方框是八道地堡闸门（东1–东4 在东侧地堡入口下一层楼梯的 -1 层平台，西1–西4 在西缘下沉台地的崖壁门口），一把密钥全开，红叉是地下的 Boss，绿色方框是本队的撤离点（在地面，离所有地堡出口都远），闪烁的菱形是赏金最近一次暴露的位置。靠近地上的密钥、芯片、赏金、闸门终端或倒地的队友时按住 F。带着赏金从任意一个地堡出口回到地面，走进本队撤离点会自动开始撤离，站满时间即获胜。</p>
       </div>
     </div>
     <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>夺钥 · 开闸 · 带出赏金 // 按 M 查看目标</span></div>
@@ -195,34 +211,25 @@ function createMenus(context, e) {
     f = o("#s-fov"),
     p = "none",
     d = null,
-    fx = document.createElement("div"),
     fxRun = null,
     wait = (ms) => new Promise((done) => setTimeout(done, ms)),
     calm = () => typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  fx.className = "mx-fx";
-  fx.hidden = !0;
-  fx.setAttribute("aria-hidden", "true");
-  fx.innerHTML = `<div class="mx-fx-slats">${"<i></i>".repeat(8)}</div>
-    <div class="mx-fx-cap"><span class="mx-fx-k">DEPLOYING // 部署中</span><b>封锁区</b><span class="mx-fx-sub">INSERTION · SECTOR FOLD · 三队六人</span><div class="mx-fx-bar"><i></i></div></div>`;
-  t.appendChild(fx);
-  // Slats close over the screen, `work` runs while it is covered, then they open.
-  function transition(work) {
+  // The print-slab shutter covers the screen, `work` runs while it is covered, then the slabs
+  // fall away. `faces` dresses the slabs (src/ui/shutter.js); a deployment passes its squad's.
+  function transition(work, faces) {
     if (fxRun) return fxRun;
     let quick = calm();
-    fx.hidden = !1;
-    fx.className = "mx-fx in";
     fxRun = (async () => {
-      await wait(quick ? 60 : 460);
+      let cover = shutter(t, { cols: 4, faces: faces || DEPLOY_FACES, hold: quick ? 0 : 140 });
+      await cover.covered;
       try {
         await (work && work());
       } catch (error) {
         console.error("[menus] transition work failed", error);
       }
-      await wait(quick ? 60 : 560);
-      fx.className = "mx-fx out";
-      await wait(quick ? 60 : 640);
-      fx.hidden = !0;
-      fx.className = "mx-fx";
+      // a few frames of the level behind the slabs before they lift
+      await wait(quick ? 60 : 380);
+      await cover.open();
       fxRun = null;
     })();
     return fxRun;
@@ -355,20 +362,68 @@ function createMenus(context, e) {
   }
   let title = o('.m-title'),
     login = o("[data-login]"),
-    callsign = o("#mx-callsign");
+    callsign = o("#mx-callsign"),
+    hostkey = o("#mx-hostkey");
+  // Opening a room takes a passphrase. What the entrance says about it depends on the deployment
+  // (src/net/host-key.js): a key set, none on a local run, none on a deployed one.
+  const HOST_HINTS = {
+    key: "建房需要口令，向部署的人索取",
+    relay: "建房口令由中继校验，向部署的人索取；朋友从玩家入口进同一个房间",
+    open: "本地测试：随便输入一个口令就能建房",
+    closed: "这个部署还没有配置建房口令，暂时不能建房",
+    broken: "这个部署的建房口令配置无效，暂时不能建房",
+  };
   login.addEventListener("submit", async (U) => {
     U.preventDefault();
     if (!e.login) return;
     let T = login.querySelector('button[type="submit"]');
     T.disabled = !0;
-    let D = await e.login(callsign.value);
+    let asHost = login.dataset.role === "admin";
+    let D = await e.login(callsign.value, login.dataset.role, asHost ? hostkey.value : "");
     T.disabled = !1;
     c("login-error").textContent = D && !D.ok ? D.error || "" : "";
-    if (D && !D.ok) callsign.focus();
+    // what was wrong gets the cursor: the passphrase when that is what was refused
+    if (D && !D.ok) (asHost && D.field === "passphrase" ? hostkey : callsign).select();
+    else hostkey.value = "";
   });
-  callsign.addEventListener("input", () => {
-    c("login-error").textContent = "";
+  for (let field of [callsign, hostkey])
+    field.addEventListener("input", () => {
+      c("login-error").textContent = "";
+    });
+  c("login-notice").addEventListener("click", (event) => {
+    event.currentTarget.hidden = !0;
   });
+  // Two entrances, one form: the door picked says which role the name asks for.
+  let doors = [...login.querySelectorAll("[data-door]")];
+  function pickDoor(role, focus) {
+    login.dataset.role = role;
+    for (let door of doors) {
+      let on = door.dataset.door === role;
+      door.setAttribute("aria-checked", String(on));
+      door.tabIndex = on ? 0 : -1;
+      on && focus && door.focus();
+    }
+    let host = role === "admin";
+    c("login-go").textContent = host ? "建房并进入" : "进入大厅";
+    c("login-label").textContent = host ? "代号 + 建房口令 // HOST KEY" : "代号 // CALLSIGN";
+    c("login-hint").textContent = host ? HOST_HINTS[e.hostMode || "open"] : `输入代号即可进入，不需要密码 · 最多 ${ROOM.nameMax} 个字`;
+    hostkey.hidden = !host;
+    host || (hostkey.value = "");
+  }
+  for (let door of doors) {
+    door.addEventListener("click", () => {
+      pickDoor(door.dataset.door);
+      try {
+        callsign.focus({ preventScroll: !0 });
+      } catch {}
+    });
+    door.addEventListener("keydown", (U) => {
+      if (!/^Arrow(Left|Right|Up|Down)$/.test(U.code)) return;
+      U.preventDefault();
+      U.stopPropagation();
+      pickDoor(login.dataset.role === "admin" ? "player" : "admin", !0);
+    });
+  }
   function H() {
     if (p === "title" && title.dataset.auth === "out") {
       try {
@@ -470,11 +525,17 @@ function createMenus(context, e) {
         return !!fxRun;
       },
       // null: logged out, the title shows the login form. Otherwise { name }.
-      setAuth(player) {
+      setAuth(player, notice = "") {
         title.dataset.auth = player ? "in" : "out";
+        // Why you are back here (removed from the room, say) goes in a banner over the title, not in the form.
+        let banner = c("login-notice");
+        banner.textContent = player ? "" : notice;
+        banner.hidden = player || !notice;
         if (!player) {
           callsign.value = "";
+          hostkey.value = "";
           c("login-error").textContent = "";
+          pickDoor("player");
         }
         p === "title" && setTimeout(H, 30);
       },
@@ -501,12 +562,13 @@ function createMenus(context, e) {
         c("lookmode").textContent = U || "";
       },
       // Both debriefs: { title, line, time, kills, accuracy, held, log: [{ text, tone }] }
-      // draw: nobody won. It uses the defeat screen with its own labels.
-      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false }) {
+      // draw: nobody won. It uses the defeat screen with its own labels; code replaces the line
+      // under the sting (a match called off is not a time-out).
+      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "" }) {
         const k = won ? "won" : "dead";
         if (!won && sting) c("dead-sting").textContent = sting;
         if (!won) {
-          c("dead-code").textContent = draw ? "TIME OUT // NO CONTRACT CLOSED" : "SIGNAL LOST // BOUNTY GONE";
+          c("dead-code").textContent = code || (draw ? "TIME OUT // NO CONTRACT CLOSED" : "SIGNAL LOST // BOUNTY GONE");
           c("dead-kicker").textContent = `DEBRIEF // 对局报告 · ${draw ? "流局" : "失败"}`;
         }
         c(k + "-title").textContent = title;

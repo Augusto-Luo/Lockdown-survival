@@ -1,0 +1,234 @@
+// The lobby's group portrait: both squads, three operators each, on one stage. It owns a transparent
+// canvas (the lobby draws its backdrop behind it) and renders only while the lobby shows. The lobby
+// says who stands where with `set()`, and hands over the HTML captions the stage keeps pinned
+// under the figures with `bind()`.
+import {
+  AmbientLight, CanvasTexture, CircleGeometry, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial,
+  PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Vector3, WebGLRenderer,
+} from "../vendor/three-r180.js";
+import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
+
+// Where each seat stands, per squad: [x, z]. Seat 0 leads from the middle, a step forward; it
+// stands a little inside the midpoint so that, seen in perspective, the three are evenly spaced.
+const SPOTS = [
+  [[-2.0, 0.5], [-1.2, -0.2], [-3.15, -0.3]],
+  [[2.0, 0.5], [1.2, -0.2], [3.15, -0.3]],
+];
+const TURN_IN = 0.34; // an operator's root faces +Z, the camera; each squad angles toward the other
+// The camera backs off until the line-up (LINE metres wide, captions included) fits what a side
+// panel leaves free, and never comes closer than `near`.
+const CAMERA = { fov: 25, height: 1.34, near: 8.4, lookY: 0.9 };
+const LINE = 8;
+const HALF_TAN = Math.tan((CAMERA.fov * Math.PI) / 360);
+
+function dotFloor() {
+  const size = 512, canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d");
+  const fade = g.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size / 2);
+  fade.addColorStop(0, "rgba(237,239,231,0.34)");
+  fade.addColorStop(0.55, "rgba(237,239,231,0.14)");
+  fade.addColorStop(1, "rgba(237,239,231,0)");
+  g.fillStyle = fade;
+  for (let y = 8; y < size; y += 16) for (let x = 8; x < size; x += 16) g.fillRect(x - 1, y - 1, 2, 2);
+  const texture = new CanvasTexture(canvas);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+export function createSquadStage() {
+  const canvas = document.createElement("canvas");
+  canvas.className = "lb-stage-canvas";
+  canvas.setAttribute("aria-hidden", "true");
+  const figures = new Map(); // key -> figure
+  const point = new Vector3();
+  let renderer = null, scene, camera, running = false, frameId = 0, last = 0, time = 0, width = 0, height = 0;
+  let inset = 0, shown = { inset: 0, zoom: 1 };
+  let plates = new Map(), host = null;
+  // reduced motion: the camera cuts instead of gliding and the "me" mark stays still
+  const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  let pending = null;
+
+  function init() {
+    renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    scene = new Scene();
+    scene.add(new AmbientLight(0xb9c2b4, 1.25));
+    const key = new DirectionalLight(0xffffff, 2.6);
+    key.position.set(1.5, 6, 7);
+    const left = new DirectionalLight(0xffffff, 1.5), right = new DirectionalLight(0xffffff, 1.5);
+    left.position.set(-7, 2.4, -3);
+    right.position.set(7, 2.4, -3);
+    scene.add(key, left, right);
+    scene.userData.rims = [left, right];
+    camera = new PerspectiveCamera(CAMERA.fov, 1, 0.1, 80);
+    const floor = new Mesh(new PlaneGeometry(13, 13), new MeshBasicMaterial({ map: dotFloor(), transparent: true, depthWrite: false }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, -0.002, -0.6);
+    scene.add(floor);
+    if (pending) apply(pending);
+  }
+
+  function makeFigure(slot) {
+    const holder = new Group();
+    const [x, z] = SPOTS[slot.team][slot.seat];
+    holder.position.set(x, 0, z);
+    const ring = new Mesh(new RingGeometry(0.4, 0.44, 48), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const disc = new Mesh(new CircleGeometry(0.4, 48), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const mark = new Mesh(new RingGeometry(0.52, 0.535, 48, 1, 0, Math.PI * 1.5), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    for (const mesh of [disc, ring, mark]) {
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.004;
+      holder.add(mesh);
+    }
+    scene.add(holder);
+    return {
+      holder, ring, disc, mark, human: null, style: null, weapon: null, slot,
+      actor: { alive: true, mode: "idle", flare: 0, hp: 100, pos: new Vector3(x, 0, z), yaw: 0, tyaw: 0, tpitch: 0, hyaw: 0, hpitch: 0, archetype: slot.style },
+      salute: 0, phase: slot.team * 1.9 + slot.seat * 2.7,
+    };
+  }
+
+  // slots: [{ key, team: 0 | 1, seat: 0..2, style, weapon, color, ready, me, own }]
+  function apply(slots) {
+    const seen = new Set();
+    for (const slot of slots) {
+      seen.add(slot.key);
+      let figure = figures.get(slot.key);
+      if (!figure) figures.set(slot.key, (figure = makeFigure(slot)));
+      if (figure.style !== slot.style || figure.tint !== slot.color) {
+        const team = new Color(slot.color).getHex();
+        if (figure.human) figure.human.setStyle(slot.style, team);
+        else {
+          figure.human = createOperator({ id: slot.key, style: slot.style, team }, slot.team * 3 + slot.seat);
+          figure.human.group.rotation.y = slot.team ? -TURN_IN : TURN_IN;
+          figure.holder.add(figure.human.group);
+        }
+        figure.style = slot.style;
+        figure.tint = slot.color;
+        figure.actor.archetype = slot.style;
+      }
+      if (slot.weapon && figure.weapon !== slot.weapon) {
+        figure.human.setWeapon(slot.weapon);
+        figure.weapon = slot.weapon;
+      }
+      if (slot.ready && !figure.slot.ready && figure.seen) figure.salute = 1.1; // weapon up for a moment
+      figure.seen = true;
+      figure.slot = slot;
+      const colour = new Color(slot.color);
+      figure.ring.material.color.copy(colour);
+      figure.disc.material.color.copy(colour);
+      figure.mark.material.color.set(slot.me ? 0xffffff : slot.color);
+      figure.ring.material.opacity = slot.ready ? 1 : 0.38;
+      figure.disc.material.opacity = slot.ready ? 0.16 : 0.04;
+      figure.mark.visible = Boolean(slot.me);
+    }
+    for (const [key, figure] of figures) {
+      if (seen.has(key)) continue;
+      scene.remove(figure.holder);
+      figures.delete(key);
+    }
+    const rims = scene.userData.rims;
+    for (const team of [0, 1]) {
+      const any = slots.find((slot) => slot.team === team);
+      if (any) rims[team].color.set(any.color);
+    }
+  }
+
+  function place(element, x, y, z) {
+    if (!element) return;
+    point.set(x, y, z).project(camera);
+    const px = (point.x * 0.5 + 0.5) * width, py = (-point.y * 0.5 + 0.5) * height;
+    element.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+  }
+
+  function frame(now) {
+    if (!running) return;
+    frameId = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+    last = now;
+    time += dt;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (w !== width || h !== height) {
+      width = w;
+      height = h;
+      renderer.setSize(w, h, false);
+      shown.inset = -1; // force a camera update
+    }
+    // A side panel covers `inset` pixels on the left: slide the squads into what is left and pull
+    // back so all six still fit.
+    const ease = calm.matches ? 1 : 1 - Math.exp(-dt * 9);
+    const target = Math.min(inset, width * 0.6);
+    const next = shown.inset < 0 ? target : shown.inset + (target - shown.inset) * ease;
+    if (Math.abs(next - shown.inset) > 0.05 || shown.aspect !== width / height) {
+      shown.inset = Math.abs(next - target) < 0.3 ? target : next;
+      shown.aspect = width / height;
+      const free = (width - shown.inset) / width;
+      const distance = Math.max(CAMERA.near, LINE / (2 * HALF_TAN * shown.aspect * free));
+      camera.aspect = shown.aspect;
+      camera.position.set(0, CAMERA.height, distance);
+      camera.lookAt(0, CAMERA.lookY, 0);
+      camera.setViewOffset(width, height, -shown.inset / 2, -height * 0.02, width, height);
+      camera.updateProjectionMatrix();
+      if (host) {
+        // captions size themselves from how many pixels a metre takes
+        const metre = height / (2 * HALF_TAN * distance);
+        host.style.setProperty("--lb-m", `${metre.toFixed(1)}px`);
+        host.toggleAttribute("data-compact", metre < 132);
+      }
+    }
+    for (const figure of figures.values()) {
+      const { actor, human } = figure;
+      if (!human) continue;
+      const t = time + figure.phase;
+      figure.salute = Math.max(0, figure.salute - dt);
+      actor.mode = figure.salute > 0 ? "engage" : "idle";
+      actor.tyaw = Math.sin(t * 0.42) * 0.16;
+      actor.tpitch = Math.sin(t * 0.31) * 0.05;
+      actor.hyaw = Math.sin(t * 0.23) * 0.35;
+      actor.hpitch = Math.sin(t * 0.37) * 0.06;
+      updateHumanShell(human, dt, actor);
+      if (figure.mark.visible && !calm.matches) figure.mark.rotation.z = -t * 0.6;
+    }
+    renderer.render(scene, camera);
+    for (const [key, figure] of figures) {
+      const p = figure.holder.position;
+      place(plates.get(key), p.x, 0, p.z + 0.25);
+    }
+  }
+
+  return {
+    canvas,
+    set(slots) {
+      pending = slots;
+      if (renderer) apply(slots);
+    },
+    // captions: Map(key -> element) pinned under each figure; element: gets --lb-m (pixels per
+    // metre) and data-compact when the figures are small
+    bind(captions, element) {
+      plates = captions;
+      host = element || null;
+    },
+    setInset(pixels) {
+      inset = Math.max(0, pixels || 0);
+    },
+    start() {
+      if (running) return true;
+      try {
+        if (!renderer) init();
+      } catch (error) {
+        console.error("[ui] squad stage unavailable", error);
+        return false;
+      }
+      running = true;
+      last = performance.now();
+      frameId = requestAnimationFrame(frame);
+      return true;
+    },
+    stop() {
+      running = false;
+      cancelAnimationFrame(frameId);
+    },
+  };
+}

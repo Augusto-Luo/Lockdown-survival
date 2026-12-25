@@ -112,7 +112,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     human = attachHumanShell(a, humanTemplate, n);
   a.group.visible = !1;
   const bossMark = new Mesh(new OctahedronGeometry(0.11, 0), r);
-  bossMark.position.set(0, 2.2, 0);
+  bossMark.position.set(0, 2.35, 0); // clears the elite's mast (2.09) and the boss's crest
   bossMark.visible = false;
   a.group.add(bossMark);
   let c = [],
@@ -277,7 +277,18 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       damage(T, D, C, G, attacker = null) {
         const match = m.hunt?.match;
         const killerId = attacker ? combatantId(match, attacker) : "player";
-        if (!m.alive || !canHit(match, killerId, m.hunt?.id)) return false;
+        if (!m.alive || m.absent || !canHit(match, killerId, m.hunt?.id)) return false;
+        // Somebody else's body (src/net/match-link.js): whoever owns it settles the hit. Here it
+        // flinches and the hit is sent on; a kill comes back as an event.
+        if (m.remote) {
+          const amount = typeof T === "object" ? T.amount : T;
+          m.anim.stagger = 1;
+          s.events.emit("enemy:hit", { enemy: m, point: D, part: G || "body", damage: amount, absorbed: 0, armorDurability: m.armorDurability, remote: true });
+          m.remote.hit(m, { amount, penetration: (typeof T === "object" && T.penetration) || 0, point: D, dir: C, part: G || "body", attacker });
+          return false;
+        }
+        // A human, on this page or another: their hits stagger and provoke as the player's do.
+        const byHuman = !attacker || Boolean(attacker.remote?.player);
         const multiplier = m.hunter ? 1 + match.rules.perkValue(m.hunter.id, "damageTaken") : 1;
         const adjusted = typeof T === "object" ? { ...T, amount: T.amount * multiplier } : T * multiplier;
         const hit = absorbEnemyDamage(m, adjusted, G);
@@ -286,7 +297,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         m.anim.stagger = 1;
         // A rival's automatic burst can interrupt once, leaving a window to
         // return fire. Player hits keep their normal stagger.
-        if (!attacker) m.hurtUntil = i.t + 0.75;
+        if (byHuman) m.hurtUntil = i.t + 0.75;
         else if (i.t > m.hurtUntil + 1.5) m.hurtUntil = i.t + 0.18;
         s.events.emit("enemy:hit", {
           enemy: m,
@@ -307,13 +318,14 @@ function createDrone(i, e, t, n, humanTemplate = null) {
             (m.sP.v += K * 2.4 * Q * (G === "weak" ? 1.6 : 1)),
             (m.sY.v -= 0.5 * Q));
         }
-        if (!attacker) i.provoke(m);
+        if (byHuman) i.provoke(m);
         if (hit.damage <= 0 || m.hp > 0 && !m.downed) return false;
         const cause = killerId === "player" ? "player" : "bot";
         if (m.hunter) {
           // lethal emits hunter:dead synchronously, including deaths of stranded mates.
+          // A remote human's kill is told by their seat, so their own page can count it.
           m.hunt.attacker = attacker;
-          const state = match.rules.lethal(m.hunter.id, { cause });
+          const state = match.rules.lethal(m.hunter.id, { cause: attacker?.remote?.player ? killerId : cause });
           if (state === "downed") m.setDowned(true);
           if (state === "dead") q(cause, attacker);
           m.hunt.attacker = null;
@@ -345,6 +357,8 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.burstChain = 0),
           (m.lastAbsorbed = 0),
           (m.hunt = m.hunter = m.callsign = null),
+          (m.remote = null),
+          (m.absent = false),
           (m.downed = false),
           (m.issuedWeapon = null),
           (m.fieldTeam = null),
@@ -482,6 +496,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         bossMark.visible = m.alive && m.squadRole === "leader";
         bossMark.rotation.y += T * 2.4;
         if (!m.alive) U(T);
+        else if (m.remote) updateRemote(T);
         else if (!m.downed && !m.hunt?.match.rules.state.over) {
           if ((s.time?.t ?? i.t) < (m.blindUntil || 0)) {
             m.dropTarget();
@@ -714,6 +729,39 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       H(dt);
       O(dt);
     }
+  }
+
+  // Somebody else's body: another player's own, or on a guest's page a unit the host runs
+  // (src/net/match-link.js). Where it is and how it stands come from their reports, laid over
+  // time by `remote.drive`; this side only moves the rig. Until the first report it is not there.
+  function updateRemote(dt) {
+    const x = m.pos.x, z = m.pos.z, yaw = m.yaw;
+    const here = m.remote.drive(m, dt);
+    if (m.absent !== !here) {
+      m.absent = !here;
+      a.group.visible = here;
+    }
+    if (!here) return;
+    const dx = m.pos.x - x, dz = m.pos.z - z;
+    m.speed = dt > 0 ? Math.min(8, Math.hypot(dx, dz) / dt) : 0;
+    if (m.speed > 0.2) m.moveYaw = Math.atan2(dx, dz);
+    m.yawRate = dt > 0 ? uo(Mm(m.yaw, yaw) / dt, -8, 8) : 0;
+    m.tyaw = m.hyaw = 0;
+    m.anim.melee = m.anim.peek = 0;
+    m.anim.cover = false;
+    m.anim.stagger = Math.max(0, m.anim.stagger - dt * 3);
+    m.flare = Math.max(0, m.flare - dt * 3);
+    m.fwd.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
+    if (m.hunt?.distant) {
+      a.group.rotation.y = m.yaw;
+      m.headPos.copy(m.pos).y += human ? 1.6 : ni.stand + 0.3;
+      m.hunt.wakeFeet = true;
+    } else {
+      if (m.hunt) wakeFeet();
+      H(dt);
+      O(dt);
+    }
+    m.sensor.copy(m.headPos);
   }
 
   function updateAlive(T) {

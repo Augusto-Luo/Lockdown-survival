@@ -9,3 +9,8 @@ __pycache__/
 .oil-ui/
 _debug/
 verification/
+
+# local build settings (a host key, see scripts/host-key.mjs)
+.env
+.env.*
+!.env.example

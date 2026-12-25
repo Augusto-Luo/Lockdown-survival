@@ -1,0 +1,351 @@
+// Two pages of one networked match, wired back to back in Node: the real enemy pool, bots, rules
+// and link (src/net/match-link.js) on each side, a queue standing in for the relay's channel.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { arena, v } from "./bounty-arena.mjs";
+import { BOUNTY } from "../src/match/bounty-config.js";
+import { createRoster } from "../src/match/teams.js";
+import { createBountyRules } from "../src/match/bounty-rules.js";
+import { createHunterBots } from "../src/enemies/hunter-bots.js";
+import { createThrowables } from "../src/weapons/throwables.js";
+import { createRandom } from "../src/core/random.js";
+import { createMatchLink } from "../src/net/match-link.js";
+import { seatId } from "../src/net/sync.js";
+
+// What the relay's channel does: to everybody else, or to one player, as JSON, in order.
+function wire() {
+  const clients = new Map(), queue = [];
+  const log = [];
+  return {
+    log,
+    client(id) {
+      const listeners = new Set();
+      clients.set(id, listeners);
+      return {
+        send(data, to = null) { queue.push({ from: id, to, data: JSON.parse(JSON.stringify(data)) }); },
+        subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      };
+    },
+    pump() {
+      while (queue.length) {
+        const { from, to, data } = queue.shift();
+        log.push({ from, to, type: data[1], data });
+        for (const [id, listeners] of clients) if (id !== from && (!to || to === id)) for (const listener of [...listeners]) listener(from, data);
+      }
+    },
+  };
+}
+
+const sites = { lair: { pos: v(160), zone: "UG", label: "巢穴" },
+  elites: [{ id: "elite-N1", zone: "N1", pos: v(-120), perk: "swift", key: true, label: "据点" }],
+  gates: [{ id: "UG01", pos: v(100), label: "闸门" }],
+  extractions: ["alpha", "hounds"].map((team, i) => ({ id: "exit-" + team, team, pos: v(100 + i * 20), label: "撤离" })) };
+const config = { ...BOUNTY, protectSeconds: 0, garrison: { ...BOUNTY.garrison, bossSquad: [], eliteSquad: [], patrols: 2 } };
+// The room at launch: "h" opened it and sits in alpha, "g" and "k" walked in and sit in hounds.
+const lineup = [
+  { id: "alpha", start: 0, seats: [["human", "h"], ["bot", "sentinel"], ["bot", "vanguard"]] },
+  { id: "hounds", start: 120, seats: [["human", "g"], ["human", "k"], ["bot", "vulture"]] },
+];
+const setupFor = (me) => ({
+  match: 3, host: "h", seed: 7, own: lineup.find((team) => team.seats.some(([, id]) => id === me)).id,
+  teams: lineup.map((team) => ({ id: team.id, members: team.seats.map(([kind, id], seat) => kind === "human"
+    ? { seat, kind, id, name: id.toUpperCase(), local: id === me, archetype: "sentinel" } : { seat, kind, id: null, name: id, local: false, archetype: id }) })),
+});
+
+// One page, set up the way src/raid/raid.js sets a networked match up.
+async function page(me, net, clock) {
+  const context = await arena([v(70), v(-100), v(240)]);
+  Object.assign(context.player, { yaw: 0, pitch: 0, health: 100, maxHealth: 100, crouching: false, sprinting: false, downed: false });
+  context.time = { t: 0 };
+  context.throwables = createThrowables(context);
+  const setup = setupFor(me), hurts = [], replayed = [];
+  const state = { active: true };
+  const link = createMatchLink(context, { channel: net.client(me), me, setup, clock, hooks: {
+    event(type, payload) { replayed.push({ type, ...payload }); context.events.emit("bounty:event", { type, ...payload }); },
+    hurt: (...args) => hurts.push(args),
+    replaced: () => { state.replaced = true; },
+    active: () => state.active && context.player.alive,
+  } });
+  const roster = createRoster();
+  roster.add({ id: "player", team: setup.own, kind: "player", name: "你", body: context.player });
+  const teams = setup.teams.map((team) => ({ id: team.id, start: { pos: v(lineup.find((entry) => entry.id === team.id).start), yaw: 0 },
+    members: team.members.map((member, index) => member.local ? { id: "player", slot: "player", name: "你" }
+      : { id: seatId(team.id, index), slot: member.archetype, name: member.name, human: member.kind === "human" ? member.id : null }) }));
+  const events = [];
+  const rules = createBountyRules({ roster, sites, config, mirror: !link.host, emit(type, payload) {
+    events.push({ type, ...payload });
+    link.announce(type, payload);
+    context.events.emit("bounty:event", { type, ...payload });
+  } });
+  context.raid = { roster };
+  const bots = createHunterBots(context);
+  const counts = bots.begin({ teams, sites, rules, roster, config, rng: createRandom(setup.seed), net: link });
+  const spot = teams.find((team) => team.id === setup.own).spot;
+  context.player.pos.copy(spot);
+  link.begin({ roster, rules, sites, spot, weapon: "m77" });
+  function step(dt = 0.05, wants = false) {
+    context.time.t = rules.state.time;
+    const intents = bots.update(dt);
+    link.update(intents, wants);
+    rules.update(dt, intents);
+    link.flush();
+    context.enemies.update(dt);
+    context.throwables.update(dt);
+    return intents;
+  }
+  return { me, context, setup, link, roster, rules, bots, counts, teams, events, hurts, replayed, state, step, body: (id) => roster.get(id).body };
+}
+
+// Three pages and a clock they share (each page's own in life; one will do here).
+async function table() {
+  const net = wire();
+  let t = 100;
+  const clock = () => t;
+  const pages = {};
+  for (const id of ["h", "g", "k"]) pages[id] = await page(id, net, clock);
+  const all = Object.values(pages);
+  // Everybody's frame, then the relay, for `seconds` of the match. holding: who keeps F down.
+  const run = (seconds, only = all, holding = []) => {
+    for (let i = 0; i < Math.round(seconds * 20); i++) {
+      t += 0.05;
+      for (const one of only) one.step(0.05, holding.includes(one.me));
+      net.pump();
+    }
+  };
+  net.pump();
+  return { ...pages, net, run, all, tick: (seconds) => { t += seconds; } };
+}
+const spot = (pos) => [pos.x, pos.y, pos.z].map((n) => +n.toFixed(2));
+const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+test("every page deals the same match from the room's seed, whichever seat is its own", async () => {
+  const { h, g, k } = await table();
+  assert.equal(h.link.host, true);
+  assert.deepEqual([g.link.host, k.link.host], [false, false]);
+  assert.deepEqual([h.link.seat, g.link.seat, k.link.seat], ["alpha-1", "hounds-1", "hounds-2"]);
+  // The guests heard the host's hello and found nothing different.
+  for (const guest of [g, k]) {
+    const status = guest.link.snapshot();
+    assert.equal(status.hostDigest, h.link.status.digest);
+    assert.equal(status.mismatch, false);
+    assert.equal(status.table, 5, "the host drives three bots and two patrols");
+  }
+  // Each page's human stands where the other pages put that seat's body.
+  assert.deepEqual(spot(g.body("alpha-1").pos), spot(h.context.player.pos));
+  assert.deepEqual(spot(h.body("hounds-1").pos), spot(g.context.player.pos));
+  assert.deepEqual(spot(k.body("hounds-1").pos), spot(g.context.player.pos));
+  assert.deepEqual(spot(h.body("hounds-2").pos), spot(k.context.player.pos));
+  for (const id of ["alpha-2", "alpha-3", "hounds-3", "patrol-0", "patrol-1"]) {
+    assert.deepEqual(spot(g.body(id).pos), spot(h.body(id).pos), id);
+    assert.deepEqual(spot(k.body(id).pos), spot(h.body(id).pos), id);
+  }
+  // Who moves what: on the host only the humans' bodies are puppets; on a guest every body is.
+  assert.equal(h.body("alpha-2").remote, null);
+  assert.equal(h.body("hounds-1").remote.player, true);
+  assert.equal(h.body("hounds-1").remote.owner, "g");
+  assert.equal(g.body("alpha-2").remote.owner, "h");
+  assert.equal(g.body("alpha-2").remote.player, false);
+  assert.equal(g.body("alpha-1").remote.player, true);
+  assert.equal(g.body("hounds-2").remote.owner, "k");
+});
+
+test("a player moves on their own page and the others draw them a moment later", async () => {
+  const { h, g, k, run, tick } = await table();
+  const me = g.context.player;
+  const from = me.pos.clone();
+  // The guest walks 3 m in a second, crouched, turning as they go.
+  for (let i = 0; i < 20; i++) {
+    me.pos.x += 0.15;
+    me.yaw += 0.02;
+    me.crouching = true;
+    run(0.05);
+  }
+  for (const other of [h, k]) {
+    const body = other.body("hounds-1");
+    const lag = apart(body.pos, me.pos);
+    assert.ok(lag > 0.05 && lag < 0.6, `drawn ${lag.toFixed(2)} m behind`);
+    assert.ok(apart(body.pos, from) > 2.3);
+    assert.equal(body.crouching, true);
+  }
+  // Standing still, the picture catches up exactly.
+  run(0.5);
+  for (const other of [h, k]) {
+    assert.ok(apart(other.body("hounds-1").pos, me.pos) < 0.011);
+    assert.ok(Math.abs(Math.sin(other.body("hounds-1").yaw - (me.yaw + Math.PI))) < 0.01, "facing the way the player looks");
+  }
+  // Their reports stop (the tab froze): they stay where they were last seen, nobody guesses.
+  g.state.active = false;
+  tick(3);
+  run(0.2, [h, k]);
+  assert.ok(apart(h.body("hounds-1").pos, me.pos) < 0.011);
+});
+
+test("only the host thinks for the bots and the garrison; the guests are shown where they went", async () => {
+  const { h, g, k, run } = await table();
+  const start = Object.fromEntries(["alpha-2", "alpha-3", "hounds-3", "patrol-0", "patrol-1"].map((id) => [id, h.body(id).pos.clone()]));
+  // The host's human walks off; its two bots follow on the host's page.
+  for (let i = 0; i < 80; i++) {
+    h.context.player.pos.x -= 0.2;
+    h.context.player.eye.copy(h.context.player.pos).y += 1.68;
+    run(0.05);
+  }
+  assert.ok(apart(h.body("alpha-2").pos, start["alpha-2"]) > 5, "the companion followed");
+  run(0.6);
+  for (const guest of [g, k]) {
+    assert.deepEqual(guest.bots.update(0.05), {}, "a guest's bots want nothing");
+    for (const id of Object.keys(start)) {
+      assert.ok(apart(guest.body(id).pos, h.body(id).pos) < 0.35, `${id} is ${apart(guest.body(id).pos, h.body(id).pos).toFixed(2)} m off on ${guest.me}`);
+      assert.equal(guest.body(id).hunt.target, null);
+    }
+    assert.ok(apart(guest.body("alpha-1").pos, h.context.player.pos) < 0.011);
+  }
+});
+
+test("a hit on somebody else's body is settled by its owner, and the kill comes back to the shooter", async () => {
+  const { h, g, k, net, run } = await table();
+  run(0.2);
+  const target = g.body("patrol-0");
+  // On the guest's page the shot lands (the hit shows at once) but decides nothing.
+  assert.equal(target.damage(40, target.pos.clone(), null, "body"), false);
+  assert.equal(target.alive, true);
+  assert.equal(target.hp, target.maxHp);
+  run(0.1);
+  assert.ok(h.body("patrol-0").hp < h.body("patrol-0").maxHp, "the host took it off the unit's health");
+  assert.equal(h.body("patrol-0").alive, true);
+  run(0.3);
+  assert.equal(Math.ceil(h.body("patrol-0").hp), g.body("patrol-0").hp, "and told everyone what is left");
+  // The killing shot: the host's unit dies, every page sees it, only the shooter counts it.
+  g.body("patrol-0").damage(5000, target.pos.clone(), null, "weak");
+  run(0.1);
+  for (const one of [h, g, k]) assert.equal(one.body("patrol-0").alive, false, one.me);
+  assert.deepEqual([h, g, k].map((one) => one.context.combat.stats.kills), [0, 1, 0]);
+  assert.ok(net.log.some((entry) => entry.type === "h" && entry.to === "h"), "the hit went to the host alone");
+  assert.ok(net.log.some((entry) => entry.type === "k" && entry.to === null));
+});
+
+test("a shot at another human goes to that human's page; whether they go down is the host's call", async () => {
+  const { h, g, k, net, run } = await table();
+  run(0.2);
+  // The host's own player shoots the guest's hunter.
+  h.body("hounds-1").damage(30, h.body("hounds-1").pos.clone(), null, "body");
+  run(0.05);
+  assert.equal(g.hurts.length, 1);
+  assert.deepEqual(g.hurts[0].slice(0, 2), [30, "alpha-1"], "the guest is told how much and by whom, in its own names");
+  assert.equal(k.hurts.length, 0);
+  // One of the host's bots does the same: its bullet is the host's to report.
+  h.body("hounds-2").damage(12, h.body("hounds-2").pos.clone(), null, "body", h.body("alpha-2"));
+  run(0.05);
+  assert.deepEqual(k.hurts[0].slice(0, 2), [12, "alpha-2"]);
+  // A guest does not report what the host's units do on its own screen.
+  const before = net.log.length;
+  g.body("hounds-2").damage(12, g.body("hounds-2").pos.clone(), null, "body", g.body("alpha-2"));
+  run(0.05);
+  assert.equal(net.log.slice(before).filter((entry) => entry.type === "h").length, 0);
+  // The guest's health runs out: it asks, the host's rules answer for every page.
+  g.link.lethal("alpha-1");
+  run(0.1);
+  assert.equal(h.rules.statusOf("hounds-1"), "downed");
+  assert.equal(h.body("hounds-1").downed, true);
+  assert.deepEqual(g.replayed.filter((event) => event.type === "hunter:downed").map((event) => event.id), ["player"]);
+  assert.equal(g.rules.statusOf("player"), "downed", "the mirror was brought up to date before the event was replayed");
+  assert.equal(k.body("hounds-1").downed, true);
+  assert.deepEqual(k.replayed.filter((event) => event.type === "hunter:downed").map((event) => event.id), ["hounds-1"]);
+  // Finished off after the grace period: the death carries the killer's seat, so only they count it.
+  run(BOUNTY.downed.grace + 0.2);
+  g.link.lethal("alpha-1");
+  run(0.1);
+  assert.equal(h.rules.statusOf("hounds-1"), "dead");
+  assert.equal(h.events.at(-1).cause, "player");
+  assert.equal(g.replayed.find((event) => event.type === "hunter:dead").cause, "alpha-1");
+  for (const one of [h, k]) assert.equal(one.body("hounds-1").alive, false);
+  assert.deepEqual([h, g, k].map((one) => one.context.combat.stats.kills), [1, 0, 0]);
+});
+
+test("a human holding F somewhere else revives through the host's rules", async () => {
+  const { h, g, k, run } = await table();
+  run(0.2);
+  // k goes down; g walks over and holds the key on their own page.
+  k.link.lethal(null);
+  run(0.1);
+  assert.equal(h.rules.statusOf("hounds-2"), "downed");
+  g.context.player.pos.copy(k.context.player.pos).x += 0.8;
+  run(0.3);
+  assert.equal(g.rules.prompt("player").kind, "revive", "the mirror offers what the host would");
+  run(BOUNTY.downed.reviveSeconds - 1, undefined, ["g"]);
+  assert.equal(h.rules.statusOf("hounds-2"), "downed");
+  assert.ok(g.rules.prompt("player").progress > 0.3, "and shows the hold filling as the host counts it");
+  run(1.5, undefined, ["g"]);
+  assert.equal(h.rules.statusOf("hounds-2"), "up");
+  assert.deepEqual(k.replayed.filter((event) => event.type === "hunter:revived").map((event) => [event.id, event.by]), [["player", "hounds-1"]]);
+  assert.equal(g.rules.statusOf("hounds-2"), "up");
+});
+
+test("a grenade is thrown on one page and flies on all of them", async () => {
+  const { h, g, k, run } = await table();
+  run(0.2);
+  const from = g.context.player.pos.clone().add(v(0, 1.5, 0));
+  assert.equal(g.context.throwables.toss({ kind: "frag", from, dir: v(1, 0.2, 0).normalize(), by: "player" }), true);
+  run(0.05);
+  assert.deepEqual([h, g, k].map((one) => one.context.throwables.live), [1, 1, 1], "one each: a page does not echo what it was told");
+  // A bot's grenade is the host's to tell.
+  h.context.throwables.toss({ kind: "flashbang", from, target: v(60), by: "alpha-2" });
+  run(0.05);
+  assert.deepEqual([h, g, k].map((one) => one.context.throwables.live), [2, 2, 2]);
+});
+
+test("a human who leaves the room is played by the host's AI from where they stood", async () => {
+  const { h, g, k, net, run } = await table();
+  k.context.player.pos.x += 4;
+  run(0.5);
+  const body = h.body("hounds-2");
+  const stood = body.pos.clone();
+  assert.equal(h.link.snapshot().table, 5);
+  // The relay says k is gone. On a guest that is nothing to act on; on the host the seat changes hands.
+  const room = { players: { h: {}, g: {} } };
+  assert.equal(g.link.onRoom(room), null);
+  assert.equal(h.link.onRoom(room), null);
+  assert.equal(body.remote, null, "the host's AI has it now");
+  assert.ok(apart(body.pos, stood) < 0.011);
+  assert.equal(h.link.snapshot().table, 6);
+  net.pump();
+  assert.equal(g.link.snapshot().table, 6);
+  assert.equal(g.body("hounds-2").remote.owner, "h");
+  assert.equal(g.body("hounds-2").remote.player, false);
+  // The bot walks on for everybody; what k's page still says is no longer listened to.
+  k.context.player.pos.x += 30;
+  run(3, [h, g, k]);
+  assert.ok(apart(g.body("hounds-2").pos, h.body("hounds-2").pos) < 0.35);
+  assert.ok(apart(h.body("hounds-2").pos, k.context.player.pos) > 10);
+  assert.equal(k.state.replaced, true, "and k's own page, were it still there, is told its seat was taken");
+  // A hit on it now goes to the host.
+  const before = net.log.length;
+  g.body("hounds-2").damage(1, g.body("hounds-2").pos.clone(), null, "body");
+  assert.equal(net.log.length, before);
+  // (g and hounds-2 are squadmates: nothing is sent for a hit that cannot count)
+  h.link.end();
+  assert.equal(h.context.throwables.toss({ kind: "frag", from: v(0, 1, 0), dir: v(1, 0, 0), by: "player" }), true);
+  net.pump();
+  assert.equal(g.context.throwables.live, 0, "a link that has ended says nothing more");
+});
+
+test("the host leaving the room is the end of the match for the pages left; one who says they are out is replaced", async () => {
+  const { h, g, k, net, run } = await table();
+  run(0.2);
+  // k's page drops out of the match (it could not load, or gave up) but stays in the room.
+  k.link.quit();
+  net.pump();
+  assert.equal(h.body("hounds-2").remote, null);
+  assert.equal(h.link.anyoneLeft, true);
+  // The host's own player dies and g's hunter too: nobody is playing any more.
+  h.state.active = false;
+  assert.equal(h.link.anyoneLeft, true, "g is still in it");
+  g.link.lethal(null);
+  net.pump();
+  h.rules.lethal("hounds-1");
+  run(BOUNTY.downed.grace + 0.2, [h]);
+  h.rules.lethal("hounds-1");
+  assert.equal(h.rules.statusOf("hounds-1"), "dead");
+  assert.equal(h.link.anyoneLeft, false);
+  // And the other way round: the room without its host.
+  assert.equal(g.link.onRoom({ players: { g: {}, k: {} } }), "host");
+});

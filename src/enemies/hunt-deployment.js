@@ -9,6 +9,8 @@ import { applyEnemyDifficulty } from "./difficulty.js";
 
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+export const INSERTION_SPACING = 2.4; // metres between two hunters put down together
+
 function insertion(physics, center, occupied, rng) {
   const angle = rng() * Math.PI * 2;
   for (const radius of [3, 2.2, 3.9]) {
@@ -19,12 +21,20 @@ function insertion(physics, center, occupied, rng) {
       for (const point of [raw, physics.nav.nearestPoint?.(raw, 1.5)]) {
         if (!isSafeGroundPoint(physics, point)) continue;
         const distance = horizontal(point, center);
-        if (distance >= 2 && distance <= 4 && occupied.every(p => p.distanceToSquared(point) > 2.25) &&
+        if (distance >= 2 && distance <= 4 && occupied.every(p => p.distanceTo(point) >= INSERTION_SPACING) &&
             (!physics.nav.canReach || physics.nav.canReach(center, point))) return point;
       }
     }
   }
   throw new Error("No reachable hunter insertion within 2–4 m of team start");
+}
+
+// Where a squad's bots stand at its insertion: `count` spots in a ring around `center`, which is the
+// player's own when there is one.
+export function insertSquad(physics, center, count, rng) {
+  const spots = [];
+  while (spots.length < count) spots.push(insertion(physics, center, spots, rng));
+  return spots;
 }
 
 function equip(enemy, role) {
@@ -64,19 +74,24 @@ export function deployHunt(context, match, teams, register) {
     return enemy;
   }
   for (const team of teams) {
-    const occupied = [];
-    for (const member of team.members) {
-      if (member.slot === "player") continue;
-      const pos = insertion(physics, team.start.pos, occupied, rng);
-      occupied.push(pos);
+    const bots = team.members.filter(member => member.slot !== "player");
+    // In a networked match every page must draw the same numbers whichever seat is its own: a
+    // spot for each seat, and this page's human stands on theirs (`team.spot`) instead of the centre.
+    const seats = match.shared ? team.members : bots;
+    const spots = insertSquad(physics, team.start.pos, seats.length, rng);
+    if (match.shared) team.spot = spots[team.members.findIndex(member => member.slot === "player")] || null;
+    for (const member of bots) {
+      const pos = spots[seats.indexOf(member)];
       const enemy = spawn(pos, { yaw: team.start.yaw });
       const archetype = member.slot;
       // A seat may carry its own kit (the room lets bots and stand-ins pick one).
       const role = config.archetypes[archetype];
       equip(enemy, member.kit ? { ...role, kit: member.kit } : role);
       enemy.callsign = member.name;
-      enemy.hunter = { id: member.id, team: team.id, archetype };
-      register(roster.add({ ...enemy.hunter, kind: "bot", name: member.name, body: enemy }));
+      // `character` is the class a human picked for this seat: the body wears it (human-shells.js).
+      enemy.hunter = { id: member.id, team: team.id, archetype, character: member.character || null };
+      // `human`: the room player whose seat this is, when a real one plays it from another page.
+      register(roster.add({ ...enemy.hunter, kind: "bot", name: member.name, body: enemy, human: member.human || null }));
     }
   }
 

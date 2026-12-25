@@ -22,7 +22,6 @@ const sites = {
   extractions: [
     { id: "exit-alpha", team: "alpha", pos: v(-60, -13.6, -60), radius: 3.6 },
     { id: "exit-hounds", team: "hounds", pos: v(-80, -13.6, -20), radius: 3.6 },
-    { id: "exit-vultures", team: "vultures", pos: v(-70, -13.6, 10), radius: 3.6 },
   ],
 };
 const state = (gate) => ({ gate: { state: gate, left: 0 }, bounties: [], extracting: new Map() });
@@ -67,7 +66,7 @@ test("only our own way out and the things our team knows about are drawn", () =>
   props.begin(sites, { team: "alpha", physics: world() });
   const near = (pos) => props.root.children.filter((child) => child.position.distanceTo(pos) < 0.01).length;
   assert.equal(near(sites.extractions[0].pos), 1);
-  assert.equal(near(sites.extractions[1].pos) + near(sites.extractions[2].pos), 0);
+  assert.equal(near(sites.extractions[1].pos), 0);
   const before = props.root.children.length;
   const key = { id: "key-elite-N1", kind: "key", perk: null, pos: { x: 5, y: 0.4, z: -140 } };
   props.update(0.1, state("sealed"), { items: [key] });

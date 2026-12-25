@@ -38,7 +38,7 @@ export function createRaidOverlay(context, {
     <div class="r-center"><div class="r-prompt"></div><div class="r-progress"><i></i></div></div>
     <div class="r-toast"></div>
     <div class="r-bag inv-panel" hidden>
-      <div class="inv-panel-head"><div><span>RUNNER // FIELD LOADOUT</span><h3>战备与背包</h3></div><button type="button" data-bag-act="close">关闭 <kbd>TAB</kbd></button></div>
+      <div class="inv-panel-head"><div><span>OPERATOR // FIELD LOADOUT</span><h3>战备与背包</h3></div><button type="button" data-bag-act="close">关闭 <kbd>TAB</kbd></button></div>
       <div class="inv-load-slot"></div>
       <div class="inv-bag-top"><section><div class="inv-section-label inv-kit-label"><span>武器战备</span><b>02 SLOTS</b></div><div class="inv-kit"></div><div class="inv-section-label"><span>护具</span><b>DURABILITY</b></div><div class="r-armor-kit"></div></section><section class="inv-detail" aria-live="polite"></section></div>
       <div class="inv-section-label"><span>背包物品</span><span class="inv-label-tools"><button type="button" class="inv-tool" data-bag-act="sort" title="按类别排序并合并同类堆叠">整理</button><b class="r-bag-count">00 / 12</b></span></div><div class="r-bag-grid inv-grid"></div>

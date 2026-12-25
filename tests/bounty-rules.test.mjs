@@ -7,7 +7,7 @@ import { createBountyRules } from "../src/match/bounty-rules.js";
 function match(overrides = {}) {
   const roster = createRoster();
   const at = (x, z) => ({ pos: { x, y: 0, z } });
-  for (const [id, team, x] of [["player", "alpha", 0], ["mate", "alpha", 2], ["h1", "hounds", 200], ["h2", "hounds", 202], ["v1", "vultures", -200], ["v2", "vultures", -202]])
+  for (const [id, team, x] of [["player", "alpha", 0], ["mate", "alpha", 2], ["scout", "alpha", 1], ["h1", "hounds", 200], ["h2", "hounds", 202], ["h3", "hounds", 201]])
     roster.add({ id, team, kind: id === "player" ? "player" : "bot", name: id.toUpperCase(), body: at(x, 0) });
   roster.add({ id: "g1", team: GARRISON, kind: GARRISON, body: at(50, 50) });
   const events = [];
@@ -26,7 +26,6 @@ function match(overrides = {}) {
       extractions: [
         { id: "exit-alpha", team: "alpha", label: "本队撤离点", pos: { x: 0, y: 0, z: -100 } },
         { id: "exit-hounds", team: "hounds", label: "本队撤离点", pos: { x: 300, y: 0, z: 0 } },
-        { id: "exit-vultures", team: "vultures", label: "本队撤离点", pos: { x: -300, y: 0, z: 0 } },
       ],
     },
   });
@@ -42,8 +41,8 @@ test("teams fight each other and the garrison, never their own side", () => {
   assert.equal(roster.hostile("player", "h1"), true);
   assert.equal(roster.hostile("h1", "g1"), true);
   assert.equal(roster.hostile("g1", "g1"), false);
-  assert.deepEqual(roster.teams, ["alpha", "hounds", "vultures"]);
-  assert.deepEqual(roster.mates("player").map((c) => c.id), ["mate"]);
+  assert.deepEqual(roster.teams, ["alpha", "hounds"]);
+  assert.deepEqual(roster.mates("player").map((c) => c.id), ["mate", "scout"]);
 });
 
 test("the Boss's core lies where it fell, is picked up with a hold and announced to everyone", () => {
@@ -202,26 +201,42 @@ test("a downed hunter is revived once by a mate and dies the second time", () =>
   assert.equal(rules.statusOf("mate"), "up");
 });
 
+test("with three on a side two can be down at once and the third picks both up", () => {
+  const { rules, run } = match();
+  assert.equal(rules.lethal("player"), "downed");
+  assert.equal(rules.lethal("mate"), "downed", "one is still standing");
+  run(BOUNTY.downed.reviveSeconds + 0.3, { scout: { interact: true } });
+  run(BOUNTY.downed.reviveSeconds + 0.3, { scout: { interact: true } });
+  assert.deepEqual(["player", "mate", "scout"].map(rules.statusOf), ["up", "up", "up"]);
+  assert.equal(rules.lethal("scout"), "downed");
+  assert.equal(rules.lethal("mate"), "dead", "its one revive is spent");
+  assert.equal(rules.statusOf("scout"), "downed", "the player can still pick it up");
+  assert.equal(rules.lethal("player"), "dead");
+  assert.equal(rules.statusOf("scout"), "dead", "nobody is left standing");
+  assert.ok(rules.state.wiped.has("alpha"));
+});
+
 test("a downed hunter bleeds out, can be finished after the grace period, and a lone survivor never goes down", () => {
   const { rules, events, run } = match();
   rules.lethal("h1");
   run(BOUNTY.downed.grace + 0.2);
   assert.equal(rules.lethal("h1"), "dead");
-  assert.equal(rules.lethal("h2"), "dead", "nobody is left to revive the second hound");
+  rules.lethal("h2");
+  run(BOUNTY.downed.bleedSeconds + 0.5);
+  assert.equal(rules.statusOf("h2"), "dead", "nobody came");
+  assert.equal(rules.lethal("h3"), "dead", "nobody is left to revive the last hound");
   assert.equal(events.at(-1).type, "team:wiped");
   assert.equal(events.at(-1).team, "hounds");
-  rules.lethal("v1");
-  run(BOUNTY.downed.bleedSeconds + 0.5);
-  assert.equal(rules.statusOf("v1"), "dead");
 });
 
-test("when the standing mate dies the downed one goes with them and the team is out", () => {
+test("when the last one standing dies the downed go with them, the team is out and the other plays on", () => {
   const { rules, events } = match();
   rules.lethal("player");
+  rules.lethal("scout");
   assert.equal(rules.lethal("mate"), "dead");
-  assert.equal(rules.statusOf("player"), "dead");
+  assert.deepEqual([rules.statusOf("player"), rules.statusOf("scout")], ["dead", "dead"]);
   assert.ok(events.some((event) => event.type === "team:wiped" && event.team === "alpha"));
-  assert.equal(rules.state.over, null, "the other teams play on");
+  assert.equal(rules.state.over, null, "a wipe is not a win: the other squad still has to bring the bounty out");
 });
 
 test("the match ends without a winner when the clock runs out or everyone is dead", () => {
@@ -229,7 +244,7 @@ test("the match ends without a winner when the clock runs out or everyone is dea
   timed.run(5.2);
   assert.deepEqual(timed.rules.state.over, { winner: null, reason: "timeout" });
   const wiped = match();
-  for (const id of ["player", "mate", "h1", "h2", "v1", "v2"]) {
+  for (const id of ["player", "mate", "scout", "h1", "h2", "h3"]) {
     wiped.rules.lethal(id);
     wiped.run(BOUNTY.downed.grace + 0.1);
     wiped.rules.lethal(id);
@@ -248,6 +263,6 @@ test("the heart perk buys bleed-out time and a healthier revive", () => {
   assert.equal(rules.bleedLeft("player"), BOUNTY.downed.bleedSeconds + BOUNTY.perks.heart.bleedBonus);
   run(BOUNTY.downed.reviveSeconds + 0.3, { mate: { interact: true } });
   assert.equal(events.find((event) => event.type === "hunter:revived").health, BOUNTY.perks.heart.reviveHealth);
-  rules.lethal("v2");
+  rules.lethal("h2");
   assert.ok(events.find((event) => event.type === "team:wiped") === undefined);
 });

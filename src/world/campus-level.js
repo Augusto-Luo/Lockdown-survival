@@ -19,6 +19,7 @@ import { carveGeometry } from "./map-cuts.js";
 import { decodeBallistic } from "./ballistic-data.js";
 import { decodeCampusNav, hashText } from "./campus-nav.js";
 import { BUNKER_ROOMS, bunkerRoomAt, hallPoint } from "./bunker-rooms.js";
+import { loadBuffer } from "../app/preload.js";
 
 
 export const CAMPUS_ARENA = Object.freeze({
@@ -301,7 +302,7 @@ export function createCampusRaidPoints(query) {
     const cx = centre[0] + n * GATE_STEP[0], cz = centre[1] + n * GATE_STEP[1];
     const pos = chooseOpen(cx + SHAFT_AXIS[0] * terminal, cz + SHAFT_AXIS[1] * terminal, landingY + 0.6);
     return pos && {
-      id: `UG0${n + 1}`, side: "east", label: `地堡闸门 UG0${n + 1} · 东侧入口 -1 层`, short: `E${n + 1}`, pos,
+      id: `UG0${n + 1}`, side: "east", label: `地堡闸门 UG0${n + 1} · 东侧入口 -1 层`, short: `东${n + 1}`, pos,
       door: {
         a: [cx - SHAFT_ACROSS[0] * toCentreWall, cz - SHAFT_ACROSS[1] * toCentreWall],
         b: [cx + SHAFT_ACROSS[0] * toOuterWall, cz + SHAFT_ACROSS[1] * toOuterWall],
@@ -314,7 +315,7 @@ export function createCampusRaidPoints(query) {
     const pos = chooseOpen(cx - inward[0] * terminal, cz - inward[1] * terminal, minY + 0.6);
     const middle = (passage.from + passage.to) / 2;
     return pos && {
-      id: `WG0${n + 1}`, side: "west", label: `地堡闸门 WG0${n + 1} · 西缘台地`, short: `W${n + 1}`, pos,
+      id: `WG0${n + 1}`, side: "west", label: `地堡闸门 WG0${n + 1} · 西缘台地`, short: `西${n + 1}`, pos,
       door: {
         a: [cx - along[0] * half, cz - along[1] * half],
         b: [cx + along[0] * half, cz + along[1] * half],
@@ -420,28 +421,27 @@ export function createCampusRaidPoints(query) {
   return { playerStarts, gates, shafts, hall, lootPoints };
 }
 
-async function fetchBuffer(url) {
-  const response = await fetch(url);
-  if (!response.ok)
-    throw new Error(`Campus data failed: ${response.status} ${url}`);
-  return response.arrayBuffer();
-}
-
-async function fetchText(url) {
-  const response = await fetch(url);
-  if (!response.ok)
-    throw new Error(`Campus data failed: ${response.status} ${url}`);
-  return response.text();
-}
+// The four files of the map, by address. A download started ahead of time (src/app/preload.js)
+// is picked up here; without one they are fetched now.
+const campusAsset = (name) =>
+  new URL(`${import.meta.env?.BASE_URL || "./"}campus/${name}`, document.baseURI).href;
+export const campusFiles = () => ["campus.glb", "map.json", "ballistic.bin", "nav.bin"].map(campusAsset);
 
 // nav.bin (scripts/bake-nav.mjs) is optional: without it the graph is built at boot.
-async function fetchOptionalBuffer(url) {
+async function loadOptionalBuffer(url) {
   try {
-    const response = await fetch(url);
-    return response.ok ? await response.arrayBuffer() : null;
+    return await loadBuffer(url);
   } catch {
     return null;
   }
+}
+
+// Where the eight bunker gates are on a map of the theatre: the middle of each door, from the
+// constants alone. The deployment card draws them before the level is there (the level's own
+// `gates` stand a body's reach away from these).
+export function gateDoorCentres() {
+  const east = [0, 1, 2, 3].map((n) => [LANDING_GATE.centre[0] + n * GATE_STEP[0], LANDING_GATE.centre[1] + n * GATE_STEP[1]]);
+  return [...east, ...WEST_DOORS.map((door) => [...door.centre])];
 }
 
 /** Attach the baked nav graph when it was made from exactly this map.json text. */
@@ -639,18 +639,12 @@ export function addCampusOriginalSolids(mapConfig) {
 
 export async function createCampusLevel(context) {
   const started = performance.now();
-  const asset = (name) =>
-    new URL(
-      `${import.meta.env?.BASE_URL || "./"}campus/${name}`,
-      document.baseURI,
-    ).href;
+  const [glb, map, ballistic, nav] = campusFiles();
   const [gltf, mapText, ballisticData, navBuffer] = await Promise.all([
-    new GLTFLoader()
-      .setMeshoptDecoder(MeshoptDecoder)
-      .loadAsync(asset("campus.glb")),
-    fetchText(asset("map.json")),
-    fetchBuffer(asset("ballistic.bin")).then(decodeBallistic),
-    fetchOptionalBuffer(asset("nav.bin")),
+    loadBuffer(glb).then((buffer) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buffer, "")),
+    loadBuffer(map).then((buffer) => new TextDecoder().decode(buffer)),
+    loadBuffer(ballistic).then(decodeBallistic),
+    loadOptionalBuffer(nav),
   ]);
   const mapConfig = JSON.parse(mapText);
   const bakedNav = attachBakedNav(mapConfig, mapText, navBuffer);

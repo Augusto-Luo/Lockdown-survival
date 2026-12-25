@@ -39,8 +39,8 @@ export function createLineArm(side) {
   const { gloveGeometry: glove, forearmGeometry: forearm } = geometries();
   const group = new Group();
   group.name = "line-arm-" + side;
-  const hand = new Mesh(glove, operatorMaterial());
-  const limb = new Mesh(forearm, operatorMaterial());
+  const hand = new Mesh(glove, operatorMaterial("view"));
+  const limb = new Mesh(forearm, operatorMaterial("view"));
   for (const mesh of [hand, limb]) {
     mesh.castShadow = false;
     mesh.receiveShadow = false;

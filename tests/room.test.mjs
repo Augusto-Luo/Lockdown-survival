@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOM, ROOM_ERRORS, allReady, applyAction, createRoom, humans, matchSetup, seatOf, validateName } from "../src/net/room.js";
+import { ROOM, ROOM_ERRORS, allReady, applyAction, canMoveTo, createRoom, humans, isAdmin, matchSetup, seatOf, validateName } from "../src/net/room.js";
 import { createLocalTransport } from "../src/net/local-transport.js";
 import { createInventory } from "../src/raid/inventory.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
@@ -17,27 +17,30 @@ function run(room, ...actions) {
   return room;
 }
 const join = (by, name = by) => ({ type: "join", by, name });
+const admin = (by, name = by) => ({ type: "join", by, name, role: "admin" });
 const seats = (room) => room.squads.map((squad) => squad.seats.map((seat) => seat.player || `bot:${seat.bot.archetype}`));
 
-test("an empty room is three squads of two seats, every seat a ready bot with its default kit", () => {
+test("an empty room is two squads of three seats, every seat a ready bot with its default kit", () => {
   const room = createRoom();
-  assert.equal(room.squads.length, 3);
+  assert.equal(room.squads.length, 2);
   assert.deepEqual(room.squads.map((squad) => squad.id), BOUNTY.teams.map((team) => team.id));
   for (const squad of room.squads) assert.equal(squad.seats.length, ROOM.seatsPerSquad);
-  // the player's old default mate (vanguard) sits next to the first human
-  assert.deepEqual(seats(room), [["bot:sentinel", "bot:vanguard"], ["bot:vanguard", "bot:sentinel"], ["bot:vulture", "bot:sentinel"]]);
+  assert.equal(ROOM.seatsPerSquad * room.squads.length, ROOM.maxHumans, "six humans can fill the room");
+  // both squads field one of each bot; the first human's default mate (vanguard) sits next to it
+  assert.deepEqual(seats(room), [["bot:sentinel", "bot:vanguard", "bot:vulture"], ["bot:vanguard", "bot:sentinel", "bot:vulture"]]);
   for (const squad of room.squads) for (const seat of squad.seats) assert.equal(seat.bot.kit, BOUNTY.archetypes[seat.bot.archetype].kit);
+  assert.deepEqual(room.settings, { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false });
   assert.equal(allReady(room), false, "nobody to start without a human");
   const setup = matchSetup(room, null);
-  assert.ok(setup.teams.every((team) => team.members.every((member) => member.kind === "bot")));
+  assert.ok(setup.teams.every((team) => team.members.length === 3 && team.members.every((member) => member.kind === "bot")));
+  assert.deepEqual(setup.settings, room.settings);
 });
 
-test("up to six humans join, spread over the squads; a seventh is turned away", () => {
+test("up to six humans join, spread over the two squads; a seventh is turned away", () => {
   let room = createRoom();
   for (let i = 1; i <= 6; i++) room = run(room, join(`p${i}`, `玩家${i}`));
   assert.equal(humans(room).length, 6);
-  assert.equal(room.host, "p1");
-  assert.deepEqual(seats(room), [["p1", "p4"], ["p2", "p5"], ["p3", "p6"]]);
+  assert.deepEqual(seats(room), [["p1", "p3", "p5"], ["p2", "p4", "p6"]]);
   const seventh = applyAction(room, join("p7", "第七人"));
   assert.equal(seventh.ok, false);
   assert.equal(seventh.error, ROOM_ERRORS.full);
@@ -63,81 +66,166 @@ test("names are trimmed, bounded and unique in the room", () => {
 
 test("moving to a bot seat leaves your old seat to its bot; moving onto a human swaps you", () => {
   let room = run(createRoom(), join("a"), join("b"));
-  assert.deepEqual(seats(room), [["a", "bot:vanguard"], ["b", "bot:sentinel"], ["bot:vulture", "bot:sentinel"]]);
+  assert.deepEqual(seats(room), [["a", "bot:vanguard", "bot:vulture"], ["b", "bot:sentinel", "bot:vulture"]]);
   room = run(room, { type: "setReady", by: "b", ready: true });
   // a joins b's squad: the hounds' second bot steps aside, a's old seat gets its bot back
   room = run(room, { type: "move", by: "a", squad: "hounds", seat: 1 });
-  assert.deepEqual(seats(room), [["bot:sentinel", "bot:vanguard"], ["b", "a"], ["bot:vulture", "bot:sentinel"]]);
+  assert.deepEqual(seats(room), [["bot:sentinel", "bot:vanguard", "bot:vulture"], ["b", "a", "bot:vulture"]]);
   assert.deepEqual(seatOf(room, "a"), { squad: "hounds", seat: 1 });
   assert.equal(room.players.b.ready, true, "a move onto a bot seat does not touch anyone else");
   // swap seats with a human: both unready
   room = run(room, { type: "move", by: "a", squad: "hounds", seat: 0 });
-  assert.deepEqual(seats(room)[1], ["a", "b"]);
+  assert.deepEqual(seats(room)[1], ["a", "b", "bot:vulture"]);
   assert.equal(room.players.b.ready, false);
   // swap across squads
-  room = run(room, { type: "move", by: "b", squad: "vultures", seat: 0 }, { type: "move", by: "a", squad: "vultures", seat: 0 });
-  assert.deepEqual(seats(room)[1], ["b", "bot:sentinel"], "b took a's old seat");
-  assert.deepEqual(seats(room)[2], ["a", "bot:sentinel"]);
+  room = run(room, { type: "move", by: "b", squad: "alpha", seat: 2 }, { type: "move", by: "a", squad: "alpha", seat: 2 });
+  assert.deepEqual(seats(room)[1], ["b", "bot:sentinel", "bot:vulture"], "b took a's old seat");
+  assert.deepEqual(seats(room)[0], ["bot:sentinel", "bot:vanguard", "a"]);
   assert.deepEqual(seatOf(room, "b"), { squad: "hounds", seat: 0 });
-  assert.equal(applyAction(room, { type: "move", by: "a", squad: "vultures", seat: 0 }).error, ROOM_ERRORS.sameSeat);
+  assert.equal(applyAction(room, { type: "move", by: "a", squad: "alpha", seat: 2 }).error, ROOM_ERRORS.sameSeat);
   assert.equal(applyAction(room, { type: "move", by: "a", squad: "nowhere", seat: 0 }).error, ROOM_ERRORS.badSeat);
-  assert.equal(applyAction(room, { type: "move", by: "a", squad: "alpha", seat: 2 }).error, ROOM_ERRORS.badSeat);
+  assert.equal(applyAction(room, { type: "move", by: "a", squad: "alpha", seat: 3 }).error, ROOM_ERRORS.badSeat);
 });
 
-test("bots fill every empty seat, stay ready, and only the host or a squadmate re-tunes them", () => {
-  let room = run(createRoom(), join("host"), join("guest"));
+test("bots fill every empty seat, stay ready, and only an admin or a squadmate re-tunes them", () => {
+  let room = run(createRoom(), admin("boss"), join("guest"));
   // bots never count against readiness
-  room = run(room, { type: "setReady", by: "host", ready: true });
+  room = run(room, { type: "setReady", by: "boss", ready: true });
   assert.equal(room.phase, "lobby", "the guest is not ready yet");
-  room = run(room, { type: "setReady", by: "host", ready: false });
-  // the guest re-tunes the bot in its own squad, not one elsewhere
+  room = run(room, { type: "setReady", by: "boss", ready: false });
+  // the guest re-tunes a bot in its own squad, not one in the other
   room = run(room, { type: "setBot", by: "guest", squad: "hounds", seat: 1, archetype: "vulture" });
   assert.deepEqual(room.squads[1].seats[1].bot, { archetype: "vulture", kit: "recon" }, "a new type brings its own kit");
   room = run(room, { type: "setBot", by: "guest", squad: "hounds", seat: 1, kit: "breacher" });
   assert.deepEqual(room.squads[1].seats[1].bot, { archetype: "vulture", kit: "breacher" });
-  assert.equal(applyAction(room, { type: "setBot", by: "guest", squad: "vultures", seat: 0, archetype: "sentinel" }).error, ROOM_ERRORS.notAllowed);
-  room = run(room, { type: "setBot", by: "host", squad: "vultures", seat: 0, archetype: "sentinel" });
-  assert.equal(applyAction(room, { type: "setBot", by: "host", squad: "alpha", seat: 1, archetype: "boss" }).error, ROOM_ERRORS.badLoadout);
+  assert.equal(applyAction(room, { type: "setBot", by: "guest", squad: "alpha", seat: 1, archetype: "sentinel" }).error, ROOM_ERRORS.notAllowed);
+  room = run(room, { type: "setBot", by: "boss", squad: "hounds", seat: 2, archetype: "sentinel" });
+  assert.equal(applyAction(room, { type: "setBot", by: "boss", squad: "alpha", seat: 1, archetype: "boss" }).error, ROOM_ERRORS.badLoadout);
   // a seat a human leaves goes back to its bot
   room = run(room, { type: "leave", by: "guest" });
-  assert.deepEqual(seats(room)[1], ["bot:vanguard", "bot:vulture"]);
-  const setup = matchSetup(room, "host");
+  assert.deepEqual(seats(room)[1], ["bot:vanguard", "bot:vulture", "bot:sentinel"]);
+  const setup = matchSetup(room, "boss");
   const bots = setup.teams.flatMap((team) => team.members).filter((member) => member.kind === "bot");
   assert.equal(bots.length, 5);
   assert.ok(bots.every((bot) => bot.archetype && bot.kit && BOUNTY.archetypes[bot.archetype]));
 });
 
-test("the raid launches only when every human is ready, then the room locks until the match ends", () => {
+test("the two entrances: a player runs its own seat, an admin runs the room", () => {
+  let room = run(createRoom(), admin("boss", "管理员"), join("a"), join("b"));
+  assert.equal(room.players.boss.role, "admin");
+  assert.equal(room.players.a.role, "player");
+  assert.equal(isAdmin(room, "boss"), true);
+  assert.equal(isAdmin(room, "a"), false);
+  assert.equal(run(createRoom(), { type: "join", by: "x", name: "x", role: "root" }).players.x.role, "player", "an unknown role is a player");
+  assert.deepEqual(seats(room), [["boss", "b", "bot:vulture"], ["a", "bot:sentinel", "bot:vulture"]]);
+
+  // settings, seating others, removing a player and the start button are the admin's alone
+  for (const action of [
+    { type: "setSettings", by: "a", matchMinutes: 15 },
+    { type: "assign", by: "a", player: "b", squad: "hounds", seat: 1 },
+    { type: "kick", by: "a", player: "b" },
+    { type: "start", by: "a" },
+  ]) assert.equal(applyAction(room, action).error, ROOM_ERRORS.notAdmin, action.type);
+
+  // the length of the raid: only the offered values, and everyone readies again when it changes
+  room = run(room, { type: "setReady", by: "a", ready: true });
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", matchMinutes: 7 }).error, ROOM_ERRORS.badSetting);
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", matchMinutes: 20 }).room, room, "the same value changes nothing");
+  room = run(room, { type: "setSettings", by: "boss", matchMinutes: ROOM.matchMinutes[0] });
+  assert.equal(room.settings.matchMinutes, ROOM.matchMinutes[0]);
+  assert.equal(room.players.a.ready, false);
+  assert.equal(matchSetup(room, "a").settings.matchMinutes, ROOM.matchMinutes[0]);
+
+  // locked teams: a player still moves inside its squad, not across; the admin seats anyone anywhere
+  room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setSettings", by: "boss", lockTeams: true });
+  assert.equal(room.players.a.ready, true, "locking the teams does not take back a ready");
+  assert.equal(canMoveTo(room, "a", "alpha"), false);
+  assert.equal(applyAction(room, { type: "move", by: "a", squad: "alpha", seat: 2 }).error, ROOM_ERRORS.teamsLocked);
+  room = run(room, { type: "move", by: "a", squad: "hounds", seat: 2 });
+  assert.deepEqual(seats(room)[1], ["bot:vanguard", "bot:sentinel", "a"]);
+  room = run(room, { type: "move", by: "boss", squad: "hounds", seat: 0 }, { type: "assign", by: "boss", player: "a", squad: "alpha", seat: 0 });
+  assert.deepEqual(seats(room), [["a", "b", "bot:vulture"], ["boss", "bot:sentinel", "bot:vulture"]]);
+  // seating one human on another swaps them and takes back both readies
+  room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setReady", by: "b", ready: true });
+  room = run(room, { type: "assign", by: "boss", player: "a", squad: "alpha", seat: 1 });
+  assert.deepEqual(seats(room)[0], ["b", "a", "bot:vulture"]);
+  assert.equal(room.players.a.ready || room.players.b.ready, false);
+  assert.equal(applyAction(room, { type: "assign", by: "boss", player: "a", squad: "alpha", seat: 1 }).error, ROOM_ERRORS.sameSeat);
+  assert.equal(applyAction(room, { type: "assign", by: "boss", player: "nobody", squad: "alpha", seat: 0 }).error, ROOM_ERRORS.noTarget);
+  assert.equal(applyAction(room, { type: "assign", by: "boss", player: "a", squad: "alpha", seat: 5 }).error, ROOM_ERRORS.badSeat);
+
+  // removing a player gives the seat back to its bot; an admin cannot remove itself
+  assert.equal(applyAction(room, { type: "kick", by: "boss", player: "boss" }).error, ROOM_ERRORS.kickSelf);
+  assert.equal(applyAction(room, { type: "kick", by: "boss", player: "nobody" }).error, ROOM_ERRORS.noTarget);
+  room = run(room, { type: "kick", by: "boss", player: "b" });
+  assert.deepEqual(seats(room)[0], ["bot:sentinel", "a", "bot:vulture"]);
+  assert.equal(applyAction(room, { type: "setReady", by: "b", ready: true }).error, ROOM_ERRORS.noPlayer);
+
+  // start is the admin's ready: it waits for everyone else
+  assert.equal(applyAction(room, { type: "start", by: "boss" }).error, ROOM_ERRORS.notReady);
+  assert.equal(room.players.boss.ready, false, "a refused start changes nothing");
+  room = run(room, { type: "setReady", by: "a", ready: true }, { type: "start", by: "boss" });
+  assert.equal(room.phase, "countdown");
+});
+
+test("everyone ready starts a countdown that a ready taken back calls off; the launch locks the room until the match ends", () => {
   let room = run(createRoom(), join("a"), join("b"), join("c"));
   room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setReady", by: "b", ready: true });
   assert.equal(room.phase, "lobby");
-  assert.equal(applyAction(room, { type: "start", by: "a" }).error, ROOM_ERRORS.notReady);
   // a loadout change takes back a ready
   room = run(room, { type: "setLoadout", by: "b", kit: "recon" });
   assert.equal(room.players.b.ready, false);
   room = run(room, { type: "setReady", by: "b", ready: true }, { type: "setReady", by: "c", ready: true });
+  // everyone ready starts the count, not the raid
+  assert.equal(room.phase, "countdown");
+  assert.equal(room.arm, 1);
+  assert.equal(room.match, 0);
+  // while it counts nothing changes but a ready taken back
+  for (const action of [join("d"), { type: "move", by: "a", squad: "alpha", seat: 1 }, { type: "setLoadout", by: "a", kit: "recon" }, { type: "setSettings", by: "a", matchMinutes: 15 }])
+    assert.equal(applyAction(room, action).error, ROOM_ERRORS.counting, action.type);
+  // a client cannot end the count itself, and a launch for another count does nothing
+  assert.equal(applyAction(room, { type: "launch", by: "a", arm: 1 }).error, ROOM_ERRORS.unknown);
+  assert.equal(applyAction(room, { type: "launch", arm: 7 }).room, room);
+  room = run(room, { type: "setReady", by: "c", ready: false });
+  assert.equal(room.phase, "lobby");
+  assert.equal(applyAction(room, { type: "launch", arm: 1 }).room, room, "a count that was called off never launches");
+  room = run(room, { type: "setReady", by: "c", ready: true });
+  assert.equal(room.arm, 2, "a new count");
+  // the count runs out: the raid launches and the room locks
+  room = run(room, { type: "launch", arm: 2 });
   assert.equal(room.phase, "launching");
   assert.equal(room.match, 1);
   for (const action of [join("d"), { type: "move", by: "a", squad: "alpha", seat: 1 }, { type: "setLoadout", by: "a", kit: "recon" }, { type: "setReady", by: "a", ready: false }])
     assert.equal(applyAction(room, action).error, ROOM_ERRORS.inMatch, action.type);
+  assert.equal(applyAction(room, { type: "launch", arm: 2 }).room, room, "one launch per count");
   room = run(room, { type: "endMatch", by: "a" });
   assert.equal(room.phase, "lobby");
   assert.ok(humans(room).every((player) => !player.ready), "everyone readies again for the next raid");
-  // the one player still missing leaving also launches it
+  // the one player still missing leaving also starts the count, and a ready one leaving does not stop it
   room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setReady", by: "b", ready: true }, { type: "leave", by: "c" });
-  assert.equal(room.phase, "launching");
+  assert.equal(room.phase, "countdown");
+  room = run(room, { type: "leave", by: "b" });
+  assert.equal(room.phase, "countdown");
+  assert.equal(room.arm, 3);
+  room = run(room, { type: "launch", arm: 3 });
   assert.equal(room.match, 2);
+  // the last player walking out of a count leaves an empty lobby
+  room = run(createRoom(), join("x"), { type: "setReady", by: "x", ready: true }, { type: "leave", by: "x" });
+  assert.equal(room.phase, "lobby");
 });
 
-test("alone with bots, one ready launches; the host passes on when it leaves", () => {
+test("alone with bots, one ready starts the count, with or without an admin in the room", () => {
   let room = run(createRoom(), join("solo"));
   room = run(room, { type: "setReady", by: "solo", ready: true });
-  assert.equal(room.phase, "launching");
-  room = run(createRoom(), join("a"), join("b"), { type: "leave", by: "a" });
-  assert.equal(room.host, "b");
+  assert.equal(room.phase, "countdown");
+  // the admin leaving does not hand the role on: the entrance decides it
+  room = run(createRoom(), admin("a"), join("b"), { type: "leave", by: "a" });
+  assert.equal(isAdmin(room, "b"), false);
   assert.equal(applyAction(room, { type: "start", by: "a" }).error, ROOM_ERRORS.noPlayer);
-  room = run(room, { type: "setReady", by: "b", ready: true }, { type: "endMatch", by: "b" }, { type: "setReady", by: "b", ready: true });
-  assert.equal(room.phase, "launching");
+  assert.equal(applyAction(room, { type: "start", by: "b" }).error, ROOM_ERRORS.notAdmin);
+  room = run(room, { type: "setReady", by: "b", ready: true }, { type: "launch", arm: 1 }, { type: "endMatch", by: "b" }, { type: "setReady", by: "b", ready: true });
+  assert.equal(room.phase, "countdown");
+  assert.equal(room.arm, 2);
 });
 
 test("the launch setup carries the squads, the local seat and every seat's kit into the raid", () => {
@@ -145,15 +233,16 @@ test("the launch setup carries the squads, the local seat and every seat's kit i
   room = run(room,
     { type: "setLoadout", by: "me", character: "ghost", kit: "breacher" },
     { type: "setLoadout", by: "pal", kit: "recon" },
-    { type: "move", by: "me", squad: "vultures", seat: 1 },
-    { type: "setBot", by: "me", squad: "vultures", seat: 0, archetype: "vanguard", kit: "assault" },
-    { type: "setReady", by: "me", ready: true }, { type: "setReady", by: "pal", ready: true });
+    { type: "move", by: "me", squad: "alpha", seat: 2 },
+    { type: "setBot", by: "me", squad: "alpha", seat: 0, archetype: "vanguard", kit: "assault" },
+    { type: "setReady", by: "me", ready: true }, { type: "setReady", by: "pal", ready: true }, { type: "launch", arm: 1 });
   assert.equal(room.phase, "launching");
   const setup = matchSetup(room, "me");
-  assert.equal(setup.own, "vultures");
-  assert.deepEqual(setup.local, { id: "me", name: "我", character: "ghost", kit: "breacher", ready: true });
-  const vultures = setup.teams.find((team) => team.id === "vultures");
-  assert.deepEqual(vultures.members.map((m) => [m.kind, m.local, m.kit, m.archetype]), [["bot", false, "assault", "vanguard"], ["human", true, "breacher", "vanguard"]]);
+  assert.equal(setup.own, "alpha");
+  assert.deepEqual(setup.local, { id: "me", name: "我", role: "player", character: "ghost", kit: "breacher", ready: true });
+  const alpha = setup.teams.find((team) => team.id === "alpha");
+  assert.deepEqual(alpha.members.map((m) => [m.kind, m.local, m.kit, m.archetype]),
+    [["bot", false, "assault", "vanguard"], ["bot", false, "breacher", "vanguard"], ["human", true, "breacher", "vanguard"]]);
   // the other human is in hounds; until there is a network, a bot carries that player's kit
   const hounds = setup.teams.find((team) => team.id === "hounds");
   assert.deepEqual(hounds.members[0], { seat: 0, kind: "human", id: "pal", name: "队友", local: false, character: "warden", kit: "recon", archetype: "vulture" });
@@ -162,7 +251,11 @@ test("the launch setup carries the squads, the local seat and every seat's kit i
 
 test("the local transport shares one room between clients and stamps who acted", async () => {
   const hub = createLocalTransport();
-  const me = await hub.connect({ name: "Alpha", kit: "recon" });
+  // the admin entrance opens with a passphrase: any will do locally, none will not
+  await assert.rejects(hub.connect({ name: "Alpha", kit: "recon", role: "admin" }), { code: "host", message: /请输入建房口令/ });
+  assert.equal(humans(hub.room).length, 0, "a refused host is not in the room");
+  const me = await hub.connect({ name: "Alpha", kit: "recon", role: "admin", passphrase: "anything" });
+  assert.equal(hub.room.players[me.id].role, "admin", "the in-page transport grants the entrance asked for");
   const seen = [];
   me.subscribe((room, action) => seen.push(action?.type ?? "now"));
   await assert.rejects(hub.connect({ name: "alpha" }), { message: ROOM_ERRORS.nameTaken });
@@ -176,9 +269,29 @@ test("the local transport shares one room between clients and stamps who acted",
   assert.equal((await me.send({ type: "move", squad: "alpha", seat: 9 })).error, ROOM_ERRORS.badSeat);
   await me.send({ type: "setReady", ready: true });
   await pal.leave();
+  assert.equal(hub.room.phase, "countdown");
+  // a client cannot launch: the hub stamps `by` on it like on everything else
+  assert.equal((await me.send({ type: "launch", arm: hub.room.arm })).ok, false);
+  assert.equal(hub.launchNow().ok, true);
   assert.equal(hub.room.phase, "launching");
-  assert.deepEqual(seen, ["now", "join", "setLoadout", "setReady", "leave"]);
+  assert.deepEqual(seen, ["now", "join", "setLoadout", "setReady", "leave", "launch"]);
   assert.equal((await pal.send({ type: "setReady", ready: true })).ok, false);
+});
+
+test("the local transport keeps the launch clock: it launches when the count runs out, not when it was called off", async () => {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const hub = createLocalTransport({ countdownMs: 30 });
+  const me = await hub.connect({ name: "Alpha" });
+  await me.send({ type: "setReady", ready: true });
+  assert.equal(hub.room.phase, "countdown");
+  await me.send({ type: "setReady", ready: false });
+  await wait(60);
+  assert.equal(hub.room.phase, "lobby", "the clock of a count that was called off is dropped");
+  assert.equal(hub.room.match, 0);
+  await me.send({ type: "setReady", ready: true });
+  await wait(60);
+  assert.equal(hub.room.phase, "launching");
+  assert.equal(hub.room.match, 1);
 });
 
 test("nothing about players, rooms or loadouts is written to browser storage", async () => {
