@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Vector3 } from "../src/vendor/three-r180.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 import { addCampusOriginalSolids, attachBakedNav, createCampusFloorQuery, createCampusRaidPoints } from "../src/world/campus-level.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { behindGates } from "../src/match/gates.js";
@@ -18,7 +19,7 @@ const text = asset("map.json").toString();
 const map = JSON.parse(text), nav = asset("nav.bin");
 attachBakedNav(map, text, nav.buffer.slice(nav.byteOffset, nav.byteOffset + nav.byteLength));
 addCampusOriginalSolids(map);
-const physics = createCampusPhysics({}, map, JSON.parse(asset("ballistic.json")));
+const physics = createCampusPhysics({}, map, await decodeBallistic(asset("ballistic.bin")));
 physics.build();
 const { gates, hall, playerStarts } = createCampusRaidPoints(createCampusFloorQuery(map, map.bounds));
 

@@ -6,10 +6,11 @@ import { Vector3 } from "../src/vendor/three-r180.js";
 import { PLAYER_DIMENSIONS } from "../src/core/config.js";
 import { CAMPUS_ARENA } from "../src/world/campus-level.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 
 const asset = (name) => new URL(`../public/campus/${name}`, import.meta.url);
 const map = JSON.parse(fs.readFileSync(asset("map.json")));
-const ballistic = JSON.parse(fs.readFileSync(asset("ballistic.json")));
+const ballistic = await decodeBallistic(fs.readFileSync(asset("ballistic.bin")));
 const campus = createCampusPhysics(
   {},
   { ...map, bounds: CAMPUS_ARENA },
@@ -170,12 +171,19 @@ test("the upper ring inner and outer guards stop the standing player", () => {
 });
 
 test("accepted GLB bullet geometry blocks the slab and visible rails while preserving openings above them", () => {
+  // Bullets are baked from the full export; campus.glb is that same model after scripts/diet-map.mjs.
+  const diet = JSON.parse(fs.readFileSync(asset("diet-report.json")));
   assert.equal(
     ballistic.sourceSHA256,
+    diet.source.sha256,
+    "ballistic data must match the accepted model",
+  );
+  assert.equal(
+    diet.output.sha256,
     createHash("sha256")
       .update(fs.readFileSync(asset("campus.glb")))
       .digest("hex"),
-    "ballistic data must match the accepted model",
+    "campus.glb must be the accepted model, slimmed",
   );
   for (const [origin, direction] of [
     [

@@ -6,6 +6,7 @@ import { createEventBus } from "../src/core/events.js";
 import { createPlayer } from "../src/player/player.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
 import { createLadderController } from "../src/player/ladder.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 
 const floor = (y, x0 = -4, x1 = 4, z0 = -4, z1 = 4) => [
   x0,
@@ -250,8 +251,8 @@ test("a thin ballistic obstruction inside the standing base rejects mounting", (
 const realMap = JSON.parse(
   fs.readFileSync(new URL("../public/campus/map.json", import.meta.url)),
 );
-const realBallistic = JSON.parse(
-  fs.readFileSync(new URL("../public/campus/ballistic.json", import.meta.url)),
+const realBallistic = await decodeBallistic(
+  fs.readFileSync(new URL("../public/campus/ballistic.bin", import.meta.url)),
 );
 assert.equal(
   realMap.ladders?.length,

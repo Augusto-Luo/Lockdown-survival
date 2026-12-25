@@ -25,7 +25,7 @@ npm run build
 
 ## 地图与资产
 
-- 不要手工编辑 `public/campus/campus.glb`、`map.json`、`floor-sources.json` 或 `ballistic.json`。
+- 不要手工编辑 `public/campus/campus.glb`、`map.json`、`floor-sources.json` 或 `ballistic.bin`。
 - 地图 GLB 变化后，运行 `python3 scripts/export-ballistics.py` 重新烘焙挡弹三角。
 - 同步更新 `public/campus/revision.json` 中的文件哈希；`npm run check` 会验证配套关系。
 - `scripts/adapt-upperdeck.py` 依赖仓库外的 `campus-rain-preview/assets/`，仅用于记录 FPS 副本的东梯修正，不能在干净 clone 中直接运行。

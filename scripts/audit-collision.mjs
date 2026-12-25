@@ -4,7 +4,7 @@
 //   node scripts/audit-collision.mjs --apply    also rewrite public/campus/map.json
 //
 // It walks the map with the game's own capsule physics (0.25 m grid, crouch height, steps, drops,
-// ladders) and compares where a body can stand with the visible solid geometry (ballistic.json):
+// ladders) and compares where a body can stand with the visible solid geometry (ballistic.bin):
 //
 //   holes   solid surfaces a standing body passes through, with no collider box around them.
 //           Connected uncovered surfaces big enough to be a wall are voxelised into new boxes
@@ -21,6 +21,7 @@ import { createCampusPhysics } from "../src/world/campus-physics.js";
 import { addCampusOriginalSolids, CAMPUS_ARENA } from "../src/world/campus-level.js";
 import { locationLabel, zoneAt } from "../src/world/region-query.js";
 import { carveBallistic } from "../src/world/map-cuts.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 
 const APPLY = process.argv.includes("--apply");
 // LOCKDOWN_RUNTIME_DIR (absolute, or relative to the working directory) points at a staged export
@@ -31,7 +32,7 @@ const fixesUrl = new URL("collision-fixes.json", import.meta.url);
 const text = readFileSync(new URL("map.json", folder), "utf8");
 const map = JSON.parse(text);
 // the same cuts the game applies at load: a surface carved out of a route is not a hole to fill
-const ballistic = carveBallistic(JSON.parse(readFileSync(new URL("ballistic.json", folder), "utf8")));
+const ballistic = carveBallistic(await decodeBallistic(readFileSync(new URL("ballistic.bin", folder))));
 const fixes = existsSync(fixesUrl) ? JSON.parse(readFileSync(fixesUrl, "utf8")) : { drop: [], add: [] };
 const log = (...a) => console.log(`[audit ${((performance.now() - T0) / 1000).toFixed(1).padStart(6)}s]`, ...a);
 const T0 = performance.now();

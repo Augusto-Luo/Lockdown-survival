@@ -9,6 +9,14 @@
 - 许可全文：`licenses/three-r180-MIT.txt`
 - 来源：<https://threejs.org/>
 
+## meshoptimizer 1.3
+
+- 文件：`src/vendor/meshopt_decoder.js`（解压 `campus.glb` 的解码器，原样取自 npm 包 `meshoptimizer` 的 `meshopt_decoder.mjs`）
+- 许可：MIT
+- 许可全文：`licenses/meshoptimizer-MIT.txt`
+- 来源：<https://github.com/zeux/meshoptimizer>
+- 编码器只在 `scripts/diet-map.mjs` 里用（开发依赖），不随游戏分发。
+
 ## 字体
 
 本地字体副本位于 `public/fonts/`，仅通过 `src/fonts.css` 引用，运行时不访问 Google Fonts。
@@ -32,7 +40,7 @@
 ## 地图与派生数据
 
 - 源文件：`campus-lowrise-upperdeck.blend`，由项目作者提供，**不包含在本仓库中**。
-- 运行副本：`public/campus/campus.glb`，以及由它派生的 `map.json`、`floor-sources.json`、`ballistic.json`、`build-report.json`。
+- 运行副本：`public/campus/campus.glb`（导出模型经 `scripts/diet-map.mjs` 瘦身后的版本，三角形一个不少），以及与它同源的 `map.json`、`floor-sources.json`、`ballistic.bin`、`build-report.json`。
 - FPS 运行副本包含东直梯局部通行修正，修正脚本与哈希记录见 `public/campus/revision.json` 和 `scripts/adapt-upperdeck.py`。
 - 碰撞、导航、遮雨和挡弹数据均为上述地图的派生数据，随地图一同授权。
 

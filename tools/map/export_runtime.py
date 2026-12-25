@@ -1,4 +1,4 @@
-"""Step 3 — runtime export: styled blend -> public/campus/{campus.glb,map.json,...}.
+"""Step 3 — runtime export: styled blend -> campus.full.glb + public/campus/{map.json,...}.
 
     Blender -b ../lockdown-source/lockdown-marathon.blend --python tools/map/export_runtime.py
 
@@ -13,7 +13,9 @@ rail proxies):
     decoration only, simplified and drawn with a small shared palette.
 Material colours come from the blend for every material name, so palette changes made in
 Blender also restyle legacy triangles that share the material.
-Run scripts/export-ballistics.py afterwards (it re-bakes bullet geometry from the GLB).
+The model goes to common.MODEL_SOURCE (campus.full.glb, beside the blends). Run
+scripts/export-ballistics.py afterwards (it re-bakes bullet geometry from that model) and
+scripts/diet-map.mjs (it writes the campus.glb the game loads).
 """
 import bmesh
 import bpy
@@ -28,7 +30,7 @@ from collections import defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import LEGACY_DIR, MAIN_RUNTIME_DIR, REPO, RUNTIME_DIR, load_boundary, point_in_polygon  # noqa: E402
+from common import LEGACY_DIR, MAIN_RUNTIME_DIR, MODEL_SOURCE, REPO, RUNTIME_DIR, load_boundary, point_in_polygon  # noqa: E402
 from glb import GLB, GLBWriter, vertex_keys  # noqa: E402
 from meshdata import candidates, extract, instance_matrix_game, local_mesh_game, matrix_to_trs  # noqa: E402
 from physics_gen import colliders_for, prune_colliders, support_and_ceiling  # noqa: E402
@@ -736,10 +738,10 @@ for mesh_name, objs in trees.items():
 log(f"new tree instances {tree_instances} ({decimated_trees} decor-only meshes decimated)")
 
 RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-glb_path = RUNTIME_DIR / "campus.glb"
+glb_path = MODEL_SOURCE
 size = writer.write(str(glb_path))
 glb_sha = hashlib.sha256(glb_path.read_bytes()).hexdigest()
-log(f"campus.glb {size / 1e6:.1f} MB")
+log(f"{glb_path.name} {size / 1e6:.1f} MB")
 
 # ---------------------------------------------------------------- map.json
 floors = np.concatenate(floor_parts + new_floors) if floor_parts or new_floors else np.zeros((0, 9))
@@ -830,10 +832,13 @@ revision = {
     "revision": REVISION_ID,
     "source": out["source"],
     "sourceSHA256": blend_sha,
-    "files": {n: digest(n) for n in ("campus.glb", "map.json", "floor-sources.json", "build-report.json")},
+    "modelSourceSHA256": glb_sha,
+    "files": {n: digest(n) for n in ("map.json", "floor-sources.json", "build-report.json")},
     "runtimeAdaptation": REVISION_ID,
     "upstreamGLBSHA256": LEGACY_GLB_SHA,
 }
-revision["files"]["ballistic.json"] = old_rev["files"].get("ballistic.json", "")  # export-ballistics.py refreshes it
+revision["files"]["ballistic.bin"] = old_rev["files"].get("ballistic.bin", "")  # export-ballistics.py refreshes it
+for name in ("campus.glb", "diet-report.json"):  # scripts/diet-map.mjs refreshes them
+    revision["files"][name] = old_rev["files"].get(name, "")
 revision_path.write_text(json.dumps(revision, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 log("map.json written", json.dumps({k: v for k, v in out["build"].items() if isinstance(v, int)}))

@@ -11,8 +11,12 @@ import {
   Vector3,
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
+import { MeshoptDecoder } from "../vendor/meshopt_decoder.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
+import { castsNoShadowName } from "../campus-weather/material-kinds.js";
+import { sunReach } from "./sun-reach.js";
 import { carveGeometry } from "./map-cuts.js";
+import { decodeBallistic } from "./ballistic-data.js";
 import { decodeCampusNav, hashText } from "./campus-nav.js";
 import { BUNKER_ROOMS, bunkerRoomAt, hallPoint } from "./bunker-rooms.js";
 
@@ -416,11 +420,11 @@ export function createCampusRaidPoints(query) {
   return { playerStarts, gates, shafts, hall, lootPoints };
 }
 
-async function fetchJSON(url) {
+async function fetchBuffer(url) {
   const response = await fetch(url);
   if (!response.ok)
     throw new Error(`Campus data failed: ${response.status} ${url}`);
-  return response.json();
+  return response.arrayBuffer();
 }
 
 async function fetchText(url) {
@@ -450,6 +454,32 @@ export function attachBakedNav(mapConfig, mapText, buffer) {
   }
   mapConfig.navData = navData;
   return true;
+}
+
+// campus.glb is Meshopt-compressed (scripts/diet-map.mjs). Positions, UVs and indices decode to what
+// the export wrote; normals come back as 16-bit triples interleaved with padding. The cuts, the tree
+// baking and the shadow proxies below all work on plain float attributes, so unpack them once here.
+export function plainNormals(scene) {
+  const done = new Set();
+  scene.traverse((object) => {
+    const geometry = object.geometry,
+      normal = geometry?.attributes?.normal;
+    if (!normal || done.has(geometry)) return;
+    done.add(geometry);
+    if (!normal.isInterleavedBufferAttribute && !normal.normalized) return;
+    const array = new Float32Array(normal.count * 3);
+    for (let i = 0; i < normal.count; i++) {
+      const x = normal.getX(i),
+        y = normal.getY(i),
+        z = normal.getZ(i),
+        length = Math.hypot(x, y, z) || 1;
+      array[i * 3] = x / length;
+      array[i * 3 + 1] = y / length;
+      array[i * 3 + 2] = z / length;
+    }
+    geometry.setAttribute("normal", new BufferAttribute(array, 3));
+  });
+  return done.size;
 }
 
 // Trees arrive as GPU instances, but nearly every tree is its own mesh (130 meshes of two or three
@@ -615,14 +645,17 @@ export async function createCampusLevel(context) {
       document.baseURI,
     ).href;
   const [gltf, mapText, ballisticData, navBuffer] = await Promise.all([
-    new GLTFLoader().loadAsync(asset("campus.glb")),
+    new GLTFLoader()
+      .setMeshoptDecoder(MeshoptDecoder)
+      .loadAsync(asset("campus.glb")),
     fetchText(asset("map.json")),
-    fetchJSON(asset("ballistic.json")),
+    fetchBuffer(asset("ballistic.bin")).then(decodeBallistic),
     fetchOptionalBuffer(asset("nav.bin")),
   ]);
   const mapConfig = JSON.parse(mapText);
   const bakedNav = attachBakedNav(mapConfig, mapText, navBuffer);
   addCampusOriginalSolids(mapConfig);
+  plainNormals(gltf.scene);
   // Cells are static and exported in world space, so the cut boxes apply to them directly.
   gltf.scene.traverse((object) => {
     if (object.isMesh && !object.isInstancedMesh) carveGeometry(object.geometry);
@@ -657,18 +690,15 @@ export async function createCampusLevel(context) {
     : null;
   if (stadium && mapConfig.undergroundStadium.probe)
     stadium.probe = mapConfig.undergroundStadium.probe; // where the renderer captures the hall's ambient light
+  const reach = sunReach(mapConfig.undergroundStadium);
   const shadowBounds = new Box3(
-    new Vector3(-132, stadium ? -16 : -5, -88),
-    new Vector3(-18, 32, 37),
+    new Vector3(...reach.cast.min),
+    new Vector3(...reach.cast.max),
   );
   const receiverBounds = new Box3(
-    new Vector3(-106, stadium ? -16 : -5, -57),
-    new Vector3(-25, 32, 27),
+    new Vector3(...reach.receive.min),
+    new Vector3(...reach.receive.max),
   );
-  if (stadium) {
-    shadowBounds.union(stadium);
-    receiverBounds.union(stadium);
-  }
   const meshBounds = new Box3();
   const maxAnisotropy = Math.min(
     4,
@@ -699,10 +729,14 @@ export async function createCampusLevel(context) {
         : [object.material];
       // Preserve the export's cells and tree instances; shadowing far foliage
       // would redraw most of the campus without affecting the arena's light.
+      // A batch merged by scripts/diet-map.mjs carries the answer of the batches it was made from.
+      const told = object.userData.sunReach;
       object.castShadow =
-        meshBounds.intersectsBox(shadowBounds) &&
-        mats.some((m) => !/^(WET_|LEAF_|GLASS_)/i.test(m.name));
-      object.receiveShadow = meshBounds.intersectsBox(receiverBounds);
+        (told ? told.cast : meshBounds.intersectsBox(shadowBounds)) &&
+        mats.some((m) => !castsNoShadowName(m.name));
+      object.receiveShadow = told
+        ? told.receive
+        : meshBounds.intersectsBox(receiverBounds);
       if (object.castShadow) stats.shadowCasters++;
       const copies = object.isInstancedMesh ? object.count : 1;
       stats.triangles +=

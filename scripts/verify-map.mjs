@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { decodeCampusNav, hashText } from "../src/world/campus-nav.js";
+import { sunReach } from "../src/world/sun-reach.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 
 // LOCKDOWN_RUNTIME_DIR (relative to the repo) checks a map exported elsewhere
 const folder = new URL(
@@ -23,10 +25,11 @@ for (const [name, expected] of Object.entries(revision.files)) {
     `${name} does not match the accepted map revision`,
   );
 }
-const [map, report, ballistic] = await Promise.all([
+const [map, report, ballistic, diet] = await Promise.all([
   json("map.json"),
   json("build-report.json"),
-  json("ballistic.json"),
+  readFile(new URL("ballistic.bin", folder)).then(decodeBallistic),
+  json("diet-report.json"),
 ]);
 assert.equal(map.source, revision.source);
 assert.equal(map.build.sourceSHA256, revision.sourceSHA256);
@@ -36,14 +39,32 @@ assert.equal(
   map.build.runtimeAdaptation.upstreamGLBSHA256,
   revision.upstreamGLBSHA256,
 );
+// The export writes the full model (campus.full.glb, kept beside the blends). Bullets are baked from
+// it and scripts/diet-map.mjs slims it into the campus.glb that ships: all three must be one model.
 assert.equal(
   map.build.runtimeAdaptation.modelSHA256,
-  revision.files["campus.glb"],
+  revision.modelSourceSHA256,
+);
+assert.equal(
+  diet.source.sha256,
+  revision.modelSourceSHA256,
+  "campus.glb was slimmed from another export: run node scripts/diet-map.mjs",
+);
+assert.equal(diet.output.sha256, revision.files["campus.glb"]);
+assert.deepEqual(
+  diet.sunReach,
+  sunReach(map.undergroundStadium),
+  "the shadow reach changed since campus.glb was slimmed: run node scripts/diet-map.mjs",
+);
+assert.equal(
+  diet.output.triangles,
+  diet.source.triangles,
+  "the diet must keep every triangle",
 );
 assert.deepEqual(report.runtimeAdaptation, map.build.runtimeAdaptation);
 assert.equal(
   ballistic.sourceSHA256,
-  revision.files["campus.glb"],
+  revision.modelSourceSHA256,
   "bullet geometry must match the visible map",
 );
 assert.equal(ballistic.triangles.length, ballistic.surfaces.length * 9);
@@ -69,5 +90,5 @@ if (revision.files["nav.bin"]) {
   navNote = `nav graph ${nav.header.nodes.toLocaleString()} nodes`;
 }
 console.log(
-  `Verified map ${revision.revision}: ${ballistic.surfaces.length.toLocaleString()} bullet triangles, ${map.shelters.length} shelters, ${map.ladders.length} ladders, ${navNote}`,
+  `Verified map ${revision.revision}: ${(diet.output.bytes / 1e6).toFixed(1)} MB model of ${diet.output.triangles.toLocaleString()} triangles, ${ballistic.surfaces.length.toLocaleString()} bullet triangles, ${map.shelters.length} shelters, ${map.ladders.length} ladders, ${navNote}`,
 );

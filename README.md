@@ -293,11 +293,18 @@ npm run dev        # http://127.0.0.1:5173/
 
 运行资产随仓库直接分发，单文件均低于 GitHub 100MB 限制，不需要 Git LFS。原版地图基线为 GitHub 远端的 `c5707b7`（本地历史已精简为单个快照提交），后续仅适配战局点位与碰撞检测，不叠加扩展街区。
 
-- `public/campus/campus.glb`：游戏唯一的地图（折叠版），由 `tools/map/` 管线从 `lockdown-fold.blend` 导出（build_full.py → stylize_play.py → fold.py → export_runtime.py）。地下掩体的房间、掩体和灯带由 `tools/map/ug_layout.py` 生成（stylize 的第 5 步，也可单独带 `--preview` 出俯视图）；源 `.blend` 不包含在仓库中，未折叠的 blend 不能导出到这里。build_full.py 还会补回追加 campus.blend 时丢失的布尔切口，并把主馆西墙的四个门洞开宽到连接廊全长（`widen_west_hall_doors`，梯井底层门正对门洞；原先的错位窄廊最窄只有 1.1 米，导航网格过不去）。导出、弹道、碰撞走查和导航烘焙都认环境变量 `LOCKDOWN_RUNTIME_DIR`，可以先在暂存目录跑完整条链，再一次性替换 `public/campus`。
+- `public/campus/campus.glb`：游戏唯一的地图（折叠版），由 `tools/map/` 管线从 `lockdown-fold.blend` 导出（build_full.py → stylize_play.py → fold.py → export_runtime.py），再经 `scripts/diet-map.mjs` 瘦身。导出器写出的完整模型是 `campus.full.glb`（约 64 MB），放在仓库外的 `lockdown-source/`，不随游戏分发；弹道从它烘焙，`campus.glb`（约 18 MB）由它瘦身得到。瘦身要读 `map.json` 里地下体育场的范围，所以排在导出之后。地下掩体的房间、掩体和灯带由 `tools/map/ug_layout.py` 生成（stylize 的第 5 步，也可单独带 `--preview` 出俯视图）；源 `.blend` 不包含在仓库中，未折叠的 blend 不能导出到这里。build_full.py 还会补回追加 campus.blend 时丢失的布尔切口，并把主馆西墙的四个门洞开宽到连接廊全长（`widen_west_hall_doors`，梯井底层门正对门洞；原先的错位窄廊最窄只有 1.1 米，导航网格过不去）。导出、弹道、碰撞走查、导航烘焙和瘦身都认环境变量 `LOCKDOWN_RUNTIME_DIR`，可以先在暂存目录跑完整条链，再一次性替换 `public/campus`（设了这个变量时，`campus.full.glb` 也写在暂存目录里）。整条链的顺序：导出 → `export-ballistics.py` → `audit-collision.mjs --apply` → `bake-nav.mjs` → `diet-map.mjs` → `npm run check` → `npm test`。
 - `public/campus/map.json`：战区边界（约 -122…155 × -173…133，西缘在 WG04 崖壁门前外推了一块台地）、碰撞盒、楼板/顶板三角形、遮雨体积、直梯端点与地标等关卡数据。
-- `public/campus/ballistic.json`：覆盖完整地图范围的原图挡弹三角（扩展街区在加载时追加自身的挡弹盒体），供视线与子弹共享 BVH 检测。
-- `public/campus/revision.json`：源文件、上游 GLB 和全部运行文件的 SHA-256；`npm run check` 会验证配套关系。
-- `scripts/export-ballistics.py`：GLB 或地图边界变化后，重新烘焙全图弹道并更新其派生哈希（需要 Python 3.10 以上，可用 Blender 自带的 `python3.13`）。
+- `public/campus/ballistic.bin`：覆盖完整地图范围的原图挡弹三角（扩展街区在加载时追加自身的挡弹盒体），供视线与子弹共享 BVH 检测。二进制，约 1.3 MB：角点共用的位置只存一次（78 万个三角形、234 万个角点、42 万个不同位置），坐标以 0.1 mm 为单位做差分，整体 zlib 压缩；格式写在 `scripts/export-ballistics.py` 开头，`src/world/ballistic-data.js` 把它还原成与原先 JSON 逐个相等的三角形和表面类型，顺序不变。解压用浏览器自带的 `DecompressionStream`，没有额外依赖。
+- `public/campus/revision.json`：源文件、上游 GLB、完整模型（`modelSourceSHA256`）和全部运行文件的 SHA-256；`npm run check` 会验证配套关系。
+- `scripts/export-ballistics.py`：模型或地图边界变化后，从 `campus.full.glb` 重新烘焙全图弹道并更新其派生哈希（需要 Python 3.10 以上，可用 Blender 自带的 `python3.13`）。它不读瘦身后的 `campus.glb`：那里的材质已经合并，而子弹靠材质名区分表面。
+- `scripts/diet-map.mjs`（`npm run diet:map`）：把 `campus.full.glb` 瘦身成游戏加载的 `campus.glb`，约 20 秒。只做不改变画面的事：
+  - 渲染器只能靠颜色、粗糙度、金属度区分的材质合成一个，这三个值改存到顶点里（`COLOR_0` 和自定义属性 `_PBR`）；带贴图、透明、玻璃、树叶、贴花和名字被 `src/campus-weather/material-kinds.js` 区别对待的材质各自保留。288 个材质剩 80 个，同一格里的批次随之合并，静态批次 802 → 374。
+  - 游戏按批次的包围盒决定它投不投影、受不受太阳阴影（`src/world/sun-reach.js`）。合并后的批次比原来大，直接按它自己的包围盒判定，院子边缘的受光会和原模型不一样；所以原先判定不同的批次不合并，每个批次把原判定写在节点的 `extras.sunReach` 里，运行时照它来。
+  - 顶点数据用 Meshopt 压缩（`EXT_meshopt_compression`）：位置对齐到 1/8192 米（约 0.12 毫米）的全局格点，法线 16 位八面体编码（最大偏差约 0.005°），UV 对齐到全局格点。所有批次共用同一套格点，批次之间不会裂缝。
+  - 贴图由 PNG 转成无损 WebP（逐像素校验）。树木重复的顶点数据按内容去重。
+  - 不做减面、不删面、不降贴图分辨率：这是第一人称游戏，镜头离墙面只有一两米。脚本结尾会把输出解压回来逐三角形对照输入，有出入就拒绝写入；结果记在 `public/campus/diet-report.json`。
+  - 运行时由 `src/vendor/meshopt_decoder.js` 解压（`campus-level.js`），`weather.js` 的着色器补丁读取逐顶点的粗糙度和金属度。
 - `scripts/audit-collision.mjs`：碰撞走查，在弹道烘焙之后、`bake-nav.mjs` 之前运行（`--apply` 写回 `map.json`）。它用游戏自己的胶囊物理走遍全图，把“看得见却能穿过去”的墙面补成碰撞盒（id 以 `AUDIT_` 开头，只补单列高度不低于 1 米的面），删掉跳跃也碰不到的碰撞数据，并按 `scripts/collision-fixes.json` 做手工修正和通行探针（探针被挡时拒绝写入）。报告在 `public/campus/collision-audit.json`。
 - `public/campus/minimap.jpg`：小地图底图，取自设定集的可玩区俯视图（`sips -Z 900 docs/artbook/img/play.jpg --out public/campus/minimap.jpg`）；图幅范围写在 `src/ui/bounty-hud.js` 的 `PLATE`。
 - `scripts/adapt-upperdeck.py`：记录 FPS 副本的东直梯局部修正；依赖仓库外的雨景预览资产，不能在干净 clone 中直接运行。
@@ -308,7 +315,7 @@ npm run dev        # http://127.0.0.1:5173/
 
 目标是 RTX 3060 级显卡在 1080p 高画质下稳定 60 fps。这一档显卡的像素开销绰绰有余，帧时间主要花在主线程提交绘制调用上，所以负载按"每帧绘制调用数"管：
 
-- 导出时按材质把几何并成批次：三角形多于 2 万的材质每 64 米一格，其余每 128 米一格。批次名前缀区分地面（`play`）、大厅内（`playh`）、梯井与连接廊（`playu`）和外围装饰（`decor`）。
+- 导出时按材质把几何并成批次：三角形多于 2 万的材质每 64 米一格，其余每 128 米一格。批次名前缀区分地面（`play`）、大厅内（`playh`）、梯井与连接廊（`playu`）和外围装饰（`decor`）。`diet-map.mjs` 再把只有颜色、粗糙度、金属度不同的材质合并，同一格里的批次跟着合并，地面视角每帧的绘制调用因此少四成左右。
 - 大厅封在地面之下：相机在大厅里时整套地面批次不画、阴影贴图不更新；相机在地面时大厅批次不画（`campus-level.js` 的 `updateVisibility`）。梯井两头都看得见，始终绘制。
 - 树木在 GLB 里是实例，但几乎每棵树都是独立网格，实例化省不了绘制调用；加载时由 `bakeInstancedScenery` 并成每种材质每 128 米一个网格（约 20 个），文件体积不变。
 - 太阳阴影贴图隔帧重画。约两百个静态投影网格在加载时并成两个只在阴影通道绘制的网格（`buildShadowProxies`，按材质的正反面设置分组；透明度裁切的仍各自投影），阴影贴图与合并前逐像素一致。

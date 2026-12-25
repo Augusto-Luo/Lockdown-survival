@@ -23,6 +23,10 @@ MAIN_RUNTIME_DIR = REPO / "public/campus"
 # LOCKDOWN_RUNTIME_DIR (absolute, or relative to the repo) redirects an export to a scratch folder
 RUNTIME_DIR = (REPO / os.environ["LOCKDOWN_RUNTIME_DIR"]).resolve() if os.environ.get("LOCKDOWN_RUNTIME_DIR") \
     else MAIN_RUNTIME_DIR
+# The model as exported, before scripts/diet-map.mjs slims it into RUNTIME_DIR/campus.glb. It is the
+# source of the bullet geometry and is never shipped: it stays beside the blends, or beside a scratch
+# export. scripts/export-ballistics.py and scripts/diet-map.mjs look for it in the same place.
+MODEL_SOURCE = (RUNTIME_DIR if os.environ.get("LOCKDOWN_RUNTIME_DIR") else SOURCE_DIR) / "campus.full.glb"
 
 OFFSET_X = 95.0
 OFFSET_Y = 75.0

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { Group } from "../src/vendor/three-r180.js";
 import { addCampusOriginalSolids, createCampusFloorQuery, createCampusGroundField, createCampusRaidPoints } from "../src/world/campus-level.js";
 import { createCampusPhysics, insidePolygon } from "../src/world/campus-physics.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 import { formationFits, isSafeGroundPoint, placeSquad } from "../src/raid/spawning.js";
 import { mountContainer } from "../src/raid/container-models.js";
 import { REGIONS } from "../src/world/regions.js";
@@ -105,8 +106,9 @@ test("each region has an insertion and appropriately stocked searchable fixtures
   assert.equal(zoneRisk({ x: 500, z: 500, y: 0 }), 0);
 });
 
-test("every original raid point is safe and reachable from every spawn", (t) => {
-  const physics = createCampusPhysics({}, map, asset("ballistic.json"));
+test("every original raid point is safe and reachable from every spawn", async (t) => {
+  const ballistic = await decodeBallistic(readFileSync(new URL("../public/campus/ballistic.bin", import.meta.url)));
+  const physics = createCampusPhysics({}, map, ballistic);
   physics.nav.build();
   for (const point of [...playerStarts, ...gates, ...hall, ...lootPoints]) {
     assert.ok(isSafeGroundPoint(physics, point.pos), point.label || point.id);

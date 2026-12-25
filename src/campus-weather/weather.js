@@ -1,14 +1,18 @@
 // Campus rain and material study, integrated with the existing FPS renderer.
 // Reuses its sky, light and environment; rain/splashes use one instanced draw each.
 import { createPuddleReflection } from "./puddle-reflection.js";
+import {
+  isGlassName,
+  isGroundName,
+  isLeafName,
+  isPaintedFacadeName,
+} from "./material-kinds.js";
 
 const FIELD_SIZE = 320;
 const MAX_SHELTERS = 64;
 
 function isGroundMaterial(material) {
-  return /^WET_|asphalt|沥青|道路|步道|地面|road|path|pavement/i.test(
-    material?.name || "",
-  );
+  return isGroundName(material?.name);
 }
 
 const noiseGLSL = `
@@ -361,7 +365,7 @@ export function createWeather({
     // Rain only darkens and glosses it a little; no runoff streaks or grime.
     const recipePaint = material.userData.weatherProfile === "recipe";
     const paintedFacade =
-      /酸性绿|酸性橙|钴蓝/.test(name) &&
+      isPaintedFacadeName(name) &&
       !isGround &&
       !authoredCoating &&
       !recipePaint;
@@ -374,12 +378,12 @@ export function createWeather({
       material.envMapIntensity = 0.55;
       return;
     }
-    if (/LEAF_|leaf|leaves|foliage|树叶/i.test(name)) {
+    if (isLeafName(name)) {
       material.roughness = 0.88;
       material.envMapIntensity = 0.45;
       return;
     }
-    if (/GLASS_|glass|玻璃/i.test(name)) {
+    if (isGlassName(name)) {
       material.roughness = 0.19;
       material.metalness = 0.48;
       material.envMapIntensity = 1.5;
@@ -387,6 +391,10 @@ export function createWeather({
       return;
     }
     material.envMapIntensity = isGround ? 1.5 : 0.75;
+    // scripts/diet-map.mjs merged materials that differed only in colour, roughness and metalness.
+    // The colour is a vertex colour; the other two ride in the _pbr attribute and multiply the
+    // material's own factors, which the diet set to one.
+    const vertexPBR = !!material.userData.vertexPBR;
     const oldCompile = material.onBeforeCompile;
     const oldCache = material.customProgramCacheKey?.bind(material);
     material.onBeforeCompile = (shader) => {
@@ -398,7 +406,7 @@ export function createWeather({
       );
       shader.vertexShader = shader.vertexShader.replace(
         "#include <common>",
-        "#include <common>\nvarying vec3 vCwWorld;varying vec3 vCwNormal;",
+        `#include <common>\nvarying vec3 vCwWorld;varying vec3 vCwNormal;${vertexPBR ? "attribute vec4 _pbr;varying vec2 vCwPbr;" : ""}`,
       );
       shader.vertexShader = shader.vertexShader.replace(
         "#include <worldpos_vertex>",
@@ -411,12 +419,14 @@ export function createWeather({
           cwWorld=instanceMatrix*cwWorld;
         #endif
         vCwWorld=(modelMatrix*cwWorld).xyz;
-        vCwNormal=inverseTransformDirection(transformedNormal,viewMatrix);`,
+        vCwNormal=inverseTransformDirection(transformedNormal,viewMatrix);
+        ${vertexPBR ? "vCwPbr=_pbr.xy;" : ""}`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <common>",
         `#include <common>
         varying vec3 vCwWorld,vCwNormal;uniform float cwTime,cwWet,cwRain;uniform sampler2D cwField;uniform vec4 cwBounds;
+        ${vertexPBR ? "varying vec2 vCwPbr;" : ""}
         ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight;" : ""}
         ${noiseGLSL}`,
       );
@@ -453,9 +463,15 @@ export function createWeather({
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
+        ${vertexPBR ? "roughnessFactor*=vCwPbr.x;" : ""}
         roughnessFactor=mix(roughnessFactor,${isGround ? ".24" : authoredCoating ? "max(.28,roughnessFactor*.82)" : recipePaint ? "max(.3,roughnessFactor*.8)" : ".47"},cwWetHere);
         ${isGround ? "roughnessFactor=mix(roughnessFactor,.065,cwPool);" : ""}`,
       );
+      if (vertexPBR)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <metalnessmap_fragment>",
+          "#include <metalnessmap_fragment>\nmetalnessFactor*=vCwPbr.y;",
+        );
       if (isGround)
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <normal_fragment_maps>",
@@ -489,7 +505,7 @@ export function createWeather({
         );
     };
     material.customProgramCacheKey = () =>
-      `${oldCache?.() || ""}:campus-weather-v4:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}`;
+      `${oldCache?.() || ""}:campus-weather-v4:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}`;
     material.needsUpdate = true;
   }
   function applyMaterials(root) {

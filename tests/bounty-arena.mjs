@@ -4,6 +4,7 @@ import { PerspectiveCamera, Scene, Vector3 } from "../src/vendor/three-r180.js";
 import { createEnemies } from "../src/enemies/enemies.js";
 import { createCombat } from "../src/combat/combat.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 import { attachBakedNav, addCampusOriginalSolids, createCampusFloorQuery, createCampusGroundField,
   createCampusRaidPoints } from "../src/world/campus-level.js";
 import { createEventBus } from "../src/core/events.js";
@@ -42,7 +43,7 @@ export async function campus(seed) {
   const map = JSON.parse(text), nav = asset('nav.bin');
   attachBakedNav(map, text, nav.buffer.slice(nav.byteOffset, nav.byteOffset + nav.byteLength));
   addCampusOriginalSolids(map);
-  context.physics = createCampusPhysics(context, map, JSON.parse(asset('ballistic.json')));
+  context.physics = createCampusPhysics(context, map, await decodeBallistic(asset('ballistic.bin')));
   context.physics.build();
   const floors = createCampusFloorQuery(map, map.bounds);
   const { playerStarts, lootPoints, gates, shafts, hall } = createCampusRaidPoints(floors);

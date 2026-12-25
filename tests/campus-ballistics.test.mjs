@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Vector3 } from "../src/vendor/three-r180.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
+import { decodeBallistic } from "../src/world/ballistic-data.js";
 
 const asset = (name) => JSON.parse(readFileSync(new URL(`../public/campus/${name}`, import.meta.url), "utf8"));
 
 const map = asset("map.json");
-const ballistic = asset("ballistic.json");
+const ballistic = await decodeBallistic(readFileSync(new URL("../public/campus/ballistic.bin", import.meta.url)));
 
 test("original visible geometry covers the whole campus, not just the scrapyard", () => {
   const min = [Infinity, Infinity, Infinity];
