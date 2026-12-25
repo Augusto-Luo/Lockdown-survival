@@ -207,6 +207,9 @@ async function createWeapon(context) {
       reload: null,
       burst: 0,
       burstQueue: 0,
+      // charge weapons: 0..1, and whether the trigger that built it is still down
+      charge: 0,
+      charging: !1,
       lastShot: -9,
       bloom: 0,
       heat: 0,
@@ -383,6 +386,8 @@ async function createWeapon(context) {
                   : "idle",
     },
     ads: { get: () => k.adsE },
+    // A charge weapon's coil, 0..1 (1 = ready to let go); null for every other gun.
+    charge: { get: () => (cur().def.charge ? k.charge : null) },
     spread: { get: () => Math.max(cur().def.pelletCone || 0, k.spreadS * lerp(cur().def.spreadHip, cur().def.spreadAds, k.adsE)) },
     info: {
       get: () => {
@@ -400,7 +405,15 @@ async function createWeapon(context) {
     },
   });
 
+  // The coil lets go of what it held (death, a reset): no shot, and the hum stops.
+  function dropCharge() {
+    if (!(k.charge > 0) && !k.charging) return;
+    ((k.charge = 0), (k.charging = !1));
+    context.events.emit("weapon:charge", { weapon: null, level: 0, phase: "end" });
+  }
+
   function _e() {
+    dropCharge();
     k.carry = [k.primary, null];
     for (let s of slots) {
       ((s.ammo = s.def.magSize),
@@ -424,6 +437,8 @@ async function createWeapon(context) {
       reload: null,
       burst: 0,
       burstQueue: 0,
+      charge: 0,
+      charging: !1,
       lastShot: -9,
       bloom: 0,
       heat: 0,
@@ -628,10 +643,10 @@ async function createWeapon(context) {
       } catch {}
       (ut && ut.point ? Ne.copy(ut.point) : Ne.copy(Ie).addScaledVector(ze, def.range),
         Re(We),
-        nn && nn.tracer && nn.tracer(We, Ne));
+        nn && nn.tracer && nn.tracer(We, Ne, def.tracer));
     }
     (nn &&
-      (nn.tracer && nn.tracer(We, Ne),
+      (nn.tracer && nn.tracer(We, Ne, def.tracer),
       nn.shell &&
         (Pe(Te.fromArray(s.model.anchors.eject).applyMatrix4(s.root.matrix).toArray(), dt),
         xe
@@ -641,7 +656,7 @@ async function createWeapon(context) {
         nn.shell(dt, xe))),
       context.render &&
         context.render.lightPool &&
-        context.render.lightPool.flash(We, 16756832, 45, 9, 0.05),
+        context.render.lightPool.flash(We, def.flashColor || 16756832, def.charge ? 80 : 45, def.charge ? 14 : 9, def.charge ? 0.09 : 0.05),
       context.events.emit("weapon:fire", {
         origin: Ie,
         dir: ze,
@@ -686,6 +701,7 @@ async function createWeapon(context) {
       be = context.input;
     if (!we || !be || !we.alive) {
       ((k.prevFire = !1), cur().flash.visible = !1);
+      dropCharge();
       return;
     }
     k.t += Me;
@@ -800,6 +816,31 @@ async function createWeapon(context) {
     if (def.burst > 1 && pt && bt && k.burstQueue <= 0 && s.ammo > 0)
       k.burstQueue = Math.min(def.burst, s.ammo);
     let triggerNow = def.burst > 1 ? k.burstQueue > 0 || (pt && !s.ammo) : def.auto ? Oe : pt;
+    if (def.charge) {
+      // Hold to charge, keep holding to keep it, let go to fire. Anything that takes the gun
+      // away (a reload, a switch, a sprint, a ladder) drops the charge without a shot.
+      let building = bt && Oe && s.ammo > 0 && k.cooldown <= 0,
+        was = k.charge,
+        phase = "hold";
+      if (building) {
+        ((k.charge = Math.min(1, k.charge + Me / def.charge.time)), (k.charging = !0));
+        was <= 0 && (phase = "start");
+        was < 1 && k.charge >= 1 && ((phase = "full"), (k.bump.v += 0.22));
+      } else {
+        if (k.charging && k.charge >= 1 && bt && !be.fire && s.ammo > 0)
+          (Be(), (k.cooldown = def.charge.recover), (k.charge = 0), (phase = "fire"));
+        else k.charge = Math.max(0, k.charge - Me / def.charge.bleed);
+        k.charging = !1;
+        phase !== "fire" && (phase = k.charge > 0 ? "bleed" : "end");
+      }
+      (was > 0 || k.charge > 0) &&
+        context.events.emit("weapon:charge", { weapon: def.id, level: k.charge, phase });
+      // a charged coil hums in the hands
+      k.charge > 0 &&
+        ((k.kR.v += Math.sin(k.t * 83) * 0.3 * k.charge * Me * 60),
+        (k.kP.v += Math.sin(k.t * 61) * 0.12 * k.charge * Me * 60));
+      triggerNow = pt && !s.ammo; // an empty coil still clicks and calls for the reload
+    } else dropCharge(); // switched away with a charge on the coil
     if (bt && triggerNow)
       if (s.ammo > 0) {
         let Je = 0;
@@ -906,7 +947,7 @@ async function createWeapon(context) {
     (ce.flash && ((k.flashT = k.flashDur = 0.05), (Hn.uSeed.value = 3.7)),
       (k.flashT -= Me),
       (Hn.uInt.value = k.flashT > 0 ? 9.5 * Math.sqrt(Math.max(0, k.flashT / k.flashDur)) : 0),
-      (Hn.uHeat.value = clamp((k.heat - 0.45) / 0.8, 0, 1) * 2.2),
+      (Hn.uHeat.value = Math.max(clamp((k.heat - 0.45) / 0.8, 0, 1) * 2.2, def.charge ? k.charge * k.charge * 1.7 : 0)),
       (s.flash.visible = Hn.uInt.value > 0 || Hn.uHeat.value > 0.02));
 
     // bolt/charging handle: reload rack beats the bolt-action cycle

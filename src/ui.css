@@ -2711,6 +2711,3 @@ button.inv-cell:hover { transform: translateY(-1px); }
 
 /* ---------- 3v3: two squadmate rows in the contract block (src/ui/bounty-hud.js) ----------
    Layout only; the rows themselves are styled as .bh-mate in src/ui/marathon.css. */
-.bh-mates { display: grid; }
-.bh-mates:empty { display: none; }
-.bh-mates .bh-mate + .bh-mate { margin-top: 8px; }

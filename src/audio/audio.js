@@ -1,7 +1,7 @@
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
 import { WEAPON_SOUND_BY_ID, relationOf, shotSound } from "./combat-sounds.js";
-import { MATCH_SCENES, SCENE_MIX, SCORE_STEMS, sceneMix } from "./score.js";
+import { BOOT_CUE, MATCH_SCENES, SCENE_MIX, SCORE_STEMS, sceneMix } from "./score.js";
 
 function o_(i, e, t) {
   let n = Array.isArray(e) ? e : [e];
@@ -80,6 +80,7 @@ var Iv = {
 };
 
 var tC = new Set([
+  "deploy_boot",
   "thunder",
   "foghorn",
   "objective",
@@ -132,6 +133,7 @@ var nC = [
   "hound_step",
   "ui_click",
   "ui_hover",
+  "deploy_boot",
   "sea",
   "rain_interior",
   "relay_hum",
@@ -939,6 +941,9 @@ function u_(i, e, t) {
         }
       });
   };
+  // The charge weapon's coil: one loop whose pitch and level follow the charge.
+  let coil = null,
+    coilAt = 0;
   (ln("weapon:fire", (ev) => {
     ((I = (I + 1) & 3),
       ze(WEAPON_SOUND_BY_ID[ev.weapon] || "rifle_shot", {
@@ -958,6 +963,18 @@ function u_(i, e, t) {
         gain: 0.9,
       }),
     ),
+    ln("weapon:charge", (ev) => {
+      coilAt = e.currentTime;
+      if (ev.phase === "end" || ev.phase === "fire" || !(ev.level > 0)) {
+        (coil && coil.stop(0.05), (coil = null));
+        return;
+      }
+      (coil && coil.alive) ||
+        (coil = Be("coil_hum", { gain: 0, pitch: 0.5, bus: "near", fade: 26, offset: 0 }));
+      (coil.setGain(0.2 + 0.8 * ev.level),
+        coil.setPitch(0.5 + 1.1 * ev.level * ev.level),
+        ev.phase === "full" && ze("coil_full", { jitter: 0 }));
+    }),
     ln("weapon:reload", (te) => {
       te.phase === "magout"
         ? ze("reload_magout")
@@ -1071,8 +1088,8 @@ function u_(i, e, t) {
         jitter: 0.06,
       });
     }),
-    ln("player:jump", () =>
-      ze("jump", {
+    ln("player:jump", (te) =>
+      ze("jump", te?.air ? { gain: 1, pitch: 1.4 } : {
         gain: 0.8,
       }),
     ),
@@ -1293,6 +1310,11 @@ function u_(i, e, t) {
         jitter: 0.1,
       });
     }),
+    // The level is ready under the deployment sequence: the start-up phrase, timed so that its
+    // stab lands as the controls go live (`lead` seconds from now).
+    ln("deploy:boot", (te) =>
+      ze("deploy_boot", { gain: 1, jitter: 0, delay: Math.max(0, (te?.lead ?? BOOT_CUE.hit) - BOOT_CUE.hit) }),
+    ),
     ln("ui:click", () => ze("ui_click")),
     ln("ui:hover", () => ze("ui_hover")),
     ln("game:state", (te) => {
@@ -1362,6 +1384,8 @@ function u_(i, e, t) {
   }
   function lu(te) {
     te = Math.min(Math.max(+te || 0, 0), 0.25);
+    // nothing has reported the coil for a while (a pause, a menu): it does not hum on its own
+    coil && e.currentTime - coilAt > 0.3 && (coil.stop(0.08), (coil = null));
     let he = i.camera,
       pe = e.listener;
     if (he && he.matrixWorld) {

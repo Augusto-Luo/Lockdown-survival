@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MATCH_SCENES, SCENE_MIX, SCORE, SCORE_STEMS, sceneMix } from "../src/audio/score.js";
+import { BOOT_CUE, MATCH_SCENES, SCENE_MIX, SCORE, SCORE_STEMS, sceneMix } from "../src/audio/score.js";
 import { Go } from "../src/audio/library.js";
 import { ao } from "../src/audio/synthesis.js";
 
@@ -54,11 +54,36 @@ test("looting is silent, the chase builds, and a firefight adds rhythm only insi
 });
 
 test("every broadcast and result cue is registered, finite and short", () => {
-  for (const id of ["cue_info", "cue_own", "cue_hot", "cue_hunt", "cue_alarm", "cue_mate_down", "complete", "death", "objective"]) {
+  for (const id of ["cue_info", "cue_own", "cue_hot", "cue_hunt", "cue_alarm", "cue_mate_down", "deploy_boot", "complete", "death", "objective"]) {
     assert.equal(typeof Go[id]?.gen, "function", `${id} is not registered`);
     const [data] = render(id, 8000);
     assert.ok(data.length / 8000 < 6, `${id} is too long`);
     assert.ok(data.every(Number.isFinite), `${id} contains invalid samples`);
     assert.ok(data.some((value) => Math.abs(value) > 0.01), `${id} is silent`);
   }
+});
+
+test("the start-up phrase swells into its stab, breaks up on the way, and fits the hand-over", async () => {
+  const { DEPLOY } = await import("../src/ui/deploy-intro.js");
+  // the stab falls when the controls go live: the gap between the level being ready and that moment
+  assert.ok(Math.abs(BOOT_CUE.hit - (DEPLOY.dissolve - DEPLOY.hold)) < 0.02);
+  const sr = 16000, [data] = render("deploy_boot", sr);
+  assert.ok(Math.abs(data.length / sr - BOOT_CUE.seconds) < 0.01);
+  const rms = (from, to) => {
+    let sum = 0;
+    const a = Math.round(from * sr), b = Math.round(to * sr);
+    for (let i = a; i < b; i++) sum += data[i] * data[i];
+    return Math.sqrt(sum / (b - a));
+  };
+  // a crescendo: each third of the build is louder than the one before, and the stab tops them all
+  const third = BOOT_CUE.hit / 3, parts = [0, 1, 2].map((index) => rms(index * third, (index + 1) * third));
+  assert.ok(parts[1] > parts[0] * 1.3 && parts[2] > parts[1] * 1.3, parts.map((v) => v.toFixed(3)).join(" < "));
+  assert.ok(rms(BOOT_CUE.hit, BOOT_CUE.hit + 0.15) > parts[2] * 1.2);
+  // the glitches: a dead hole in the build, and a stutter that repeats a slice sample for sample
+  const hole = data.slice(Math.round(0.62 * sr), Math.round(0.64 * sr));
+  assert.ok(hole.every((value) => value === 0));
+  const size = Math.round(0.027 * sr), from = Math.round(0.46 * sr);
+  for (let i = 0; i < size; i++) assert.equal(data[from + size + i], data[from + i]);
+  // it ends in silence, not on a step
+  assert.ok(rms(BOOT_CUE.seconds - 0.05, BOOT_CUE.seconds) < 0.01);
 });

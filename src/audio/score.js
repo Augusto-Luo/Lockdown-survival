@@ -385,3 +385,70 @@ export function mateDownCue(sr, random) {
   [81, 77, 72].forEach((n, index) => Se(out, pluck(sr, random, n, 0.12, 3000), index * 0.14, 0.6, sr));
   return out;
 }
+
+// The match is about to be handed over: a start-up phrase for the second between the level being
+// ready and the controls going live. It comes in broken (crushed to a few bits, stuttering, one
+// note a semitone out, a hole in the middle) and gets louder and cleaner as it climbs D minor,
+// until a stab lands with the first frame of the match and repeats twice as a corrupted echo.
+// BOOT_CUE.hit is when the stab falls, in seconds from the start of the sound.
+export const BOOT_CUE = Object.freeze({ hit: 0.93, seconds: 2.4 });
+export function* bootCue(sr, random) {
+  const out = St(sr, BOOT_CUE.seconds), build = St(sr, BOOT_CUE.hit), length = build.length;
+  // the climb: each step shorter, brighter and louder than the one before
+  let when = 0.015, gap = 0.19;
+  [50, 57, 62, 65, 69, 72, 74, 77, 81, 86].forEach((n, index, steps) => {
+    const k = index / (steps.length - 1), slip = index === 3 ? -1 : 0;
+    Se(build, pluck(sr, random, n + slip, 0.14, 1400 + 3800 * k), when, 0.2 + 0.62 * Math.pow(k, 1.25), sr);
+    if (slip) Se(build, pluck(sr, random, n, 0.1, 2400), when + gap * 0.5, 0.3, sr); // put right
+    when += gap;
+    gap = Math.max(0.045, gap * 0.8);
+  });
+  yield;
+  // a noise riser sweeping up under it, chopped into thirty-seconds with cells missing
+  const riser = new Float32Array(length);
+  let low = 0, band = 0, phase = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / length, swell = Math.pow(t, 1.4), f = 2 * Math.sin((Math.PI * Math.min(sr * 0.16, 300 + 5200 * t * t)) / sr);
+    low += f * band;
+    band += f * (random() * 2 - 1 - low - 0.4 * band);
+    phase += (38 + 44 * t) / sr;
+    riser[i] = band * swell * 0.6 + Math.sin(TAU * phase) * swell * 0.9;
+  }
+  const cell = Math.round(sr * 0.031);
+  for (let from = 0; from < length * 0.86; from += cell) if (random() < 0.3) riser.fill(0, from, Math.min(length, from + cell));
+  Se(build, riser, 0, 0.55, sr);
+  // sample-and-hold and a coarse quantiser that both let go as the phrase climbs
+  let held = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / length, every = Math.max(1, Math.round(9 * Math.pow(1 - t, 1.5))), levels = 9 + 300 * t * t;
+    if (i % every === 0) held = Math.round(build[i] * levels) / levels;
+    build[i] = held;
+  }
+  // three buffer stutters, tighter each time, and one hole
+  for (const [start, slice, repeats] of [[0.2, 0.036, 3], [0.46, 0.027, 4], [0.72, 0.018, 5]]) {
+    const from = Math.round(start * sr), size = Math.round(slice * sr);
+    for (let r = 1; r <= repeats; r++) for (let i = 0; i < size && from + r * size + i < length; i++) build[from + r * size + i] = build[from + i];
+  }
+  build.fill(0, Math.round(0.615 * sr), Math.round(0.645 * sr));
+  Se(out, build, 0, 0.85, sr);
+  yield;
+  // the stab: D minor over a low thump, with a tick on top
+  const hit = BOOT_CUE.hit;
+  for (const n of [38, 50, 57, 62, 65, 69]) {
+    Se(out, note(sr, hz(n), random, {
+      seconds: 0.16, attack: 0.002, decay: 0.3, sustain: 0.5, release: 1, detune: 0.008, voices: 3, square: n < 50 ? 0.5 : 0.15,
+      cutoff: 500, sweep: 5200, sweepTime: 0.25, q: 1.6,
+    }), hit, n < 50 ? 0.5 : 0.3, sr);
+    yield;
+  }
+  Se(out, ei(sr, 0.7, 120, 36, 0.07, 0.26, 0.002), hit, 1, sr);
+  Se(out, at(sr, random, 0.05, 0.008, { hp: Math.min(5000, sr * 0.3) }), hit, 0.4, sr);
+  // its first 70 ms come back twice, each copy held longer between samples
+  const head = out.slice(Math.round(hit * sr), Math.round((hit + 0.07) * sr));
+  for (const [delay, gain, every] of [[0.21, 0.42, 5], [0.39, 0.26, 10]]) {
+    const echo = Float32Array.from(head);
+    for (let i = 0; i < echo.length; i++) echo[i] = echo[i - (i % every)];
+    Se(out, echo, hit + delay, gain, sr);
+  }
+  return Wo(out, 1.5);
+}

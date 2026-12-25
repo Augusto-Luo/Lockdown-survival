@@ -573,7 +573,7 @@ export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {},
     const canvas = root.querySelector("canvas"), g = canvas.getContext("2d"), say = root.querySelector(".dp-say"), button = root.querySelector(".dp-abort");
     const quiet = Boolean(still());
     const S = deploySet({ ...info, dpr: 1 });
-    const state = { t: from, committed: false, released: false, live: false, last: 0, shown: -1, solid: null, solidSeen: false, done: null, onLive: null };
+    const state = { t: from, committed: false, released: false, live: false, last: 0, shown: -1, solid: null, solidSeen: false, done: null, onLive: null, onClock: null, anchor: null, since: 0, releasedAt: 0 };
     const waitSolid = new Promise((ok) => { state.solid = ok; }), waitDone = new Promise((ok) => { state.done = ok; });
     const fit = () => {
       S.dpr = Math.min(1.5, window.devicePixelRatio || 1);
@@ -598,10 +598,19 @@ export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {},
     const frame = { id: 0 };
     const step = (stamp) => {
       // a long frame (the level deploying) does not skip the picture ahead
-      const dt = state.last ? Math.min(0.1, (stamp - state.last) / 1000) : 0;
+      const raw = state.last ? (stamp - state.last) / 1000 : 0, dt = Math.min(0.1, raw);
       state.last = stamp;
-      const limit = !state.committed ? D.zero - 0.001 : !state.released ? D.hold : Infinity;
+      const limit = !state.committed ? D.zero - 0.001 : !state.anchor ? D.hold : Infinity; // held until the clock is pinned
       state.t = Math.min(limit, state.t + dt);
+      // Released: the level is there. Its first frames are the costly ones, so the clock is pinned
+      // to wall time only once a frame has come through at an ordinary pace (or 0.6 s have gone);
+      // onClock gets the time left until the controls go live, and the start-up phrase is laid
+      // against that. From there the picture keeps wall time, so the two land together.
+      if (state.released && !state.anchor && (++state.since > 1 && raw < 0.1 || stamp - state.releasedAt > 600)) {
+        state.anchor = { t: state.t, stamp };
+        state.onClock?.(Math.max(0, (quiet ? D.breakAt : D.dissolve) - state.t));
+      }
+      if (state.anchor) state.t = Math.max(state.t, state.anchor.t + (stamp - state.anchor.stamp) / 1000);
       const t = state.t, left = Math.max(0, Math.ceil(D.zero - t - 1e-6));
       if (!state.committed && left !== state.shown) {
         state.shown = left;
@@ -624,7 +633,7 @@ export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {},
       if (t >= (quiet ? D.breakAt : D.end)) { const done = state.done; dispose(); done(); return; }
       frame.id = requestAnimationFrame(step);
     };
-    run = { root, frame, timers: [], onKey, fit, state, waitSolid, waitDone, button, set: S, say };
+    run = { root, frame, timers: [], onKey, fit, state, waitSolid, waitDone, button, set: S, say, quiet };
     button.addEventListener("click", abort);
     addEventListener("keydown", onKey, true);
     addEventListener("resize", fit);
@@ -665,13 +674,16 @@ export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {},
       if (run.set.load?.label !== label) run.say.textContent = `正在载入战区：${label}`;
       run.set.load = { label, k };
     },
-    // The level is ready under the colour. onLive runs when the break starts to uncover it;
+    // The level is ready under the colour. onClock(seconds) runs once, when the time left until
+    // the controls go live is known; onLive runs when the break starts to uncover it;
     // resolves when the sequence is gone.
-    release(onLive) {
+    release(onLive, onClock) {
       if (!run) { onLive?.(); return Promise.resolve(); }
       const { state, timers, waitDone } = run;
       state.onLive = onLive;
+      state.onClock = onClock;
       state.released = true;
+      state.releasedAt = performance.now();
       // with no frames (a hidden page) the match still starts, and the sequence still ends
       timers.push(setTimeout(() => {
         if (!run || run.state !== state) return;

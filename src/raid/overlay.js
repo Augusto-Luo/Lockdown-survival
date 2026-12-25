@@ -65,6 +65,7 @@ export function createRaidOverlay(context, {
   const armorText = q(".r-armor b");
   const skillName = q(".r-skill-name");
   const skillState = q(".r-skill-state");
+  const bandageSlot = q(".r-bandage-count").closest(".r-slot"), armorKitSlot = q(".r-armor-kit-count").closest(".r-slot");
   const skillSlot = q(".r-skill-slot");
   const skillMeter = q(".r-slot-meter i");
   const bandageCount = q(".r-bandage-count");
@@ -570,11 +571,13 @@ export function createRaidOverlay(context, {
         if (panelOpen() && !drag) renderAll();
       }
       skillName.textContent = view.skillName || view.skillText || "";
-      skillState.textContent = view.skillReady ? "READY // 就绪" : `RECHARGE ${Math.ceil(view.skillCooldown || 0)}s`;
+      skillState.textContent = view.skillReady ? "" : String(Math.ceil(view.skillCooldown || 0));
       skillSlot.classList.toggle("ready", view.skillReady);
       skillMeter.style.width = `${Math.max(0, Math.min(1, view.skillRatio ?? (view.skillReady ? 1 : 0))) * 100}%`;
       bandageCount.textContent = `×${view.bandages || 0}`;
       armorKitCount.textContent = `×${view.armorKits || 0}`;
+      bandageSlot.classList.toggle("empty", !view.bandages);
+      armorKitSlot.classList.toggle("empty", !view.armorKits);
       packEl.textContent = view.packText;
       promptEl.textContent = view.prompt || "";
       const center = q(".r-center");

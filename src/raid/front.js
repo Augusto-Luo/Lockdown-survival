@@ -315,7 +315,7 @@ function createFront(context, { loadWorld }) {
       await intro.release(() => {
         go();
         landed();
-      });
+      }, (lead) => events.emit("deploy:boot", { lead })); // the start-up phrase (audio/score.js)
     })();
   }
 

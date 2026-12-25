@@ -7,12 +7,17 @@ const mix = (target, source, time, gain, sr) => Se(target, source, time, gain, s
 
 function ballistic(kind) {
   return (sr, random, variant) => {
-    const seconds = { shotgun: 0.64, energy: 0.5, volley: 0.48, burst: 0.3, smg: 0.3, pistol: 0.34 }[kind] || 0.44;
+    const seconds = { shotgun: 0.64, energy: 1.05, volley: 0.48, burst: 0.3, smg: 0.3, pistol: 0.34 }[kind] || 0.44;
     const out = buffer(sr, seconds);
     if (kind === "energy") {
-      mix(out, ei(sr, 0.26, 1750 + variant * 90, 130, 0.035, 0.17, 0.001), 0, 0.75, sr);
-      mix(out, dn(sr, 0.32, [[940, 0.045, 0.5], [1880, 0.07, 0.3], [3760, 0.04, 0.24]], random), 0.018, 0.55, sr);
-      mix(out, at(sr, random, 0.22, 0.022, { bp: 4300, q: 1.4 }), 0.012, 0.7, sr);
+      // A coil letting go of a full charge: a crack, a zap falling four octaves, a chest thump
+      // and a ringing rail behind it.
+      mix(out, at(sr, random, 0.02, 0.003, { hp: 3800 }), 0, 1.2, sr);
+      mix(out, ei(sr, 0.4, 2900 + variant * 120, 95, 0.05, 0.2, 0.0008), 0, 0.85, sr);
+      mix(out, ei(sr, 0.55, 120, 34, 0.06, 0.24, 0.002), 0.004, 1.25, sr);
+      mix(out, dn(sr, 0.7, [[620, 0.22, 0.42], [1240, 0.16, 0.3], [1860, 0.12, 0.2], [3720, 0.06, 0.16]], random), 0.02, 0.5, sr);
+      mix(out, at(sr, random, 0.6, 0.13, { hp: 240, lp: 3200, att: 0.006 }), 0.03, 0.55, sr);
+      mix(out, at(sr, random, 0.3, 0.03, { bp: 5200, q: 1.6 }), 0.012, 0.5, sr);
     } else {
       const crack = { smg: 0.42, pistol: 0.7, burst: 0.58, volley: 0.82 }[kind] || 0.88;
       mix(out, KR(sr, random, variant), 0, crack, sr);
@@ -127,7 +132,33 @@ function humanDown(sr, random, variant) {
   return Wo(out, 1.1);
 }
 
+// The coil's hum while it charges, a seamless half-second loop: every partial runs a whole
+// number of cycles, so the mixer can bend its pitch and level with the charge.
+function coilHum(sr) {
+  const seconds = 0.5, out = buffer(sr, seconds), n = Math.round(sr * seconds);
+  const partials = [[110, 0.5], [220, 0.34], [330, 0.2], [440, 0.26], [880, 0.2], [1760, 0.1], [2640, 0.06]];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    let value = 0;
+    for (const [freq, gain] of partials) value += Math.sin(Math.PI * 2 * freq * t) * gain;
+    // a 24 Hz flutter and a slower 6 Hz swell, both periodic over the loop
+    out[i] = value * (0.72 + 0.2 * Math.sin(Math.PI * 2 * 24 * t) + 0.08 * Math.sin(Math.PI * 2 * 6 * t));
+  }
+  return Wo(out, 1.6);
+}
+
+// The coil is full: a relay snaps shut and a high pip confirms it.
+function coilFull(sr, random) {
+  const out = buffer(sr, 0.3);
+  mix(out, at(sr, random, 0.012, 0.002, { hp: 3000 }), 0, 0.8, sr);
+  mix(out, ei(sr, 0.22, 2640, 2640, 0.01, 0.07, 0.001), 0.004, 0.5, sr);
+  mix(out, ei(sr, 0.22, 3960, 3960, 0.01, 0.05, 0.001), 0.03, 0.3, sr);
+  return out;
+}
+
 export const COMBAT_SOUND_GENERATORS = {
+  coil_hum: coilHum,
+  coil_full: coilFull,
   shot_ar: ballistic("ar"),
   shot_smg: ballistic("smg"),
   shot_burst: ballistic("burst"),
@@ -161,6 +192,8 @@ export const WEAPON_SOUND_BY_ID = {
 };
 
 export const COMBAT_SOUND_LIBRARY = {
+  coil_hum: { peak: 0.5, n: 1, loop: 1 },
+  coil_full: { bus: "near", peak: 0.5, max: 1, pri: 8, n: 1 },
   shot_ar: { bus: "near", peak: 0.95, max: 5, pri: 9, n: 4 },
   shot_smg: { bus: "near", peak: 0.8, max: 6, pri: 9, n: 4 },
   shot_burst: { bus: "near", peak: 0.86, max: 5, pri: 9, n: 4 },
@@ -168,7 +201,7 @@ export const COMBAT_SOUND_LIBRARY = {
   shot_dmr: { bus: "near", peak: 0.98, max: 4, pri: 10, n: 3 },
   shot_shotgun: { bus: "near", peak: 0.98, max: 3, pri: 10, n: 3 },
   shot_pistol: { bus: "near", peak: 0.92, max: 3, pri: 9, n: 3 },
-  shot_energy: { bus: "near", peak: 0.88, max: 4, pri: 9, n: 3 },
+  shot_energy: { bus: "near", peak: 1, max: 3, pri: 10, n: 3 },
   human_step: { bus: "world", peak: 0.62, max: 5, pri: 3, n: 4, ref: 5, roll: 0.75 },
   human_gear: { bus: "world", peak: 0.28, max: 4, pri: 2, n: 4, ref: 4, roll: 0.8 },
   human_radio: { bus: "world", peak: 0.48, max: 3, pri: 6, n: 3, ref: 8, roll: 0.55 },

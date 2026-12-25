@@ -49,7 +49,7 @@ import {
 import { COMBAT_SOUND_GENERATORS, COMBAT_SOUND_LIBRARY } from "./combat-sounds.js";
 import { Q8, eC } from "./music.js";
 import {
-  SCORE, alarmCue, arpStem, bassStem, drumStem, hotCue, huntCue, infoCue, lostCue, mateDownCue, ownCue, padStem, pulseStem, wonCue,
+  SCORE, alarmCue, arpStem, bassStem, bootCue, drumStem, hotCue, huntCue, infoCue, lostCue, mateDownCue, ownCue, padStem, pulseStem, wonCue,
 } from "./score.js";
 
 var ki = 44100;
@@ -630,6 +630,16 @@ var Go = {
     bus: "music",
     max: 1,
     pri: 9,
+  },
+  // The start-up phrase under the last second of the deployment sequence (score.js, bootCue).
+  deploy_boot: {
+    gen: bootCue,
+    n: 1,
+    sr: Xn,
+    peak: 0.72,
+    bus: "music",
+    max: 1,
+    pri: 10,
   },
   cue_mate_down: {
     gen: mateDownCue,

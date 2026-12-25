@@ -158,7 +158,7 @@ test("real trigger updates produce clearly different automatic fire rates", asyn
   const { context, shots } = setup();
   const weapon = await createWeapon(context);
   const counts = {};
-  for (const id of ["bully", "m77", "zeus"]) {
+  for (const id of ["bully", "m77", "b33"]) {
     await weapon.setPrimary(id);
     weapon.reset();
     context.input.fire = false;
@@ -170,13 +170,13 @@ test("real trigger updates produce clearly different automatic fire rates", asyn
     counts[id] = shots.length - start;
   }
   assert.ok(counts.bully > counts.m77 + 4, JSON.stringify(counts));
-  assert.ok(counts.m77 > counts.zeus + 2, JSON.stringify(counts));
+  assert.ok(counts.m77 > counts.b33 + 2, JSON.stringify(counts));
 });
 
 test("automatic weapons build substantially more recoil through sustained fire", async () => {
   const { context, recoil } = setup();
   const weapon = await createWeapon(context);
-  for (const id of ["m77", "bully", "zeus"]) {
+  for (const id of ["m77", "bully"]) {
     await weapon.setPrimary(id);
     weapon.reset();
     context.input.fire = false;
@@ -203,12 +203,18 @@ test("actual recoil impulses separate heavy single shots from rifles and the SMG
     recoil.length = 0;
     context.input.fire = true;
     weapon.update(0);
+    if (id === "zeus") {
+      // a charge weapon: hold until the coil is full, then let go
+      for (let frame = 0; frame < 120; frame++) weapon.update(1 / 120);
+      context.input.fire = false;
+      weapon.update(1 / 120);
+    }
     vertical[id] = recoil.at(-1)[0];
   }
-  assert.ok(vertical.longshot > vertical.magnum);
+  assert.ok(vertical.longshot > vertical.zeus);
+  assert.ok(vertical.zeus > vertical.magnum);
   assert.ok(vertical.magnum > vertical.m77);
-  assert.ok(vertical.m77 > vertical.zeus);
-  assert.ok(vertical.zeus > vertical.bully);
+  assert.ok(vertical.m77 > vertical.bully);
   const smg = ARSENAL.find((def) => def.id === "bully");
   const rifle = ARSENAL.find((def) => def.id === "m77");
   assert.ok(smg.recoilYaw > rifle.recoilYaw);
@@ -276,4 +282,62 @@ test("the real player moves at the held gun and operator speed, including during
       assert.ok(Math.abs(context.player.speed - expected) < 0.001, id);
     }
   }
+});
+
+test("ZEUS charges while the trigger is held, keeps the charge, and fires one slug on release", async () => {
+  const { context, shots } = setup();
+  const weapon = await createWeapon(context);
+  const zeus = ARSENAL.find((def) => def.id === "zeus");
+  const phases = [];
+  context.events.on("weapon:charge", (event) => { if (phases.at(-1) !== event.phase) phases.push(event.phase); });
+  await weapon.setPrimary("zeus");
+  weapon.reset();
+  context.input.fire = false;
+  weapon.update(0);
+  assert.equal(weapon.charge, 0);
+  assert.equal(weapon.ammo, zeus.magSize);
+
+  // let go halfway: nothing leaves the barrel, no round is spent, and the coil runs down
+  context.input.fire = true;
+  for (let frame = 0; frame < 30; frame++) weapon.update(1 / 60);
+  assert.ok(weapon.charge > 0.5 && weapon.charge < 0.65, String(weapon.charge));
+  context.input.fire = false;
+  weapon.update(1 / 60);
+  assert.equal(shots.length, 0);
+  assert.ok(weapon.charge < 0.6);
+  for (let frame = 0; frame < 30; frame++) weapon.update(1 / 60);
+  assert.equal(weapon.charge, 0);
+  assert.equal(weapon.ammo, zeus.magSize);
+
+  // charge to the top and keep holding: still no shot, however long
+  context.input.fire = true;
+  for (let frame = 0; frame < 240; frame++) weapon.update(1 / 60);
+  assert.equal(weapon.charge, 1);
+  assert.equal(shots.length, 0);
+  // let go: exactly one slug, one round, the coil empty
+  context.input.fire = false;
+  weapon.update(1 / 60);
+  assert.equal(shots.length, 1);
+  assert.equal(weapon.ammo, zeus.magSize - 1);
+  assert.equal(weapon.charge, 0);
+  assert.deepEqual(phases, ["start", "hold", "bleed", "end", "start", "hold", "full", "hold", "fire"]);
+
+  // the coil has to recover before it takes a new charge
+  context.input.fire = true;
+  weapon.update(1 / 60);
+  assert.equal(weapon.charge, 0);
+  for (let frame = 0; frame < 60; frame++) weapon.update(1 / 60);
+  assert.ok(weapon.charge > 0.5);
+
+  // a reload takes the charge with it and fires nothing
+  weapon.reloadNow();
+  weapon.update(1 / 60);
+  context.input.fire = false;
+  for (let frame = 0; frame < 40; frame++) weapon.update(1 / 60);
+  assert.equal(shots.length, 1);
+  assert.equal(weapon.charge, 0);
+
+  // other guns report no coil at all
+  await weapon.setPrimary("m77");
+  assert.equal(weapon.charge, null);
 });

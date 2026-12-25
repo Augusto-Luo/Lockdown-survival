@@ -20,9 +20,9 @@ test("SMG damage falls to 45 percent by 48 metres and never drops further", () =
   near(damageAtRange(rifle, 100), 26 * 0.52); // tier 2 M77: 26 damage, floor 52%
 });
 
-test("only the shotgun and Longshot can drop an unarmoured scav with one close body volley", () => {
+test("only the shotgun, Longshot and a full ZEUS charge drop an unarmoured scav with one close body volley", () => {
   const scav = applyEnemyDifficulty({}, "scav");
-  assert.deepEqual(ARSENAL.filter((def) => volleyDamage(def) >= scav.hp).map((def) => def.id), ["longshot", "wstr"]);
+  assert.deepEqual(ARSENAL.filter((def) => volleyDamage(def) >= scav.hp).map((def) => def.id), ["longshot", "wstr", "zeus"]);
   const shotgun = ARSENAL.find((def) => def.id === "wstr");
   const raider = applyEnemyDifficulty({}, "raider");
   assert.ok(absorbEnemyDamage(raider, { amount: volleyDamage(shotgun), penetration: shotgun.penetration }).damage >= raider.hp);

@@ -14,7 +14,10 @@ var PLAYER_MOVEMENT = {
   decelGround: 26,
   accelAir: 9,
   gravity: 21,
-  jumpApex: 5.2,
+  // A plain jump clears a crate; the second one, pressed in the air, is on a cooldown.
+  jumpApex: 1.15,
+  airJumpApex: 1.5,
+  airJumpCooldown: 10,
   coyote: 0.12,
   jumpBuffer: 0.13,
   standHeight: PLAYER_DIMENSIONS.height,
@@ -50,6 +53,9 @@ var PLAYER_MOVEMENT = {
 
 var JUMP_SPEED = Math.sqrt(
   2 * PLAYER_MOVEMENT.gravity * PLAYER_MOVEMENT.jumpApex,
+);
+var AIR_JUMP_SPEED = Math.sqrt(
+  2 * PLAYER_MOVEMENT.gravity * PLAYER_MOVEMENT.airJumpApex,
 );
 
 function createPlayer(context) {
@@ -113,6 +119,8 @@ function createPlayer(context) {
       invulnerable: !1,
       // Bleeding out on the ground: can look around, cannot move, jump or stand up.
       downed: !1,
+      // Second jump: seconds until it is ready again (0 = ready), out of airJumpCooldown.
+      airJumpLeft: 0,
       baseFov: PLAYER_DIMENSIONS.fov,
       hurtPulse: 0,
       lookScale: 1,
@@ -141,6 +149,7 @@ function createPlayer(context) {
           (C.crouching = !1),
           (C.invulnerable = !1),
           (C.downed = !1),
+          (C.airJumpLeft = 0),
           (C.speed = 0),
           (s = PLAYER_DIMENSIONS.eye),
           (o = PLAYER_MOVEMENT.standHeight),
@@ -287,6 +296,7 @@ function createPlayer(context) {
       return;
     }
     let re = C.enabled;
+    C.airJumpLeft > 0 && (C.airJumpLeft = Math.max(0, C.airJumpLeft - F));
     ((C.lookScale = lerp(1, PLAYER_MOVEMENT.adsLook, C.ads)),
       re &&
         ((C.yaw -= X.look.dx * C.lookScale),
@@ -386,6 +396,21 @@ function createPlayer(context) {
         (o = PLAYER_MOVEMENT.standHeight),
         context.events.emit("player:jump", {
           pos: C.pos,
+        })),
+      // Second jump: only once the ground (and its coyote time) is gone. It replaces the fall
+      // speed instead of adding to it, and turns the run towards where the keys point.
+      a > 0 &&
+        r <= 0 &&
+        !C.onGround &&
+        C.airJumpLeft <= 0 &&
+        ((C.vel.y = AIR_JUMP_SPEED),
+        (a = 0),
+        (C.airJumpLeft = PLAYER_MOVEMENT.airJumpCooldown),
+        ee && ((C.vel.x = lerp(C.vel.x, U.x, 0.6)), (C.vel.z = lerp(C.vel.z, U.z, 0.6))),
+        (u = 0),
+        context.events.emit("player:jump", {
+          pos: C.pos,
+          air: !0,
         })),
       (C.vel.y -= PLAYER_MOVEMENT.gravity * F * 0.5),
       C.vel.y < -40 && (C.vel.y = -40));
@@ -589,4 +614,4 @@ function createPlayer(context) {
   return C;
 }
 
-export { createPlayer, PLAYER_MOVEMENT, JUMP_SPEED };
+export { createPlayer, PLAYER_MOVEMENT, JUMP_SPEED, AIR_JUMP_SPEED };

@@ -62,7 +62,7 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>背包</dt><dd><kbd>TAB</kbd></dd></div>
     <div><dt>技能 / 绷带 / 修甲</dt><dd><kbd>X</kbd> / <kbd>4</kbd> / <kbd>6</kbd></dd></div>
     <div><dt>攀爬直梯</dt><dd>靠近梯脚或顶端按 <kbd>F</kbd>，<kbd>W</kbd> / <kbd>S</kbd> 上下，<kbd>Space</kbd> 松手</dd></div>
-    <div><dt>高跳</dt><dd><kbd>Space</kbd> · 落地不受伤</dd></div>
+    <div><dt>跳跃 / 二段跳</dt><dd><kbd>Space</kbd>，空中再按一次（冷却 10 秒）· 落地不受伤</dd></div>
     <div><dt>冲刺 / 蹲伏</dt><dd><kbd>Shift</kbd> / <kbd>C</kbd> 或 <kbd>Ctrl</kbd></dd></div>
     <div><dt>暂停 / 释放鼠标</dt><dd><kbd>Esc</kbd> 或 <kbd>P</kbd></dd></div>
   </dl>`;

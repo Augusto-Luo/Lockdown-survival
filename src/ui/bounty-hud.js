@@ -1,6 +1,11 @@
-// Bounty match HUD layer: the match clock, the contract step by step (key, gate, Boss and bounty),
-// the team's perks and grenades, both squadmates, map-wide broadcasts, the gate countdown, the downed
-// screen, the flashbang white-out and the map. It hangs off the main HUD root, so it shows and hides with it.
+// Bounty match HUD layer, laid out around the edges so the middle of the screen stays clear:
+//   top left      the match clock in a capsule, kills, the minimap
+//   top centre    where you are, under the compass
+//   top right     the contract as slim rows (goal, key, gate, bounty) and the team's perks
+//   lower left    both squadmates, above the player's own armour and health
+//   bottom centre the second jump and the grenade, beside the operator skill
+// plus map-wide broadcasts, the gate countdown, the downed screen, the flashbang white-out and the
+// sector map. It hangs off the main HUD root, so it shows and hides with it.
 import { Vector3 } from "../vendor/three-r180.js";
 import { REGIONS } from "../world/regions.js";
 import { locationLabel } from "../world/region-query.js";
@@ -27,20 +32,26 @@ export function createBountyHud(context) {
   const root = document.createElement("div");
   root.className = "bh";
   root.innerHTML = `
-    <div class="bh-track">
-      <span class="bh-k">CONTRACT // 赏金合约</span>
-      <p class="bh-goal" data-bh="goal"></p>
-      <ul class="bh-bounties" data-bh="bounties"></ul>
-      <div class="bh-kit">
-        <div class="bh-perks" data-bh="perks"></div>
-        <div class="bh-throw" data-bh="throw" hidden><kbd>G</kbd><b data-bh="throw-name"></b><em data-bh="throw-count"></em><span data-bh="throw-other"></span></div>
-      </div>
-      <div class="bh-mates" data-bh="mates"></div>
+    <div class="bh-top">
+      <div class="bh-time"><span class="bh-clock"><b data-bh="clock">20:00</b></span><span class="bh-kills"><i>击杀</i><b data-bh="kills">0</b></span></div>
+      <div class="bh-map"><canvas width="400" height="438"></canvas><kbd>M</kbd></div>
     </div>
-    <div class="bh-side">
-      <div class="bh-tally"><div><span>剩余</span><b data-bh="clock">20:00</b></div><div><span>击杀</span><b data-bh="kills">0</b></div></div>
-      <div class="bh-map"><canvas width="400" height="438"></canvas><i class="mx-reg tl"></i><i class="mx-reg br"></i><kbd>M</kbd></div>
-      <div class="bh-loc" data-bh="loc"></div>
+    <div class="bh-loc" data-bh="loc"></div>
+    <div class="bh-contract">
+      <div class="bh-row"><em>目标</em><p class="bh-goal" data-bh="goal"></p></div>
+      <ul class="bh-bounties" data-bh="bounties"></ul>
+      <div class="bh-perks" data-bh="perks"></div>
+    </div>
+    <div class="bh-mates" data-bh="mates"></div>
+    <div class="bh-abil">
+      <div class="bh-ab bh-jump ready" data-bh="jump">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 17l9-8 9 8M7 25l9-8 9 8"/></svg>
+        <em data-bh="jump-left"></em><span class="bh-ab-meter"><i data-bh="jump-bar"></i></span><kbd>SPACE</kbd>
+      </div>
+      <div class="bh-ab bh-throw empty" data-bh="throw">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 11h8l3 5v7l-4 5h-6l-4-5v-7zM14 11V6h6M20 6l4 3"/></svg>
+        <b data-bh="throw-name"></b><em data-bh="throw-count"></em><span data-bh="throw-other"></span><kbd>G</kbd>
+      </div>
     </div>
     <div class="bh-cast" role="status" aria-live="polite"><i></i><span class="bh-cast-k">全图播报</span><b></b></div>
     <div class="bh-gate" hidden>
@@ -64,7 +75,7 @@ export function createBountyHud(context) {
   const mini = root.querySelector(".bh-map canvas"), big = root.querySelector(".bh-big canvas");
   const bigPanel = root.querySelector(".bh-big"), cast = root.querySelector(".bh-cast"), down = root.querySelector(".bh-down");
   const castText = cast.querySelector("b"), mates = field("mates"), bounties = field("bounties");
-  const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), perks = field("perks"), thrown = field("throw");
+  const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), perks = field("perks"), thrown = field("throw"), jump = field("jump");
   const image = new Image();
   let imageReady = false;
   image.onload = () => { imageReady = true; };
@@ -254,7 +265,7 @@ export function createBountyHud(context) {
       cast.classList.remove("on");
       down.hidden = true;
       gate.hidden = true;
-      thrown.hidden = true;
+      thrown.classList.add("empty");
       flash.style.opacity = "0";
       perks.replaceChildren();
       for (const key of Object.keys(shown)) delete shown[key];
@@ -296,12 +307,17 @@ export function createBountyHud(context) {
         }));
       });
       const held = state.throwable;
-      set("throw-on", held && held.count + held.other > 0 ? "1" : "", (value) => { thrown.hidden = !value; });
+      set("throw-on", held && held.count + held.other > 0 ? "1" : "", (value) => { thrown.classList.toggle("empty", !value); });
       if (held) {
         set("throw-name", held.name);
         set("throw-count", `×${held.count}`);
-        set("throw-other", held.other ? "Z 切换" : "");
+        set("throw-other", held.other ? "Z" : "");
       }
+      // the second jump: ready, or how long until it is
+      const jumpLeft = context.player.airJumpLeft || 0, jumpTotal = context.player.tuning?.airJumpCooldown || 10;
+      set("jump-on", jumpLeft > 0 ? "" : "1", (value) => { jump.classList.toggle("ready", Boolean(value)); });
+      set("jump-left", jumpLeft > 0 ? String(Math.ceil(jumpLeft)) : "");
+      set("jump-bar", Math.round((1 - jumpLeft / jumpTotal) * 100), (value) => { field("jump-bar").style.transform = `scaleX(${value / 100})`; });
       set("flash", String(Math.round((state.flash || 0) * 50)), (value) => { flash.style.opacity = String(value / 50); });
       set("gate-on", state.gate ? "1" : "", (value) => { gate.hidden = !value; });
       if (state.gate) {
@@ -313,14 +329,17 @@ export function createBountyHud(context) {
         mates.replaceChildren(...squad.map(() => {
           const row = document.createElement("div");
           row.className = "bh-mate";
-          row.innerHTML = '<span class="bh-mate-id"><b></b><em></em></span><span class="bh-mate-bar"><i></i></span>';
+          row.innerHTML = '<span class="bh-mate-face"></span><span class="bh-mate-bar"><i></i></span><span class="bh-mate-id"><b></b><em></em></span>';
           return row;
         }));
         forget("m");
       }
       squad.forEach((mate, index) => {
         const row = mates.children[index];
-        set(`m${index}-name`, mate.name, (value) => { row.querySelector("b").textContent = value; });
+        set(`m${index}-name`, mate.name, (value) => {
+          row.querySelector("b").textContent = value;
+          row.querySelector(".bh-mate-face").textContent = Array.from(value || "?")[0];
+        });
         set(`m${index}-note`, mate.note, (value) => { row.querySelector("em").textContent = value; });
         set(`m${index}-state`, mate.state, (value) => { row.dataset.state = value; });
         set(`m${index}-bar`, Math.round(Math.max(0, Math.min(1, mate.health)) * 50), (value) => { row.querySelector("i").style.transform = `scaleX(${value / 50})`; });

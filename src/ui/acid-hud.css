@@ -1,9 +1,16 @@
 /* Acid-industrial skin, in-match half: HUD, bounty HUD, bag and loot overlay, pause, settings,
    debriefs, location card, boot. Loaded last; tokens and the shared kit are in acid.css.
 
-   Reading order over the live scene: health and magazine (display digits), then the goal and the
-   clock, then everything else at 11-13px. Every text sits on a near-opaque plate. Paper = tag or
-   event, lime = on / ours / filling up, red = danger, tape = a real alarm.
+   The standing readouts are thin marks around the edges with the middle of the screen left clear:
+     top left      match clock in a capsule, kills, minimap
+     top centre    compass tape, heading, the place you are in
+     top right     the contract as slim rows
+     lower left    squadmates, then your own armour and health
+     bottom centre ability and supply squares, each with its key underneath
+     bottom right  the weapon in hand: slot, magazine, reserve, silhouette
+   They carry no plate, only a veil and an ink edge on the type. Plates are kept for events
+   (broadcast, prompt, alarm, kill feed), which are meant to interrupt.
+   White = reading, lime = ready / ours / where you are, red = danger, tape = a real alarm.
    Over the canvas: no backdrop-filter, no blend modes, no shadows that move. */
 
 .hud,
@@ -11,10 +18,16 @@
 .comms,
 .loc-card {
   --axh-plate: rgba(17, 18, 19, 0.9);
-  --axh-well: rgba(233, 233, 228, 0.16);
+  --axh-veil: rgba(11, 12, 13, 0.34);
+  --axh-rule: rgba(236, 236, 232, 0.4);
+  --axh-ink: 0 0 2px rgba(0, 0, 0, 0.95), 0 1px 4px rgba(0, 0, 0, 0.6);
+  --axh-well: rgba(233, 233, 228, 0.18);
   --axh-gap: #131415;
   --axh-own: var(--squad, var(--ax-paper));
   --axh-seg: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), var(--axh-gap) calc(10% - 2px) 10%);
+  --axh-hatch: repeating-linear-gradient(-45deg, rgba(236, 236, 232, 0.5) 0 1.5px, transparent 1.5px 5px);
+  --axh-slot: 46px;
+  --axh-pitch: 58px;
   --hud-magenta: var(--ax-text);
   --hud-magenta-hot: var(--ax-text);
   --hud-cyan: var(--ax-text);
@@ -26,7 +39,7 @@
 .hud { font-family: var(--ax-cjk); }
 #raid-hud { font-family: var(--ax-mono); }
 
-/* key caps and the small mono captions, one spec everywhere in the match */
+/* key caps in panels are paper; the ones standing in the HUD are outlined, like the rest of it */
 .hud kbd,
 #raid-hud kbd,
 .panel kbd {
@@ -41,126 +54,158 @@
   letter-spacing: 0.04em;
   text-align: center;
 }
+.hud .bh-ab kbd,
+.hud .bh-map kbd,
+#raid-hud .r-slot-key,
+#raid-hud .r-pack kbd {
+  min-width: 18px;
+  padding: 2px 5px;
+  background: rgba(11, 12, 13, 0.5);
+  box-shadow: inset 0 0 0 1px var(--axh-rule);
+  color: var(--ax-text);
+  font: 700 10px/1.2 var(--ax-mono);
+  letter-spacing: 0.04em;
+  text-align: center;
+}
 .bh-k { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.08em; color: var(--ax-soft); }
 
-/* =====================================================================  contract, squad  */
-.bh-track {
-  padding: 0;
-  border: 0;
-  background: var(--axh-plate);
-  box-shadow: inset 0 3px 0 var(--axh-own);
+/* =====================================================================  clock, kills, minimap  */
+.bh-top { position: absolute; left: var(--gl); top: calc(14px + var(--sat)); display: grid; gap: 9px; width: 148px; }
+.bh-time { display: flex; align-items: center; gap: 11px; }
+.bh-clock {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 14px;
+  background: var(--axh-veil);
+  box-shadow: inset 0 0 0 1.5px var(--ax-text);
 }
-.bh-track > .bh-k {
+.bh-clock b { font: 900 15px/1 var(--ax-display); letter-spacing: 0.02em; color: #fff; font-variant-numeric: tabular-nums; }
+.bh-clock:has(b[data-tone="hot"]) { background: var(--ax-danger); box-shadow: none; }
+.bh-clock b[data-tone="hot"] { color: var(--ax-ink); }
+.bh-kills { display: flex; align-items: baseline; gap: 6px; text-shadow: var(--axh-ink); }
+.bh-kills i { font: normal 400 11px/1 var(--ax-cjk); letter-spacing: 0.06em; color: var(--ax-soft); }
+.bh-kills b { font: 900 14px/1 var(--ax-display); color: #fff; font-variant-numeric: tabular-nums; }
+.bh-map { position: relative; line-height: 0; background: rgba(11, 12, 13, 0.46); box-shadow: 0 0 0 1px var(--axh-rule); opacity: 0.92; }
+.bh-map canvas { display: block; width: 100%; height: auto; }
+.bh-map kbd { position: absolute; right: 3px; top: 3px; }
+
+/* where you are: under the heading, the one lime line at the top of the screen */
+.bh-loc {
+  position: absolute;
+  left: 50%;
+  top: calc(64px + var(--sat));
   width: max-content;
-  padding: 6px 9px 5px;
-  background: var(--axh-own);
-  color: var(--ax-ink);
+  max-width: 40vw;
+  transform: translateX(-50%);
+  font: 700 11px/1.2 var(--ax-cjk);
+  letter-spacing: 0.1em;
+  color: var(--ax-accent);
+  text-align: center;
+  text-shadow: var(--axh-ink);
 }
-.bh-goal { margin: 0; padding: 10px 12px 11px; font: 700 16px/1.4 var(--ax-cjk); letter-spacing: 0.02em; color: #fff; text-wrap: pretty; }
-.bh-bounties { gap: 0; margin: 0; border-top: 1px solid var(--ax-line-2); }
+
+/* =====================================================================  contract  */
+.bh-contract { position: absolute; right: var(--gr); top: calc(14px + var(--sat)); display: grid; gap: 3px; width: min(300px, 30vw); }
+.bh-row,
 .bh-bounties li {
-  grid-template-columns: 8px auto minmax(0, 1fr);
+  display: grid;
   align-items: center;
-  gap: 10px;
-  min-height: 27px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--ax-line);
-  font: 400 12px/1.4 var(--ax-cjk);
-  color: var(--ax-soft);
+  gap: 8px;
+  min-height: 24px;
+  padding: 3px 8px 3px 5px;
+  background: linear-gradient(270deg, rgba(11, 12, 13, 0.52), rgba(11, 12, 13, 0.1));
+  box-shadow: inset 0 -1px 0 rgba(236, 236, 232, 0.16);
+  text-shadow: var(--axh-ink);
 }
-.bh-bounties li:last-child { border-bottom: 0; }
-.bh-bounties i { width: 8px; height: 8px; background: none; box-shadow: inset 0 0 0 1.5px var(--ax-muted); transform: none; }
-.bh-bounties b { font-weight: 700; letter-spacing: 0.04em; color: var(--ax-text); }
-.bh-bounties span { justify-self: end; text-align: right; }
+.bh-row { grid-template-columns: auto minmax(0, 1fr); }
+.bh-row em { padding: 2px 5px; background: var(--axh-own); color: var(--ax-ink); font: normal 700 10px/1.2 var(--ax-cjk); letter-spacing: 0.06em; text-shadow: none; }
+.bh-goal { margin: 0; font: 600 12px/1.4 var(--ax-cjk); letter-spacing: 0.02em; color: #fff; text-wrap: pretty; }
+.bh-bounties { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.bh-bounties li { grid-template-columns: 8px auto minmax(0, 1fr); font: 400 11px/1.4 var(--ax-cjk); color: var(--ax-soft); }
+.bh-bounties i { width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--ax-text); }
+.bh-bounties b { font-weight: 700; letter-spacing: 0.04em; color: #fff; white-space: nowrap; }
+.bh-bounties span { min-width: 0; justify-self: end; text-align: right; font-variant-numeric: tabular-nums; }
 .bh-bounties li[data-tone="own"] i { background: var(--ax-accent); box-shadow: none; }
 .bh-bounties li[data-tone="own"] span { font-weight: 700; color: var(--ax-accent); }
 .bh-bounties li[data-tone="free"] i { background: var(--ax-paper); box-shadow: none; }
-.bh-bounties li[data-tone="free"] span { font-weight: 700; color: var(--ax-text); }
+.bh-bounties li[data-tone="free"] span { font-weight: 700; color: #fff; }
 .bh-bounties li[data-tone="hot"] i { background: var(--ax-danger); box-shadow: none; }
-.bh-bounties li[data-tone="hot"] span { padding: 0 6px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); }
-.bh-bounties li[data-tone="done"] { opacity: 1; color: var(--ax-muted); }
+.bh-bounties li[data-tone="hot"] span { padding: 0 6px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); text-shadow: none; }
+.bh-bounties li[data-tone="done"] { color: var(--ax-muted); }
 .bh-bounties li[data-tone="done"] i { background: var(--ax-muted); box-shadow: none; }
-.bh-bounties li[data-tone="done"] b { font-weight: 400; color: var(--ax-muted); text-decoration: line-through; }
-
-.bh-kit { gap: 7px 12px; margin: 0; padding: 8px 12px; border-top: 1px solid var(--ax-line-2); }
-.bh-perks { gap: 4px; }
+.bh-bounties li[data-tone="done"] b { font-weight: 400; color: var(--ax-soft); text-decoration: line-through; }
+.bh-perks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 2px; }
 .bh-perks:empty { display: none; }
-.bh-perks span { padding: 4px 7px; background: #3a3d40; color: var(--ax-text); font: 700 11px/1.1 var(--ax-cjk); letter-spacing: 0.06em; }
-.bh-throw { align-items: center; gap: 7px; font: 400 12px/1.2 var(--ax-cjk); color: var(--ax-soft); }
-.bh-throw b { font-weight: 700; letter-spacing: 0.02em; color: var(--ax-text); }
-.bh-throw em { font: 700 12px/1 var(--ax-mono); color: var(--ax-text); }
+.bh-perks span { padding: 3px 6px; background: var(--axh-veil); box-shadow: inset 0 0 0 1px var(--ax-accent); color: var(--ax-accent); font: 700 10px/1.2 var(--ax-cjk); letter-spacing: 0.06em; }
 
-/* squadmates: one row each, repeated as is */
-.bh-mate {
-  gap: 7px;
-  margin: 0;
-  padding: 9px 12px 10px;
-  border-top: 1px solid var(--ax-line-2);
+/* =====================================================================  squadmates  */
+.bh-mates { position: absolute; left: var(--gl); bottom: calc(104px + var(--sab)); display: grid; gap: 11px; width: 170px; }
+.bh-mates:empty { display: none; }
+.bh-mate { display: grid; grid-template-columns: 30px minmax(0, 1fr); grid-template-areas: "face bar" "face id"; align-items: center; gap: 5px 9px; }
+.bh-mate[hidden] { display: none; }
+.bh-mate-face {
+  grid-area: face;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(11, 12, 13, 0.5);
+  box-shadow: inset 0 0 0 1.5px var(--axh-own);
+  font: 700 13px/1 var(--ax-cjk);
+  color: #fff;
 }
-.bh-mate-id { align-items: center; }
-.bh-mate-id b { font: 700 14px/1.1 var(--ax-cjk); letter-spacing: 0.06em; color: var(--ax-text); }
-.bh-mate-id em { font: 400 12px/1.1 var(--ax-cjk); letter-spacing: 0.02em; color: var(--ax-soft); }
-.bh-mate-bar { position: relative; height: 6px; overflow: hidden; background: var(--axh-well); }
-.bh-mate-bar i { background: var(--ax-paper); transition: none; }
-.bh-mate-bar::after { content: ""; position: absolute; inset: 0; background: var(--axh-seg); }
-.bh-mate[data-state="downed"] { --axh-gap: var(--ax-danger); --axh-well: rgba(11, 12, 13, 0.28); background: var(--ax-danger); animation: none; }
-.bh-mate[data-state="downed"] .bh-mate-id b,
-.bh-mate[data-state="downed"] .bh-mate-id em { font-weight: 700; color: var(--ax-ink); }
-.bh-mate[data-state="downed"] .bh-mate-id b::before {
-  content: "";
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-right: 8px;
-  background: var(--ax-ink);
-  animation: ax-blink 1s steps(1) infinite;
-}
-.bh-mate[data-state="downed"] .bh-mate-bar i { background: var(--ax-ink); }
-.bh-mate[data-state="dead"] { opacity: 1; background: var(--ax-hatch); }
-.bh-mate[data-state="dead"] .bh-mate-id b { color: var(--ax-muted); text-decoration: line-through; }
-.bh-mate[data-state="dead"] .bh-mate-id em { color: var(--ax-muted); }
-
-/* =====================================================================  clock, tally, map  */
-.bh-tally { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px; padding: 0 0 2px; }
-.bh-tally div { display: grid; align-content: start; gap: 6px; min-width: 66px; padding: 7px 10px 8px; background: var(--axh-plate); }
-.bh-tally span { font: 400 11px/1 var(--ax-cjk); letter-spacing: 0.08em; color: var(--ax-soft); }
-.bh-tally b { font: 900 25px/0.76 var(--ax-display); letter-spacing: 0; color: #fff; }
-.bh-tally div:has(b[data-tone="hot"]) { background: var(--ax-danger); }
-.bh-tally div:has(b[data-tone="hot"]) span,
-.bh-tally b[data-tone="hot"] { color: var(--ax-ink); }
-.bh-map { border: 0; background: var(--ax-deep); box-shadow: 0 0 0 1px var(--ax-line-2); }
-.bh-map .mx-reg { width: 11px; height: 11px; border-color: var(--ax-paper); }
-.bh-map .mx-reg.tl { left: -1px; top: -1px; border-width: 2px 0 0 2px; }
-.bh-map .mx-reg.br { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; }
-.bh-map kbd { right: 0; top: 0; border: 0; background: var(--ax-paper); color: var(--ax-ink); font: 700 11px/1.25 var(--ax-mono); padding: 2px 5px; }
-.bh-loc { margin-top: 1px; padding: 7px 10px 8px; background: var(--axh-plate); text-align: left; font: 700 12px/1.3 var(--ax-cjk); letter-spacing: 0.03em; color: var(--ax-text); }
+.bh-mate-bar { grid-area: bar; position: relative; align-self: end; height: 5px; overflow: hidden; background: var(--axh-well); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.bh-mate-bar i { display: block; height: 100%; background: #fff; transform-origin: left; }
+.bh-mate-id { grid-area: id; display: flex; align-items: baseline; gap: 8px; align-self: start; text-shadow: var(--axh-ink); }
+.bh-mate-id b { font: 700 12px/1 var(--ax-cjk); letter-spacing: 0.06em; color: #fff; }
+.bh-mate-id em { font: normal 400 11px/1 var(--ax-cjk); color: var(--ax-soft); font-variant-numeric: tabular-nums; }
+.bh-mate[data-state="downed"] .bh-mate-face { background: var(--ax-danger); box-shadow: none; color: var(--ax-ink); animation: ax-blink 1s steps(1) infinite; }
+.bh-mate[data-state="downed"] .bh-mate-bar i { background: var(--ax-danger); }
+.bh-mate[data-state="downed"] .bh-mate-id b { padding: 2px 5px; margin: -2px 0; background: var(--ax-danger); color: var(--ax-ink); text-shadow: none; }
+.bh-mate[data-state="downed"] .bh-mate-id em { font-weight: 700; color: #fff; }
+.bh-mate[data-state="dead"] { opacity: 0.5; }
+.bh-mate[data-state="dead"] .bh-mate-face { box-shadow: inset 0 0 0 1.5px var(--ax-muted); color: var(--ax-muted); }
+.bh-mate[data-state="dead"] .bh-mate-bar i { background: none; }
+.bh-mate[data-state="dead"] .bh-mate-id b { text-decoration: line-through; }
 
 /* =====================================================================  compass, markers  */
 .hud .h-compass::before,
 .hud .h-compass::after { display: none; }
-.hud .h-tape-wrap { background: var(--axh-plate); box-shadow: inset 0 -2px 0 var(--ax-line-2); -webkit-mask-image: none; mask-image: none; }
-.hud .h-tape i { background: var(--ax-text); box-shadow: none; }
-.hud .h-tape i.mn { opacity: 0.4; }
-.hud .h-tape b.card { top: 4px; font: 900 14px/1 var(--ax-display); letter-spacing: 0; color: #fff; }
-.hud .h-tape b.ic { top: 5px; font: 400 11px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-text); }
-.hud .h-tape b.num { top: 5px; font: 400 11px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); }
-.hud .h-needle { top: 0; width: 4px; height: 28px; margin-left: -2px; background: var(--ax-paper); box-shadow: none; border: solid var(--ax-ink); border-width: 0 1px; }
+/* a bare tape that fades at both ends; the heading and the place name hang under its centre */
+.hud .h-compass { top: calc(12px + var(--sat)); width: min(400px, 32vw); }
+.hud .h-tape-wrap {
+  background: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+}
+.hud .h-tape { text-shadow: var(--axh-ink); }
+.hud .h-tape i { background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, 0.8); }
+.hud .h-tape i.mn { opacity: 0.5; }
+.hud .h-tape b.card { top: 3px; font: 900 13px/1 var(--ax-display); letter-spacing: 0; color: #fff; }
+.hud .h-tape b.ic { top: 4px; font: 400 10px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-text); }
+.hud .h-tape b.num { top: 4px; font: 400 10px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); }
+.hud .h-needle { top: 17px; width: 2px; height: 13px; margin-left: -1px; background: var(--ax-accent); box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.7); border: 0; }
 .hud .h-heading {
-  top: 0;
-  display: grid;
-  place-items: center;
-  height: 28px;
-  margin-left: 2px;
-  padding: 0 8px;
-  background: var(--ax-paper);
-  color: var(--ax-ink);
+  left: 50%;
+  top: 36px;
+  display: block;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+  transform: translateX(-50%);
+  color: #fff;
   font: 900 13px/1 var(--ax-display);
-  letter-spacing: 0;
+  letter-spacing: 0.02em;
+  text-shadow: var(--axh-ink);
 }
 
 /* nearby threats: the same coarse 18-degree sectors, as hard blocks */
 .hud .h-threats { top: 30px; color: var(--ax-danger); }
-.hud .h-threat { height: 6px; transition: none; }
+.hud .h-threat { height: 4px; transition: none; }
 .hud .h-threat.on { opacity: 1; }
 .hud .h-threat::before {
   inset: 0 1px;
@@ -178,7 +223,7 @@
 .hud .h-threat[data-edge="right"]::after { right: -9px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 
 /* objective markers: the glyph carries the colour, the words stay white on a plate */
-.hud .h-cmarks { top: 40px; }
+.hud .h-cmarks { top: 70px; }
 .hud .h-cm {
   left: 0;
   display: flex;
@@ -187,7 +232,8 @@
   width: max-content;
   height: 18px;
   padding: 0 6px;
-  background: var(--axh-plate);
+  background: var(--axh-veil);
+  text-shadow: var(--axh-ink);
   translate: -50% 0;
 }
 .hud .h-cm:nth-child(even) { top: 20px; }
@@ -207,15 +253,16 @@
   top: -28px;
   width: max-content;
   padding: 3px 6px;
-  background: var(--axh-plate);
+  background: var(--axh-veil);
   font: 700 12px/1.1 var(--ax-cjk);
   letter-spacing: 0;
-  color: var(--ax-text);
+  color: #fff;
+  text-shadow: var(--axh-ink);
   transform: translateX(-50%);
 }
-.hud .h-wm span { left: 0; top: 10px; width: max-content; padding: 2px 5px; background: var(--axh-plate); font: 400 11px/1.1 var(--ax-mono); letter-spacing: -0.04em; color: var(--ax-text); transform: translateX(-50%); }
+.hud .h-wm span { left: 0; top: 10px; width: max-content; padding: 2px 5px; background: var(--axh-veil); text-shadow: var(--axh-ink); font: 400 11px/1.1 var(--ax-mono); letter-spacing: -0.04em; color: var(--ax-text); transform: translateX(-50%); }
 /* clamped to the screen edge: one line each, stacked by slot so two never cover each other */
-.hud .h-wm.offscreen { --slot: 0; display: flex; align-items: center; gap: 5px; width: max-content; height: 20px; padding: 0 6px; background: var(--axh-plate); translate: -50% calc(-50% + var(--slot) * 22px); }
+.hud .h-wm.offscreen { --slot: 0; display: flex; align-items: center; gap: 5px; width: max-content; height: 20px; padding: 0 6px; background: var(--axh-veil); text-shadow: var(--axh-ink); translate: -50% calc(-50% + var(--slot) * 22px); }
 .hud .h-wm.offscreen:nth-child(4n + 2) { --slot: 1; }
 .hud .h-wm.offscreen:nth-child(4n + 3) { --slot: 2; }
 .hud .h-wm.offscreen:nth-child(4n) { --slot: -1; }
@@ -231,11 +278,8 @@
 .hud :is(.h-cm, .h-wm).mate.down b { background: var(--ax-danger); color: var(--ax-ink); }
 
 /* =====================================================================  feed, broadcast, alarms  */
-.hud .h-feed { top: calc(328px + var(--sat)); display: grid; justify-items: end; gap: 2px; }
-/* short windows: beside the minimap, clear of the markers on the right edge */
-@media (max-height: 800px) {
-  .hud .h-feed { top: calc(44px + var(--sat)); right: calc(var(--gr) + 208px); }
-}
+/* under the contract rows, which grow by one line at most */
+.hud .h-feed { top: calc(206px + var(--sat)); display: grid; justify-items: end; gap: 2px; }
 .hud .h-fl {
   width: max-content;
   padding: 4px 9px;
@@ -253,7 +297,7 @@
 .hud .h-fl.other em { font-size: 12px; color: var(--ax-text); }
 
 .bh-cast {
-  top: calc(92px + var(--sat));
+  top: calc(128px + var(--sat));
   align-items: stretch;
   gap: 0;
   padding: 0;
@@ -271,7 +315,7 @@
 .bh-cast[data-tone="hot"] .bh-cast-k { margin-right: 14px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); }
 
 .bh-gate {
-  top: calc(142px + var(--sat));
+  top: calc(178px + var(--sat));
   grid-template-columns: 204px auto;
   grid-template-areas: "k n" "bar n";
   align-items: center;
@@ -289,7 +333,7 @@
 
 /* one-shot call: a paper slab stamped in, red while you are down */
 .hud .h-warn {
-  top: max(21%, 206px);
+  top: max(24%, 244px);
   margin: 0;
   padding: 11px 20px 11px 22px;
   border: 0;
@@ -310,97 +354,172 @@
 .hud .h-hit i { box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.6); }
 .hud .h-cross i { background: #fff; box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.55); }
 
-/* =====================================================================  vitals: one stacked instrument  */
-.hud .h-health {
-  bottom: calc(16px + var(--sab));
-  width: 300px;
-  height: 54px;
-  padding: 0 12px;
-  background: var(--axh-plate);
-}
-.hud .h-hp-row { height: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
-.hud .h-hp-n { min-width: 2.12em; font: 900 40px/0.74 var(--ax-display); letter-spacing: 0; color: #fff; text-align: left; }
-.hud .h-hp-track { margin: 0; }
+/* a coil weapon's charge, just under the sight: fills while the trigger is held, lime once it will fire */
+.hud .h-charge { position: absolute; left: 50%; top: calc(50% + 30px); width: 76px; height: 4px; margin-left: -38px; background: rgba(11, 12, 13, 0.55); box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.6); opacity: 0; }
+.hud .h-charge.on { opacity: 1; }
+.hud .h-charge i { display: block; height: 100%; background: #7fe8ff; transform-origin: left; transform: scaleX(0); }
+.hud .h-charge.full i { background: var(--ax-accent); }
+.hud .h-charge.full::after { content: ""; position: absolute; inset: -3px -5px; border: solid var(--ax-accent); border-width: 0 2px; }
+
+/* =====================================================================  vitals  */
+/* bottom left, read upwards: number and pack, the health bar with its lost part hatched, a hair of armour */
+.hud .h-health { left: var(--gl); bottom: calc(14px + var(--sab)); width: 300px; height: auto; padding: 0; background: none; }
+.hud .h-hp-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 7px; height: auto; }
+.hud .h-hp-track { margin: 0; padding: 0; }
 .hud .h-hp-bar { gap: 2px; }
-.hud .h-hp-bar i { height: 16px; background: var(--ax-paper); transition: none; }
-.hud .h-hp-bar i.off { background: var(--axh-well); }
-.hud .h-health.crit { background: linear-gradient(90deg, var(--ax-danger) 0 108px, var(--axh-plate) 108px); }
-.hud .h-health.crit .h-hp-n { color: var(--ax-ink); }
+.hud .h-hp-bar i { height: 13px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); transition: none; }
+.hud .h-hp-bar i.off { background: var(--axh-hatch), rgba(11, 12, 13, 0.3); box-shadow: inset 0 0 0 1px rgba(236, 236, 232, 0.3); }
+.hud .h-hp-n { order: 0; min-width: 0; font: 900 20px/0.8 var(--ax-display); letter-spacing: 0.01em; color: #fff; text-align: left; text-shadow: var(--axh-ink); }
+.hud .h-health.crit .h-hp-n { color: var(--ax-danger); }
 .hud .h-health.crit .h-hp-bar i:not(.off) { background: var(--ax-danger); }
 
 #raid-hud .r-armor {
-  bottom: calc(72px + var(--sab));
-  height: 44px;
-  padding: 9px 12px 0;
-  background: var(--axh-plate);
+  left: var(--gl);
+  bottom: calc(64px + var(--sab));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 300px;
+  height: auto;
+  padding: 0;
+  background: none;
 }
-#raid-hud .r-armor-head { margin-bottom: 8px; }
-#raid-hud .r-armor .r-label { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.08em; color: var(--ax-soft); }
-#raid-hud .r-armor-head b { font: 900 12px/1 var(--ax-display); color: var(--ax-text); }
-#raid-hud .r-armor .r-bar { height: 7px; border: 0; background: var(--axh-well); clip-path: none; }
-#raid-hud .r-armor .r-bar i { background: var(--ax-muted); transition: none; }
-#raid-hud .r-armor .r-bar span { background: var(--axh-seg); }
+#raid-hud .r-armor-head { order: 2; margin: 0; }
+#raid-hud .r-armor .r-label { display: none; }
+#raid-hud .r-armor-head b { font: 700 10px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); text-shadow: var(--axh-ink); }
+#raid-hud .r-armor .r-bar { height: 4px; border: 0; background: var(--axh-well); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); clip-path: none; }
+#raid-hud .r-armor .r-bar i { background: var(--ax-soft); transition: none; }
+#raid-hud .r-armor .r-bar span { display: none; }
 #raid-hud .r-armor.crit .r-bar i { background: var(--ax-danger); }
-#raid-hud .r-armor.crit .r-armor-head b { padding: 2px 5px; margin: -2px 0; background: var(--ax-danger); color: var(--ax-ink); }
-#raid-hud .r-armor.crit .r-label { color: var(--ax-text); }
+#raid-hud .r-armor.crit .r-armor-head b { color: var(--ax-danger); }
 
 #raid-hud .r-pack {
-  bottom: calc(118px + var(--sab));
+  left: var(--gl);
+  bottom: calc(12px + var(--sab));
+  justify-content: flex-end;
   width: 300px;
-  height: 30px;
-  gap: 10px;
-  padding: 0 0 0 12px;
+  height: 18px;
+  gap: 8px;
+  padding: 0;
   border: 0;
-  background: var(--axh-plate);
+  background: none;
   color: var(--ax-text);
+  text-shadow: var(--axh-ink);
 }
-#raid-hud .r-pack-glyph { translate: 0 -1px; font-size: 13px; color: var(--ax-soft); }
-#raid-hud .r-pack-text { font: 700 12px/1 var(--ax-mono); letter-spacing: 0; }
-#raid-hud .r-load { margin: 0; font: 400 12px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); }
-#raid-hud .r-load.level-2 { padding: 3px 6px; background: var(--ax-warn); font-weight: 700; color: var(--ax-ink); }
-#raid-hud .r-load.level-3 { padding: 3px 6px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); }
-#raid-hud .r-pack kbd { align-self: stretch; display: grid; place-items: center; margin-left: auto; padding: 0 9px; }
+#raid-hud .r-pack-glyph { display: none; }
+#raid-hud .r-pack-text { font: 700 11px/1 var(--ax-mono); letter-spacing: 0; }
+#raid-hud .r-load { margin: 0; font: 400 11px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); }
+#raid-hud .r-load.level-2 { padding: 3px 5px; background: var(--ax-warn); font-weight: 700; color: var(--ax-ink); text-shadow: none; }
+#raid-hud .r-load.level-3 { padding: 3px 5px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); text-shadow: none; }
+#raid-hud .r-pack kbd { margin: 0; }
 
-/* =====================================================================  ammo  */
-.hud .h-ammo { bottom: calc(16px + var(--sab)); width: 300px; padding: 10px 12px 12px; background: var(--axh-plate); }
-.hud .h-ammo-top { justify-content: flex-start; }
-.hud .h-wname { font: 400 11px/1 var(--ax-mono) !important; letter-spacing: 0.06em !important; color: var(--ax-soft); }
-.hud .h-ammo-row { align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0 11px; }
-.hud .h-ammo-n { font: 900 62px/0.74 var(--ax-display); letter-spacing: -0.01em; color: #fff; }
-.hud .h-ammo-r { padding: 0; font: 900 21px/0.74 var(--ax-display); letter-spacing: 0; color: var(--ax-soft); }
-.hud .h-ammo-r::before { content: "/"; margin-right: 8px; color: var(--ax-muted); }
-.hud .h-pips { height: 8px; margin: 0; }
-.hud .h-pips i { height: 8px; background: var(--ax-paper); }
+/* =====================================================================  weapon in hand  */
+/* bottom right, one line: slot, magazine, reserve, silhouette; a hair of rounds under it, the name last */
+.hud .h-ammo { right: var(--gr); bottom: calc(12px + var(--sab)); display: flex; flex-direction: column; width: 300px; padding: 0; background: none; text-align: right; text-shadow: var(--axh-ink); }
+.hud .h-ammo-row { order: 1; display: flex; align-items: center; justify-content: flex-end; gap: 11px; padding: 0; }
+.hud .h-slot-n { align-self: center; min-width: 18px; padding: 3px 5px; background: rgba(11, 12, 13, 0.5); box-shadow: inset 0 0 0 1px var(--axh-rule); color: #fff; font: 700 11px/1.1 var(--ax-mono); text-align: center; text-shadow: none; }
+.hud .h-ammo-n { font: 900 40px/0.8 var(--ax-display); letter-spacing: 0; color: #fff; text-shadow: var(--axh-ink); }
+.hud .h-ammo-r { padding: 0; font: 900 17px/0.8 var(--ax-display); letter-spacing: 0.02em; color: var(--ax-soft); }
+.hud .h-ammo-r::before { content: none; }
+.hud .h-gun-icon { display: block; width: 96px; height: 23px; fill: #fff; stroke: rgba(11, 12, 13, 0.7); stroke-width: 1.5; paint-order: stroke; opacity: 0.92; }
+.hud .h-pips { order: 2; height: 3px; margin: 8px 0 0; }
+.hud .h-pips i { height: 3px; background: #fff; }
 .hud .h-pips i.off { background: var(--axh-well); }
+.hud .h-coil { order: 3; display: none; height: 3px; margin-top: 3px; background: var(--axh-well); }
+.hud .h-ammo.coil .h-coil { display: block; }
+.hud .h-coil i { display: block; height: 100%; background: #7fe8ff; transform-origin: right; transform: scaleX(0); }
+.hud .h-ammo.full .h-coil i { background: var(--ax-accent); }
+.hud .h-ammo-top { order: 4; justify-content: flex-end; margin-top: 7px; }
+.hud .h-wname { font: 400 10px/1 var(--ax-mono) !important; letter-spacing: 0.08em !important; color: var(--ax-soft); }
 .hud .h-ammo.low .h-ammo-n { color: var(--ax-danger); }
 .hud .h-ammo.low .h-pips i:not(.off) { background: var(--ax-danger); }
-.hud .h-cue { bottom: calc(100% + 2px); margin: 0; padding: 7px 11px; border: 0; background: var(--ax-paper); color: var(--ax-ink); font: 700 13px/1 var(--ax-cjk); letter-spacing: 0.04em; }
+.hud .h-cue { bottom: calc(100% + 8px); margin: 0; padding: 6px 10px; border: 0; background: var(--ax-paper); color: var(--ax-ink); font: 700 12px/1 var(--ax-cjk); letter-spacing: 0.04em; text-shadow: none; }
 .hud .h-ammo.low .h-cue { background: var(--ax-warn); }
 .hud .h-ammo .h-cue.urgent { background: var(--ax-danger); color: var(--ax-ink); }
 
-/* =====================================================================  quick slots  */
-#raid-hud .r-consumables { bottom: calc(16px + var(--sab)); gap: 2px; }
-#raid-hud .r-slot {
-  grid-template-columns: 24px auto;
-  gap: 9px;
-  min-width: 118px;
-  height: 54px;
-  padding: 6px 12px 4px 18px;
+/* =====================================================================  ability and supply squares  */
+/* One row of five across two layers: skill, second jump, grenade, bandage, armour kit. A square holds
+   an icon, a count in its corner, a hair of recharge along its foot, and its key underneath. */
+#raid-hud .r-consumables,
+.bh-abil { position: absolute; left: 50%; bottom: calc(36px + var(--sab)); display: block; width: 0; height: var(--axh-slot); transform: none; }
+#raid-hud .r-slot,
+.bh-ab {
+  --i: 0;
+  position: absolute;
+  left: calc((var(--i) - 2.5) * var(--axh-pitch) + (var(--axh-pitch) - var(--axh-slot)) / 2);
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: var(--axh-slot);
+  min-width: 0;
+  height: var(--axh-slot);
+  padding: 0;
   border: 0;
-  background: var(--axh-plate);
+  background: var(--axh-veil);
+  box-shadow: inset 0 0 0 1px var(--axh-rule);
 }
-#raid-hud .r-skill-slot { width: 152px; }
-#raid-hud .r-slot-key { top: 0; left: 0; min-width: 16px; padding: 2px 4px; background: var(--ax-paper); color: var(--ax-ink); font: 900 11px/1.1 var(--ax-display); text-align: center; }
-#raid-hud .r-slot svg { width: 22px; height: 22px; stroke: var(--ax-text); stroke-width: 1.8; }
-#raid-hud .r-slot-copy b { font: 700 13px/1.2 var(--ax-cjk); letter-spacing: 0.02em; color: var(--ax-text); }
-#raid-hud .r-slot-copy em { margin-left: 3px; font: 700 13px/1 var(--ax-mono); color: var(--ax-text); }
-#raid-hud .r-skill-slot:not(.ready) .r-slot-copy small { display: block; margin-top: 4px; font: 400 11px/1 var(--ax-mono); letter-spacing: -0.02em; color: var(--ax-soft); }
-#raid-hud .r-slot.ready { background: var(--axh-plate); }
-#raid-hud .r-slot.ready .r-slot-key { background: var(--ax-accent); }
-#raid-hud .r-slot.ready svg { stroke: var(--ax-accent); }
-#raid-hud .r-slot-meter { height: 4px; background: var(--axh-well); }
-#raid-hud .r-slot-meter i { background: var(--ax-paper); transition: none; }
-#raid-hud .r-slot.ready .r-slot-meter i { background: var(--ax-accent); }
+.bh-jump { --i: 1; }
+.bh-throw { --i: 2; }
+#raid-hud .r-slot:nth-child(2) { --i: 3; }
+#raid-hud .r-slot:nth-child(3) { --i: 4; }
+#raid-hud .r-slot svg,
+.bh-ab svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter; }
+#raid-hud .r-slot-key,
+.bh-ab kbd { position: absolute; left: 50%; top: calc(100% + 5px); width: max-content; transform: translateX(-50%); }
+
+/* count in the corner; the name of what the square holds, where it changes, above it */
+#raid-hud .r-slot-copy { position: absolute; inset: 0; min-width: 0; }
+#raid-hud .r-slot-copy b { font-size: 0; }
+#raid-hud .r-slot-copy em,
+.bh-throw em { position: absolute; right: 3px; bottom: 4px; margin: 0; font: normal 700 10px/1 var(--ax-mono); letter-spacing: 0; color: #fff; text-shadow: var(--axh-ink); }
+#raid-hud .r-slot-copy .r-skill-name,
+.bh-throw b {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 5px);
+  width: max-content;
+  transform: translateX(-50%);
+  font: 400 10px/1 var(--ax-cjk);
+  letter-spacing: 0.06em;
+  color: var(--ax-soft);
+  text-shadow: var(--axh-ink);
+}
+.bh-throw span:not(:empty) { position: absolute; left: -1px; top: -1px; padding: 1px 3px; background: rgba(11, 12, 13, 0.6); box-shadow: inset 0 0 0 1px var(--axh-rule); font: 700 9px/1.1 var(--ax-mono); color: var(--ax-soft); }
+
+/* recharging: the icon steps back, the seconds stand in the square, the foot fills up */
+#raid-hud .r-slot-copy small,
+#raid-hud .r-skill-slot:not(.ready) .r-slot-copy small,
+.bh-jump em {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font: normal 900 15px/1 var(--ax-display);
+  letter-spacing: 0;
+  color: #fff;
+  text-shadow: var(--axh-ink);
+}
+#raid-hud .r-slot:not(.r-skill-slot) .r-slot-copy small { display: none; }
+#raid-hud .r-slot-meter,
+.bh-ab-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--axh-well); }
+#raid-hud .r-slot-meter i,
+.bh-ab-meter i { display: block; height: 100%; background: #fff; transform-origin: left; transition: none; }
+#raid-hud .r-skill-slot:not(.ready) svg,
+.bh-jump:not(.ready) svg { opacity: 0.22; }
+#raid-hud .r-slot.ready,
+.bh-ab.ready { background: var(--axh-veil); box-shadow: inset 0 0 0 1px var(--ax-accent); }
+#raid-hud .r-slot.ready svg,
+.bh-ab.ready svg { stroke: var(--ax-accent); }
+#raid-hud .r-slot.ready .r-slot-meter i,
+.bh-ab.ready .bh-ab-meter i { background: var(--ax-accent); }
+#raid-hud .r-slot.empty,
+.bh-ab.empty { box-shadow: inset 0 0 0 1px rgba(236, 236, 232, 0.2); }
+#raid-hud .r-slot.empty svg,
+.bh-ab.empty svg { opacity: 0.3; }
+#raid-hud .r-slot.empty .r-slot-copy em,
+.bh-ab.empty :is(b, em, span) { display: none; }
 
 /* =====================================================================  prompt, progress, toast  */
 #raid-hud .r-center.active .r-prompt {
@@ -424,7 +543,7 @@
 #raid-hud .r-center .r-progress::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 2px), #131415 calc(5% - 2px) 5%); }
 #raid-hud .r-center.throw-stagger .r-prompt { background: var(--ax-warn); color: var(--ax-ink); }
 #raid-hud .r-toast {
-  top: calc(max(21%, 206px) + 62px);
+  top: calc(max(24%, 244px) + 62px);
   padding: 8px 14px 8px 16px;
   border: 0;
   background: var(--axh-plate);
@@ -451,7 +570,7 @@
 /* lifted off the legend while the map is open */
 /* the map owns the middle of the screen: the caption bar would sit on it, and the skill bar steps back with the rest of the HUD */
 #ui:has(.bh-big:not([hidden])) .comms { visibility: hidden; }
-#ui:has(.bh-big:not([hidden])) .r-consumables { opacity: 0.3; }
+#ui:has(.bh-big:not([hidden])) :is(.r-consumables, .bh-abil) { opacity: 0.3; }
 
 /* =====================================================================  downed  */
 /* the red closes in behind the readouts, never over them */
@@ -518,12 +637,12 @@
 #raid-hud .r-bag { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 28px); }
 /* narrow enough at 1600 to leave health and ammo uncovered */
 #raid-hud .r-search { width: clamp(936px, calc(100vw - 664px), 1040px); max-height: calc(100vh - 28px); }
-#ui:has(.inv-panel:not([hidden])) .hud .h-compass { visibility: hidden; }
+#ui:has(.inv-panel:not([hidden])) .hud :is(.h-compass, .bh-loc, .bh-abil) { visibility: hidden; }
 @media (max-width: 1760px) {
-  #ui:has(.r-search:not([hidden])) .bh-track { visibility: hidden; }
+  #ui:has(.r-search:not([hidden])) .hud :is(.bh-top, .bh-contract, .bh-mates) { visibility: hidden; }
 }
 @media (max-width: 1420px) {
-  #ui:has(.r-bag:not([hidden])) .bh-track,
+  #ui:has(.r-bag:not([hidden])) .hud :is(.bh-top, .bh-contract, .bh-mates),
   #ui:has(.inv-panel:not([hidden])) .hud .h-feed { visibility: hidden; }
 }
 #raid-hud .r-bag:not([hidden]),

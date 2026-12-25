@@ -119,13 +119,18 @@ function createHUD(context) {
     O = createElement(
       "div",
       "h-ammo",
-      '<div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-cue"></div><div class="h-ammo-row"><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><span class="h-ammo-r">120</span><svg class="h-gun-icon" viewBox="0 0 120 28" aria-hidden="true"><path d="M3 10h62V5h22v5h19v5h11v5H82v5H68l-5-6H45l-4 10H29l2-12H17v6H7V15H3z"/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
+      '<div class="h-cue"></div><div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-coil"><i></i></div><div class="h-ammo-row"><span class="h-slot-n">1</span><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><span class="h-ammo-r">120</span><svg class="h-gun-icon" viewBox="0 0 120 28" aria-hidden="true"><path d="M3 10h62V5h22v5h19v5h11v5H82v5H68l-5-6H45l-4 10H29l2-12H17v6H7V15H3z"/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
     ),
     q = O.querySelector(".h-ammo-n"),
     U = O.querySelector(".h-ammo-r"),
     T = O.querySelector(".h-pips"),
     D = O.querySelector(".h-wname"),
     C = O.querySelector(".h-cue"),
+    slotChip = O.querySelector(".h-slot-n"),
+    coilBar = O.querySelector(".h-coil i"),
+    // a charge weapon's coil, under the crosshair: fills while the trigger is held
+    charge = createElement("div", "h-charge", "<i></i>"),
+    chargeBar = charge.querySelector("i"),
     G = createElement("div", "h-marks");
   const survival = createElement(
     "div",
@@ -135,7 +140,7 @@ function createHUD(context) {
   const countdown = createElement(
     "div",
     "h-countdown",
-    "<span>首波来袭</span><b>5</b><small>WASD 移动 · 鼠标瞄准 · Space 高跳</small>",
+    "<span>首波来袭</span><b>5</b><small>WASD 移动 · 鼠标瞄准 · Space 跳跃</small>",
   );
   const survivalFields = Object.fromEntries(
     [...survival.querySelectorAll("[data-survival]")].map((el) => [
@@ -143,7 +148,7 @@ function createHUD(context) {
       el,
     ]),
   );
-  (t.append(G, n, c, survival, countdown, d, y, v, x, m, E, w, S, O),
+  (t.append(G, n, c, survival, countdown, d, y, v, charge, x, m, E, w, S, O),
     e.appendChild(t));
   let j = createElement(
     "div",
@@ -178,6 +183,8 @@ function createHUD(context) {
       marksOn: null,
       done: -1,
       total: -1,
+      coil: -2,
+      slotN: -1,
     },
     ne = [],
     re = "",
@@ -616,6 +623,16 @@ function createHUD(context) {
       for (let we = 0; we < ne.length; we++)
         ne[we].className = we < dt ? "" : "off";
     }
+    let slotN = (ve.slot | 0) + 1,
+      coil = ve.charge == null || !We ? -1 : Math.round(ve.charge * 50);
+    (slotN !== X.slotN && ((X.slotN = slotN), (slotChip.textContent = String(slotN))),
+      coil !== X.coil &&
+        ((X.coil = coil),
+        O.classList.toggle("coil", ve.charge != null),
+        charge.classList.toggle("on", coil > 0),
+        charge.classList.toggle("full", coil >= 50),
+        O.classList.toggle("full", coil >= 50),
+        (chargeBar.style.transform = coilBar.style.transform = `scaleX(${Math.max(0, coil) / 50})`)));
     (xe !== X.reserve &&
       ((X.reserve = xe), (U.textContent = String(xe).padStart(3, "0"))),
       ve.name !== X.name &&
