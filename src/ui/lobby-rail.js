@@ -38,7 +38,7 @@ export const SYSTEM = [
 // little reading on the strip. mode: { id, short, name }. people: [{ ready }], seats: how many fit.
 export function railHTML({ open, colours, data, mode, people, seats }) {
   const expanded = (id) => `aria-expanded="${open === id}" aria-controls="lb-fly-${id}"`;
-  const strip = (entry, index) => `<button class="lb-strip s${index + 1}${open === entry.id ? " on" : ""}" data-nav="${entry.id}" style="--c:${colours[entry.id]}" ${expanded(entry.id)} title="${entry.name}（${index + 1}）">
+  const strip = (entry, index) => `<button class="lb-strip s${index + 1}${open === entry.id ? " on" : ""}" data-nav="${entry.id}" style="--c:${colours[entry.id]}" ${expanded(entry.id)} title="${entry.name}（${index + 1}）"><s class="lb-ink"></s>
       <i class="lb-strip-n">0${index + 1}</i>${railIcon(entry.id)}<em>${data[entry.id]}</em><b>${entry.name}</b></button>`;
   const key = (entry) => `<button class="lb-key${open === entry.id ? " on" : ""}" data-nav="${entry.id}" ${expanded(entry.id)} aria-label="${entry.name}" title="${entry.name}">${railIcon(entry.id)}</button>`;
   return `

@@ -220,12 +220,14 @@ export function createPrepUI(context, { session, onBack, menus }) {
   }
 
   // A strip's colour is what it is about: the room's mode, your squad, the other one, your gear.
+  // The squads' own hues, driven up to a fluorescent ink: the figures' paint is too soft for print.
+  const acid = (colour) => `oklch(from ${colour} max(l, 0.74) max(c, 0.21) h)`;
   const stripColours = (state) => {
     const own = ownSquad(state), other = state.squads.find((squad) => squad !== own);
     return {
       room: "var(--lb-mode)",
-      operator: own ? colourOf(state, own) : "var(--ax-paper)",
-      teams: other ? colourOf(state, other) : "var(--ax-paper)",
+      operator: own ? acid(colourOf(state, own)) : "var(--ax-paper)",
+      teams: other ? acid(colourOf(state, other)) : "var(--ax-paper)",
       kit: "var(--ax-accent)",
       brief: "var(--ax-paper)",
     };
@@ -557,11 +559,11 @@ export function createPrepUI(context, { session, onBack, menus }) {
     } else if (settled && !covered) {
       look = mode;
       const def = MODES.find((entry) => entry.id === mode) || MODES[0];
-      const line = mode === "skirmish"
-        ? `${arenaDef(state.settings.arena).name} · ${SKIRMISH.ladder.length} 把武器 · 每级 ${state.settings.killsPerLevel} 杀`
-        : `${mmss(state.settings.matchMinutes * 60)} · 夺钥开闸，带着赏金先撤出`;
+      const facts = mode === "skirmish"
+        ? [arenaDef(state.settings.arena).name, `${SKIRMISH.ladder.length} 把武器`, `每级 ${state.settings.killsPerLevel} 杀`]
+        : [mmss(state.settings.matchMinutes * 60), "夺钥开闸", "击杀 Boss", "先撤出者胜"];
       cues.cue("mode");
-      shift.play({ ...def, line }, () => dress(mode));
+      shift.play({ ...def, facts }, () => dress(mode));
     }
   }
 

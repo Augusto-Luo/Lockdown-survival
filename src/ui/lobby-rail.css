@@ -5,6 +5,8 @@
 
 /* the colour of the room's mode: gold for the bounty, violet for the weapon ladder */
 .lb { --lb-mode: var(--ax-hazard); --lb-mode-ink: var(--ax-ink); }
+/* a colour running out in dots, downwards: 16 rows, a mask one tile wide (6 x 48, any multiple) */
+.lb { --lb-halftone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='48' viewBox='0 0 6 48'%3E%3Ccircle cx='3' cy='1.5' r='2.37'/%3E%3Ccircle cx='0' cy='4.5' r='2.26'/%3E%3Ccircle cx='6' cy='4.5' r='2.26'/%3E%3Ccircle cx='3' cy='7.5' r='2.14'/%3E%3Ccircle cx='0' cy='10.5' r='2.02'/%3E%3Ccircle cx='6' cy='10.5' r='2.02'/%3E%3Ccircle cx='3' cy='13.5' r='1.90'/%3E%3Ccircle cx='0' cy='16.5' r='1.77'/%3E%3Ccircle cx='6' cy='16.5' r='1.77'/%3E%3Ccircle cx='3' cy='19.5' r='1.65'/%3E%3Ccircle cx='0' cy='22.5' r='1.52'/%3E%3Ccircle cx='6' cy='22.5' r='1.52'/%3E%3Ccircle cx='3' cy='25.5' r='1.39'/%3E%3Ccircle cx='0' cy='28.5' r='1.25'/%3E%3Ccircle cx='6' cy='28.5' r='1.25'/%3E%3Ccircle cx='3' cy='31.5' r='1.11'/%3E%3Ccircle cx='0' cy='34.5' r='0.97'/%3E%3Ccircle cx='6' cy='34.5' r='0.97'/%3E%3Ccircle cx='3' cy='37.5' r='0.82'/%3E%3Ccircle cx='0' cy='40.5' r='0.66'/%3E%3Ccircle cx='6' cy='40.5' r='0.66'/%3E%3Ccircle cx='3' cy='43.5' r='0.48'/%3E%3Ccircle cx='0' cy='46.5' r='0.29'/%3E%3Ccircle cx='6' cy='46.5' r='0.29'/%3E%3C/svg%3E"); }
 .lb[data-look="skirmish"] { --lb-mode: #8f73ff; }
 .lb-warp { position: absolute; inset: 0; }
 .lb-shifting .lb-warp { will-change: transform; }
@@ -36,7 +38,7 @@ ax-p { position: absolute; inset: 0; background: currentColor; opacity: 0; }
   width: var(--rail);
   display: grid;
   grid-template-rows: var(--top) minmax(0, 1fr) 40px;
-  background: var(--ax-deep) var(--ax-hatch);
+  background: #060707;
   border-right: 1px solid var(--ax-line-2);
 }
 .lb-brand {
@@ -44,12 +46,11 @@ ax-p { position: absolute; inset: 0; background: currentColor; opacity: 0; }
   align-content: center;
   justify-items: center;
   gap: 7px;
-  border-bottom: 1px solid var(--ax-line);
-  background: var(--ax-deep);
-  box-shadow: inset 0 4px 0 var(--lb-mode);
+  background: var(--ax-accent);
+  color: var(--ax-ink);
 }
-.lb-brand b { font: 900 21px/1 var(--ax-display); letter-spacing: 0.02em; }
-.lb-brand span { font: 700 12px/1 var(--ax-cjk); letter-spacing: 0.42em; text-indent: 0.42em; color: var(--ax-muted); }
+.lb-brand b { font: 900 27px/1 var(--ax-display); letter-spacing: 0.02em; }
+.lb-brand span { font: 700 12px/1 var(--ax-cjk); letter-spacing: 0.42em; text-indent: 0.42em; }
 
 /* Six half strips a column: the first column starts with a strip, the second with the keys. */
 .lb-strips {
@@ -66,36 +67,45 @@ ax-p { position: absolute; inset: 0; background: currentColor; opacity: 0; }
 .lb-cmd { grid-area: 1 / 2 / 2 / 3; }
 .lb-mode { grid-area: 6 / 2 / 7 / 3; }
 
+/* Printed in one fluorescent ink on black: solid at the head, running out in dots above the name.
+   The pointer pulls the ink down over the whole strip; open, it stays there. */
 .lb-strip {
+  --dots: 72px;
+  --end: 60%; /* where the last dots are */
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr);
   justify-items: center;
   align-items: start;
-  padding: 11px 0 12px;
+  padding: 9px 0 12px;
   border: 0;
-  background: linear-gradient(color-mix(in srgb, var(--c) 15%, #222426), color-mix(in srgb, var(--c) 24%, #1c1d1f));
-  box-shadow: inset 0 3px 0 var(--c), inset 0 -1px 0 color-mix(in srgb, var(--c) 45%, #222426);
-  color: var(--ax-text);
-  transition: background-color var(--ax-t-invert), color var(--ax-t-invert);
-}
-.lb-strip-n {
-  padding: 3px 5px 2px;
-  background: var(--ax-paper);
+  background: color-mix(in oklab, var(--c) 9%, #060707);
+  box-shadow: inset 0 -3px 0 var(--c);
   color: var(--ax-ink);
-  font: 900 15px/1 var(--ax-display);
 }
-.lb-strip svg { width: 28px; height: 28px; margin-top: clamp(8px, 2.4vh, 26px); fill: none; stroke: var(--c); stroke-width: 1.7; stroke-linecap: square; }
-.lb-strip em { margin-top: 7px; font: 900 12px/1 var(--ax-display); color: var(--c); }
-.lb-strip b { align-self: end; writing-mode: vertical-rl; font: 700 14px/1 var(--ax-cjk); letter-spacing: 0.16em; }
-.lb-strip:hover,
-.lb-strip:focus-visible { background: color-mix(in srgb, var(--c) 46%, #1c1d1f); outline: 0; }
-.lb-strip:is(:hover, :focus-visible) :is(svg, em) { stroke: currentColor; color: currentColor; }
-.lb-strip.on { background: var(--c); box-shadow: none; color: var(--ax-ink); }
-.lb-strip.on .lb-strip-n { background: var(--ax-ink); color: var(--c); }
-.lb-strip.on :is(svg, em) { stroke: currentColor; color: currentColor; }
+.lb-strip > :not(ax-fx, .lb-ink) { position: relative; }
+.lb-ink { position: absolute; inset: 0; overflow: hidden; }
+.lb-ink::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(100% + var(--dots));
+  background: var(--c);
+  -webkit-mask: linear-gradient(#000, #000) 0 0 / 100% calc(100% - var(--dots) + 1px) no-repeat, var(--lb-halftone) 50% 100% / calc(var(--dots) / 8) var(--dots) repeat-x;
+  mask: linear-gradient(#000, #000) 0 0 / 100% calc(100% - var(--dots) + 1px) no-repeat, var(--lb-halftone) 50% 100% / calc(var(--dots) / 8) var(--dots) repeat-x;
+  transform: translateY(calc(var(--end) - 100%));
+  transition: transform 0.16s steps(5, end);
+}
+.lb-strip-n { font: 900 29px/0.9 var(--ax-display); letter-spacing: -0.06em; }
+.lb-strip svg { width: 28px; height: 28px; margin-top: clamp(6px, 1.4vh, 16px); fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: square; }
+.lb-strip em { margin-top: 5px; font: 900 13px/1 var(--ax-display); }
+.lb-strip b { align-self: end; writing-mode: vertical-rl; font: 700 15px/1 var(--ax-cjk); letter-spacing: 0.14em; color: var(--c); }
+.lb-strip:focus-visible { outline: 0; }
+.lb-strip:is(:hover, :focus-visible, .on) .lb-ink::before { transform: none; }
+.lb-strip:is(:hover, :focus-visible, .on) b { color: inherit; }
+.lb-strip.on { box-shadow: none; }
 /* the notch that points at what is open */
 .lb-strip.on::before,
-.lb-strip.on::after { content: ""; position: absolute; top: 50%; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.lb-strip.on::after { content: ""; position: absolute; z-index: 1; top: 50%; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .lb-strip.on::before { right: 0; width: 11px; height: 20px; margin-top: -10px; background: var(--ax-ink); }
 .lb-strip.on::after { right: 2px; width: 8px; height: 14px; margin-top: -7px; background: #fff; }
 
@@ -121,7 +131,7 @@ ax-p { position: absolute; inset: 0; background: currentColor; opacity: 0; }
   transition: background-color var(--ax-t-invert), color var(--ax-t-invert);
 }
 .lb-key svg { width: 68%; height: 68%; max-width: 22px; max-height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; }
-.lb-key:is(:hover, :focus-visible), .lb-key.on { border-color: var(--ax-paper); background: var(--ax-paper); color: var(--ax-ink); outline: 0; }
+.lb-key:is(:hover, :focus-visible), .lb-key.on { border-color: var(--ax-accent); background: var(--ax-accent); color: var(--ax-ink); outline: 0; }
 
 .lb-mode {
   display: grid;
@@ -150,7 +160,8 @@ ax-p { position: absolute; inset: 0; background: currentColor; opacity: 0; }
   transition: background-color var(--ax-t-invert), color var(--ax-t-invert);
 }
 .lb-sys b { font: 900 14px/1 var(--ax-display); }
-.lb-grip { height: 13px; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 3px); opacity: 0.55; }
+.lb-grip { height: 13px; background: repeating-linear-gradient(90deg, var(--ax-accent) 0 2px, transparent 2px 4px); }
+.lb-sys:is(:hover, :focus-visible, .on) .lb-grip { background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 4px); }
 .lb-meter { display: flex; gap: 2px; justify-content: end; }
 .lb-meter u { width: 5px; height: 9px; box-shadow: inset 0 0 0 1px var(--ax-line-2); }
 .lb-meter u.wait { box-shadow: inset 0 0 0 1px var(--ax-warn); }
@@ -366,33 +377,48 @@ ax-slab:nth-child(even) { background: radial-gradient(circle, var(--c, var(--lb-
 /* ---------- change of mode (src/ui/mode-shift.js) ---------- */
 .lb-shift { --lb-mode: var(--ax-hazard); position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; overflow: hidden; pointer-events: none; }
 .lb-shift[data-look="skirmish"] { --lb-mode: #8f73ff; }
-.lb-shift-slabs { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(4, 1fr); }
-.lb-shift-slabs ax-slab:nth-child(3) { background: var(--ax-ink) var(--ax-grid) -8px -8px; }
+/* --glyph: a character's size, by the slab's width or by the screen's height, whichever is less */
+.lb-shift { --glyph: min(22vw, 40vh); --band: calc(var(--glyph) * 1.08 + min(8.4vw, 15vh) + 52px); }
+.lb-shift-slabs { position: absolute; inset: 0; display: grid; }
+/* ink and paper change places from slab to slab: the mode's colour, black, the acid, black */
+.lb-shift-slabs ax-slab { --bg: var(--lb-mode); --fg: var(--ax-ink); position: relative; overflow: hidden; background: var(--bg); color: var(--fg); }
+.lb-shift-slabs ax-slab:nth-child(even) { --bg: #060707; --fg: var(--lb-mode); background: var(--bg); }
+.lb-shift-slabs ax-slab:nth-child(3) { --bg: var(--ax-accent); }
+.lb-shift-slabs ax-slab:nth-child(4) { --fg: var(--ax-accent); }
+/* what the band will cut off: the colour running out from above and from below */
+.lb-shift-slabs ax-slab:nth-child(even)::before,
+.lb-shift-slabs ax-slab:nth-child(even)::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 18vh;
+  background: var(--fg);
+  -webkit-mask: var(--lb-halftone) 50% 0 / 2.25vh 18vh repeat-x;
+  mask: var(--lb-halftone) 50% 0 / 2.25vh 18vh repeat-x;
+}
+.lb-shift-slabs ax-slab:nth-child(even)::after { inset: auto 0 0; transform: scaleY(-1); }
+.lb-face { position: absolute; inset: calc(50% - var(--band) / 2) 0 auto; height: var(--band); }
+.lb-face b { position: absolute; inset: calc(var(--glyph) * 0.04) 0 auto; font: 900 var(--glyph)/1 var(--ax-cjk); text-align: center; white-space: nowrap; transform-origin: 50% 100%; }
+.lb-face b.latin { font-family: var(--ax-display); font-size: min(17vw, 40vh); line-height: calc(var(--glyph) * 1.04); letter-spacing: -0.05em; }
+/* the display face is as wide as it is high: drawn up to the height of the characters beside it */
+.lb-face b.latin u { display: inline-block; transform: scaleY(1.6); }
+.lb-face em { position: absolute; top: calc(var(--glyph) * 1.08); height: min(8.4vw, 15vh); display: grid; place-items: center; }
+.lb-face s { display: block; font: 900 calc(120vw / var(--n))/1 var(--ax-display); white-space: nowrap; word-spacing: -0.04em; }
+.lb-face small { position: absolute; inset: auto 0 16px; font: 700 clamp(15px, 1.25vw, 26px)/1 var(--ax-cjk); letter-spacing: 0.06em; text-align: center; }
+.lb-shift.still ax-slab { clip-path: inset(calc(50% - var(--band) / 2) 0 calc(50% - var(--band) / 2) 0); }
 .lb-shift-tears { position: absolute; inset: 0; }
 ax-tear { position: absolute; left: 0; width: 100%; background: var(--lb-mode); transform: translateX(-101%); }
 ax-tear:nth-child(3n) { background: var(--ax-paper); }
-.lb-stamp {
-  position: relative;
-  display: grid;
-  gap: 14px;
-  justify-items: start;
-  padding: 30px 48px 30px 40px;
-  background: var(--ax-paper);
-  color: var(--ax-ink);
-  box-shadow: inset 14px 0 0 var(--lb-mode), 10px 10px 0 var(--ax-ink);
-  transform: rotate(-3deg);
-}
-.lb-stamp span { font: 400 14px/1 var(--ax-mono); letter-spacing: 0.16em; }
-.lb-stamp b { font: 900 clamp(68px, 9vw, 164px)/1 var(--ax-cjk); letter-spacing: 0.02em; white-space: nowrap; }
-.lb-stamp em { font: 900 clamp(17px, 2vw, 34px)/1 var(--ax-display); word-spacing: -0.2em; }
-.lb-stamp small { font: 700 15px/1.2 var(--ax-cjk); letter-spacing: 0.04em; }
 .lb-shift.still { background: rgba(11, 12, 13, 0.6); }
 
 @media (max-height: 760px) {
   .lb-rail { grid-template-rows: var(--top) minmax(0, 1fr) 34px; }
-  .lb-strip { padding: 9px 0 9px; }
-  .lb-strip svg { width: 23px; height: 23px; }
-  .lb-strip b { font-size: 13px; letter-spacing: 0.08em; }
+  .lb-strip { --dots: 48px; --end: 54%; padding: 7px 0 9px; }
+  .lb-strip-n { font-size: 24px; }
+  .lb-strip svg { width: 22px; height: 22px; }
+  .lb-strip em { margin-top: 3px; font-size: 12px; }
+  .lb-strip b { font-size: 13px; letter-spacing: 0.06em; }
   .lb-cmd { gap: 2px; padding: 2px 0; }
   .lb-mode { gap: 5px; }
 }
+@media (prefers-reduced-motion: reduce) { .lb-ink::before { transition: none; } }
