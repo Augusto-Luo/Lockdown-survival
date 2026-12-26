@@ -438,7 +438,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
         </ol>`)}
       <div class="lb-stakes">
         <div class="pos"><b>获胜</b><p>你的小队先用最后一把 ${brief.guns[brief.guns.length - 1].name} 完成击杀。</p></div>
-        <div class="neg"><b>失败</b><p>对面先做到。阵亡不出局：${SKIRMISH.respawnSeconds} 秒后在战场一端重新部署，等待时看到的是阵亡报告。</p></div>
+        <div class="neg"><b>失败</b><p>对面先做到。阵亡不出局：${SKIRMISH.respawnSeconds} 秒后在战场一端重新部署，等待时视角倒在原地，屏幕上有重新部署倒计时；结算在整局结束后。</p></div>
         <div class="draw"><b>平局</b><p>${mmss(SKIRMISH.matchSeconds)} 到时，双方武器等级和本级击杀都相同。</p></div>
       </div>
       <p class="lb-note">升级顺序：${brief.guns.map((gun) => gun.name).join(" → ")}。</p>
