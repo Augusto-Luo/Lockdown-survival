@@ -124,14 +124,14 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     emit("item:picked", { item: item.id, kind: item.kind, by: combatant.id, team: combatant.team });
   }
 
-  function kill(id, cause) {
+  function kill(id, cause, headshot = false) {
     const entry = of(id);
     if (entry.state === DEAD) return;
     drop(id);
     entry.state = DEAD;
     entry.hold = null;
     const combatant = roster.get(id);
-    emit("hunter:dead", { id, team: combatant.team, cause });
+    emit("hunter:dead", { id, team: combatant.team, cause, ...(headshot && { headshot }) });
     // Downed mates have nobody left to pick them up.
     const mates = roster.mates(id);
     if (!mates.some((mate) => of(mate.id).state === UP)) {
@@ -349,7 +349,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
 
     // A hunter's health just reached zero. Returns "downed" (keep the body, start the bleed-out)
     // or "dead". Someone already down, out of revives, or with no mate standing dies outright.
-    lethal(id, { cause = "combat" } = {}) {
+    lethal(id, { cause = "combat", headshot = false } = {}) {
       const combatant = hunter(id);
       if (mirror) return of(id).state; // the host decides; its event says what happened
       if (!combatant || state.over) return DEAD;
@@ -358,11 +358,11 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       const mateStanding = roster.mates(id).some((mate) => of(mate.id).state === UP);
       if (entry.state === DOWNED) {
         if (entry.grace > 0) return DOWNED;
-        kill(id, cause);
+        kill(id, cause, headshot);
         return DEAD;
       }
       if (entry.revived >= config.downed.revives || !mateStanding) {
-        kill(id, cause);
+        kill(id, cause, headshot);
         return DEAD;
       }
       drop(id);

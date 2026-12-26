@@ -1,5 +1,7 @@
 // The same fabrics, plates, leather and hardware on the body and view model.
 // Lobby seats can supply a numeric squad colour while match actors use ids.
+import { SURFACE, paintSurface } from "./shape-builder.js";
+
 export const TEAM_COLORS = { alpha: 0x00d1e0, hounds: 0xff6a1a, bravo: 0xff6a1a };
 
 export function isHound(team) {
@@ -35,6 +37,15 @@ const hounds = {
   sentinel: uniform(hound, 0x9a6537, 0x473a32, 0x845337, 0xbc915d),
   vulture: uniform(hound, 0x704033, 0x46332a, 0x985231, 0xa36338),
 };
+
+// What each slot is made of: the body material reads it per vertex (shape-builder.js SURFACE).
+for (const outfit of [...Object.values(wolves), ...Object.values(hounds)]) {
+  paintSurface(SURFACE.cloth, outfit.cloth, outfit.legs, outfit.cloak, outfit.roll);
+  paintSurface(SURFACE.webbing, outfit.gear, outfit.pouch, outfit.pack);
+  paintSurface(SURFACE.leather, outfit.glove, outfit.boot);
+  paintSurface(SURFACE.plate, outfit.hard);
+  paintSurface(SURFACE.polymer, outfit.trim);
+}
 
 export function operatorPalette(styleId, team) {
   const outfits = isHound(team) ? hounds : wolves;

@@ -29,31 +29,65 @@ export function createHunterBots(context) {
     reset();
     const player = roster.get("player");
     const playerTeam = player?.kind === "player" ? player.team : null;
+    // arena: 3v3 对抗 only (src/raid/skirmish-arena.js); the squads then fight each other inside
+    // it and nothing else is deployed. A bounty match has none.
     match = { roster, rules, sites, rng, config, physics: context.physics, level: context.level,
+      arena: sites.arena || null, teams,
       player: playerTeam ? player.body : null, playerDownAt: -Infinity,
       shared: Boolean(net), remote: Boolean(net && !net.host),
       // the bodies of humans playing from other pages: the host fights in detail around them too
       get humans() { return units.filter(entry => entry.body.remote?.player).map(entry => entry.body); } };
     for (const team of teams) teamsById.set(team.id, { id: team.id,
       opening: team.opening || config.teams.find(t => t.id === team.id)?.opening || "elite", report: null });
+    const register = entry => {
+      const { body, id, team } = entry;
+      // In an arena the player's bots do not trail the player: the squad hunts as one.
+      const companion = playerTeam === team && !match.arena;
+      const opening = teamsById.get(team)?.opening;
+      const plan = entry.kind === GARRISON ? "patrol" : match.arena ? "sweep" : companion ? "follow" : opening === "loot" ? "loot" : "elite";
+      body.hunt = { id, match, target: null, plan,
+        destination: null, travelSpeed: 0, distant: true, thinkAt: units.length * 0.021,
+        companion, shotAt: 0 };
+      net?.adopt(entry);
+      units.push(entry);
+    };
+    match.register = register;
     try {
-      deployHunt(context, match, teams, entry => {
-        const { body, id, team } = entry;
-        const companion = playerTeam === team;
-        const opening = teamsById.get(team)?.opening;
-        const plan = entry.kind === GARRISON ? "patrol" : companion ? "follow" : opening === "loot" ? "loot" : "elite";
-        body.hunt = { id, match, target: null, plan,
-          destination: null, travelSpeed: 0, distant: true, thinkAt: units.length * 0.021,
-          companion, shotAt: 0 };
-        net?.adopt(entry);
-        units.push(entry);
-      });
+      deployHunt(context, match, teams, register);
     } catch (error) {
       reset();
       throw error;
     }
     const hunters = units.filter(u => u.kind !== GARRISON).length;
     return { hunters, garrison: units.length - hunters };
+  }
+
+  // 3v3 对抗, a new round: every body of the last one is taken away and the squads are put down
+  // afresh at `team.start` (set by the caller), kits whole. The roster keeps its ids and its
+  // order, so the rules, the link and the HUD go on as they were. `rng`: the stream the spots
+  // are drawn from, the same on every page of a networked match.
+  function redeal(rng = match?.rng) {
+    if (!match) return;
+    for (const entry of units) {
+      // a seat the host's AI took over stays the AI's
+      if (entry.kind !== GARRISON && !entry.human) {
+        for (const team of match.teams) for (const member of team.members) if (member.id === entry.id) member.human = null;
+      }
+      match.roster.remove(entry.id);
+      entry.body.hunter = entry.body.hunt = entry.body.callsign = null;
+    }
+    units.length = 0;
+    enemies.clear();
+    for (const team of teamsById.values()) Object.assign(team, { report: null, seen: null, sweep: null, state: null, decidedAt: undefined, rescuers: null, wipe: null });
+    match.playerDownAt = -Infinity;
+    match.shot = null;
+    const kept = match.rng;
+    match.rng = rng;
+    try {
+      deployHunt(context, match, match.teams, match.register);
+    } finally {
+      match.rng = kept;
+    }
   }
 
   // A hostile frag that will go off near this bot: where. It reads the landing point while the
@@ -183,7 +217,9 @@ export function createHunterBots(context) {
     const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
     const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
     const gates = match.sites?.gates; // nobody is sent past a shut gate (src/match/gates.js)
-    if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.companion && behindGates(gates, match.player?.pos))) ||
+    // In an arena the only limit is the arena's own (the bunker arena is all behind the gates).
+    if (match.arena) { if (hunt.destination && !match.arena.contains(hunt.destination)) hunt.destination = null; }
+    else if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.companion && behindGates(gates, match.player?.pos))) ||
         (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
     hunt.thinkAt = now + (target && enemy.hunter && !hunt.distant ? 0.21 + match.rng() * 0.1 : 0.45 + match.rng() * 0.25);
   }
@@ -192,10 +228,25 @@ export function createHunterBots(context) {
     const intents = {};
     if (!match || match.remote || match.rules.state.over || !(dt > 0)) return intents;
     const { rules } = match, now = rules.state.time;
+    // 3v3 对抗, between rounds (the freeze before one, the result after it): nobody moves or fires.
+    if (rules.truce) {
+      for (const { body } of units) {
+        if (!body.alive || body.remote || !body.hunt) continue;
+        if (body.hunt.target) body.dropTarget();
+        body.hunt.target = body.hunt.destination = null;
+        body.hunt.thinkAt = 0;
+      }
+      return intents;
+    }
     const hunters = match.roster.list.filter(entry => entry.kind !== GARRISON && entry.body.alive && rules.isUp(entry.id));
     for (const { id, body } of units) {
       if (!body.alive || body.downed || body.remote) continue; // a puppet has its own brain elsewhere
       const hunt = body.hunt;
+      // An arena's limit holds whatever moved the body: one found outside goes back to where it last stood inside.
+      if (match.arena) {
+        if (match.arena.contains(body.pos)) (hunt.inside ??= body.pos.clone()).copy(body.pos);
+        else if (hunt.inside) { body.pos.copy(hunt.inside); body.path = null; hunt.destination = null; hunt.strayed = (hunt.strayed || 0) + 1; }
+      }
       if ((context.time?.t ?? now) < (body.blindUntil || 0)) {
         body.dropTarget();
         hunt.target = hunt.destination = null;
@@ -313,5 +364,5 @@ export function createHunterBots(context) {
       state: match.rules.statusOf(id), plan: body.hunt.plan,
     }));
   }
-  return { begin, update, status, reset };
+  return { begin, update, status, reset, redeal };
 }

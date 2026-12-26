@@ -99,6 +99,8 @@ export function deployHunt(context, match, teams, register) {
   const field = [...(level.enemySpawns || []).filter(p => p.type !== "air").map(p => p.pos || p),
     ...(level.coverPoints || [])].filter(p => isSafeGroundPoint(physics, p));
   match.field = field;
+  // 3v3 对抗: the two squads and nobody else (no Boss squad, no strongholds, no patrols).
+  if (match.arena) return;
   function garrison(id, profile, pos, options, anchor, leash) {
     const enemy = spawn(pos, options);
     applyEnemyDifficulty(enemy, profile);

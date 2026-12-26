@@ -367,7 +367,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           // lethal emits hunter:dead synchronously, including deaths of stranded mates.
           // A remote human's kill is told by their seat, so their own page can count it.
           m.hunt.attacker = attacker;
-          const state = match.rules.lethal(m.hunter.id, { cause: attacker?.remote?.player ? killerId : cause });
+          const state = match.rules.lethal(m.hunter.id, { cause: attacker?.remote?.player ? killerId : cause, headshot: G === "weak" });
           if (state === "downed") {
             m.setDowned(true);
             // it drags itself away from whoever did this (crawlDowned below)
@@ -377,7 +377,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           m.hunt.attacker = null;
           return state === "dead";
         }
-        q(cause, attacker);
+        q(cause, attacker, G === "weak");
         return true;
       },
       _activate(T, D = {}) {
@@ -512,7 +512,9 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           ps.copy(m.pos).y += 0.24;
           ru.copy(m.headPos);
           if (!nM(T, D, ps, ru, 0.3, C, G)) return false;
-          G.part = "body";
+          // Same low capsule and finishing rule. Its upper cap identifies
+          // a head finish for the shooter's confirmation.
+          G.part = G.point.y >= ru.y ? "weak" : "body";
           G.enemy = m;
           return true;
         }
@@ -1472,7 +1474,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           m.headPos.set(m.pos.x, m.pos.y + human.headHeight, m.pos.z))
         : m.headPos.setFromMatrixPosition(l.head.matrixWorld));
   }
-  function q(cause, killer = null) {
+  function q(cause, killer = null, headshot = false) {
     if (!m.alive) return;
     m.hp = 0;
     Object.assign(m.anim, idleAnimation());
@@ -1507,7 +1509,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       }),
       i.addWreck(m),
       s.events.emit("enemy:killed", {
-        enemy: m, cause, killer,
+        enemy: m, cause, killer, headshot,
         killerId: cause === "player" ? "player" : combatantId(m.hunt?.match, killer),
         victimId: m.hunt?.id ?? null,
         pos: m.pos,

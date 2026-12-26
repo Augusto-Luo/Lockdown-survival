@@ -1,6 +1,18 @@
 import { Vector3 } from "../vendor/three-r180.js";
 import { canHit, combatantId } from "./combatants.js";
+import { shieldCovers } from "../enemies/shield.js";
 import { rayPlayerDistance } from "./targeting.js";
+
+// Sample the material before damage can break the last plate or shatter a
+// shield. The body collider includes legs. This split is for sound only.
+function hitMaterial({ enemy, point, part }, dir) {
+  if (shieldCovers(enemy, dir)) return "shield";
+  if (part === "weak") return "head";
+  const plated = enemy.remote?.armored ?? (enemy.armorDurability > 0);
+  const belowVest = enemy.pos && point && !enemy.downed &&
+    point.y - enemy.pos.y < 0.82 - 0.4 * (enemy.anim?.crouch || 0);
+  return plated && !belowVest ? "armor" : "flesh";
+}
 
 function createCombat(context) {
   let e = {
@@ -20,7 +32,7 @@ function createCombat(context) {
       playerShot(
         n,
         s,
-        { damage: o = 28, range: r = 300, headshot = 2.2, penetration = 0 } = {},
+        { damage: o = 28, range: r = 300, headshot = 2.2, penetration = 0, pvpDamage } = {},
       ) {
         e.shots++;
         let l = context.physics.raycast(n, s, r),
@@ -28,8 +40,10 @@ function createCombat(context) {
         if (c) {
           if (!canHit(c.enemy.hunt?.match, "player", c.enemy.hunt?.id)) return null;
           e.hits++;
-          const baseDamage = typeof o === "function" ? o(c.dist) : o;
-          const amount = baseDamage * (c.part === "weak" ? headshot : 1);
+          const material = hitMaterial(c, s);
+          const amount = c.enemy.remote?.player && pvpDamage
+            ? pvpDamage(c.dist, c.part)
+            : (typeof o === "function" ? o(c.dist) : o) * (c.part === "weak" ? headshot : 1);
           const impact = penetration && c.enemy.armorDurability > 0 ? { amount, penetration } : amount;
           let h = c.enemy.damage(impact, c.point, s, c.part) === !0,
             f = {
@@ -37,6 +51,7 @@ function createCombat(context) {
               normal: c.normal || s.clone().negate(),
               dist: c.dist,
               surface: "enemy",
+              material,
               enemy: c.enemy,
               part: c.part,
               dir: s,

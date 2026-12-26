@@ -789,6 +789,10 @@ if out_stadium_box:
     probe = (bpy.data.collections.get("UG_STADIUM") or {}).get("lockdown_probe")
     if probe is not None:      # ug_layout.py: the point the game captures the hall's ambient light from
         out["undergroundStadium"]["probe"] = [round(float(v), 2) for v in probe]
+    lamps = (bpy.data.collections.get("UG_STADIUM") or {}).get("lockdown_lamps")
+    if lamps is not None:      # ug_layout.py: the lamp panels, for the game's pool of real lights
+        flat_ = [round(float(v), 2) for v in lamps]
+        out["undergroundStadium"]["lamps"] = [flat_[i:i + 3] for i in range(0, len(flat_), 3)]
 out["build"] = {
     "pipeline": "tools/map/export_runtime.py (delta on legacy-runtime)",
     "sourceSHA256": blend_sha,

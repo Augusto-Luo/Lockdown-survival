@@ -7,7 +7,9 @@
 //   player    { id, name, role: "admin" | "player", character, kit, ready }
 //   squad     { id, name, callsign, opening, seats: [seat, seat, seat] }
 //   seat      { player: id | null, bot: { archetype, kit } }   the bot plays the seat while it is empty
-//   settings  { matchMinutes, lockTeams }
+//   settings  { matchMinutes, lockTeams, mode, arena, roundsToWin }
+//             mode "bounty" (赏金撤离) or "skirmish" (3v3 对抗: rounds in one arena, src/match/skirmish-config.js);
+//             arena and roundsToWin are the skirmish's, kept while the room plays bounty
 //
 // There are two ways in. A player picks an operator and a kit, readies up, and may change seats
 // unless the teams are locked. An admin is a player who also runs the room: its settings, who sits
@@ -19,7 +21,7 @@
 //   join { name, role?, character?, kit? }   leave   setLoadout { character?, kit? }   setReady { ready }
 //   move { squad, seat }                       your own seat
 //   setBot { squad, seat, archetype?, kit? }   an admin, or a human in that squad
-//   assign { player, squad, seat }   setSettings { matchMinutes?, lockTeams? }   kick { player }   start   (admin)
+//   assign { player, squad, seat }   setSettings { matchMinutes?, lockTeams?, mode?, arena?, roundsToWin? }   kick { player }   start   (admin)
 //   endMatch
 //   launch { arm, seed? }                      the transport's own, never a client's (it carries no `by`)
 // The moment every human is ready (bots always are) the room starts counting down: phase
@@ -32,6 +34,7 @@
 // and loot from it; null when the transport gives none, and the page uses its own), and `host`, the
 // player whose browser runs the garrison, the bots and the rules for everyone (matchHost()).
 import { BOUNTY } from "../match/bounty-config.js";
+import { MODES, SKIRMISH } from "../match/skirmish-config.js";
 import { KITS } from "../raid/kits.js";
 import { CHARACTERS } from "../raid/characters.js";
 
@@ -43,8 +46,13 @@ export const ROOM = {
   seatBot: { player: "sentinel", mate: BOUNTY.mateDefault },
   matchMinutes: [15, 20, 25],
   countdownSeconds: 3, // from everyone ready to the launch; a ready taken back in that time calls it off
-  settings: { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false },
+  modes: MODES.map((mode) => mode.id),
+  arenas: Object.keys(SKIRMISH.arenas),
+  roundsToWin: SKIRMISH.roundsOptions,
+  settings: { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false, mode: MODES[0].id, arena: SKIRMISH.arenaDefault, roundsToWin: SKIRMISH.roundsToWin },
 };
+// Settings that change what match everyone readied for: changing one takes every ready back.
+const MATCH_SETTINGS = ["matchMinutes", "mode", "arena", "roundsToWin"];
 
 export const ROOM_ERRORS = {
   nameEmpty: "请输入代号",
@@ -287,10 +295,15 @@ export function applyAction(current, action) {
         next.matchMinutes = action.matchMinutes;
       }
       if (action.lockTeams !== undefined) next.lockTeams = Boolean(action.lockTeams);
-      if (next.matchMinutes === room.settings.matchMinutes && next.lockTeams === room.settings.lockTeams)
-        return { ok: true, room: current };
-      // Nobody is launched into a raid whose length changed after they readied.
-      if (next.matchMinutes !== room.settings.matchMinutes) unready(room, ...room.order);
+      for (const [key, allowed] of [["mode", ROOM.modes], ["arena", ROOM.arenas], ["roundsToWin", ROOM.roundsToWin]]) {
+        if (action[key] === undefined) continue;
+        if (!allowed.includes(action[key])) return fail(current, ROOM_ERRORS.badSetting);
+        next[key] = action[key];
+      }
+      const changed = Object.keys(next).filter((key) => next[key] !== room.settings[key]);
+      if (!changed.length) return { ok: true, room: current };
+      // Nobody is launched into a raid whose length, mode or arena changed after they readied.
+      if (changed.some((key) => MATCH_SETTINGS.includes(key))) unready(room, ...room.order);
       room.settings = next;
       break;
     }

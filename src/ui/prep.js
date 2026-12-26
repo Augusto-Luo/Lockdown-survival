@@ -14,6 +14,8 @@ import { BOUNTY, BOUNTY_NAMES } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
 import { ROOM, canEditBot, canMoveTo, humans, isAdmin, seatOf } from "../net/room.js";
+import { MODES, SKIRMISH, arenaDef, roundCap } from "../match/skirmish-config.js";
+import { skirmishBrief } from "../match/skirmish-view.js";
 import { createSquadStage } from "./squad-stage.js";
 import { squadColour } from "./squad-colours.js";
 
@@ -165,6 +167,10 @@ export function createPrepUI(context, { session, onBack, menus }) {
 
   // ------------------------------------------------------------------ the bars
 
+  // The room's mode (src/match/skirmish-config.js): the bounty match, or 3v3 对抗 in one of its arenas.
+  const isSkirmish = (state) => state.settings.mode === "skirmish";
+  const modeLabel = (state) => (isSkirmish(state) ? "3V3 对抗" : "3V3 赏金撤离");
+
   function renderTop(state, player) {
     const people = humans(state);
     const record = session.record || { wins: 0, matches: 0 };
@@ -178,8 +184,10 @@ export function createPrepUI(context, { session, onBack, menus }) {
         <div><em>YOUR SQUAD // 你的阵营</em><strong>${own ? own.name : "—"}</strong></div>
       </div>
       <dl class="lb-facts">
-        <div><dt>模式</dt><dd>3V3 赏金撤离</dd></div>
-        <div><dt>对局时长</dt><dd class="ax-led">${mmss(state.settings.matchMinutes * 60)}</dd></div>
+        <div><dt>模式</dt><dd>${modeLabel(state)}</dd></div>
+        ${isSkirmish(state)
+          ? `<div><dt>战场 · 赛制</dt><dd>${arenaDef(state.settings.arena).name} · 先取 ${state.settings.roundsToWin} 回合</dd></div>`
+          : `<div><dt>对局时长</dt><dd class="ax-led">${mmss(state.settings.matchMinutes * 60)}</dd></div>`}
         <div><dt>真人玩家</dt><dd class="ax-led">${people.length}<small> / ${ROOM.maxHumans}</small></dd></div>
         <div><dt>阵营</dt><dd>${state.settings.lockTeams ? "已锁定" : "自由换边"}</dd></div>
       </dl>
@@ -232,11 +240,27 @@ export function createPrepUI(context, { session, onBack, menus }) {
     const off = admin ? "" : " disabled";
     return `
       ${admin ? "" : '<p class="lb-locked">房间设置由管理员调整，你可以在这里查看。要自己调整：回主菜单退出登录，再从“管理员入口”进入。</p>'}
+      ${section("对局模式", "MODE", `
+        <div class="lb-seg lb-seg-text" role="radiogroup" aria-label="对局模式">
+          ${MODES.map((mode) => `<button role="radio" aria-checked="${mode.id === state.settings.mode}" data-mode="${mode.id}"${off}><b>${mode.name}</b><span>${mode.code}</span></button>`).join("")}
+        </div>
+        <p class="lb-note">${MODES.find((mode) => mode.id === state.settings.mode)?.line || ""}。改动模式后所有人需要重新准备。</p>`)}
+      ${isSkirmish(state) ? `
+      ${section("战场", "ARENA", `
+        <div class="lb-seg lb-seg-text" role="radiogroup" aria-label="战场">
+          ${ROOM.arenas.map((id) => `<button role="radio" aria-checked="${id === state.settings.arena}" data-arena="${id}"${off}><b>${arenaDef(id).name}</b><span>${arenaDef(id).code}</span></button>`).join("")}
+        </div>
+        <p class="lb-note">${arenaDef(state.settings.arena).line}。战场以外的区域本局不开放。</p>`)}
+      ${section("获胜回合", "ROUNDS TO WIN", `
+        <div class="lb-seg" role="radiogroup" aria-label="获胜回合">
+          ${ROOM.roundsToWin.map((rounds) => `<button role="radio" aria-checked="${rounds === state.settings.roundsToWin}" data-rounds="${rounds}"${off}><b class="ax-led">${rounds}</b><span>回合</span></button>`).join("")}
+        </div>
+        <p class="lb-note">每回合 ${mmss(SKIRMISH.roundSeconds)}，先取 ${state.settings.roundsToWin} 回合获胜，最多打 ${roundCap(state.settings.roundsToWin)} 回合。对局时长设置在这个模式里不生效。</p>`)}` : `
       ${section("对局时长", "MATCH LENGTH", `
         <div class="lb-seg" role="radiogroup" aria-label="对局时长">
           ${ROOM.matchMinutes.map((minutes) => `<button role="radio" aria-checked="${minutes === state.settings.matchMinutes}" data-minutes="${minutes}"${off}><b class="ax-led">${minutes}</b><span>分钟</span></button>`).join("")}
         </div>
-        <p class="lb-note">到时没有队伍带着赏金撤出，这一局记为流局。改动时长后所有人需要重新准备。</p>`)}
+        <p class="lb-note">到时没有队伍带着赏金撤出，这一局记为流局。改动时长后所有人需要重新准备。</p>`)}`}
       ${section("阵营锁定", "TEAM LOCK", `
         <button class="lb-switch" role="switch" aria-checked="${state.settings.lockTeams}" data-lock${off}><i></i><b>${state.settings.lockTeams ? "已锁定" : "未锁定"}</b><span>${state.settings.lockTeams ? "只有管理员可以调度阵营" : "玩家可以自己换阵营"}</span></button>`)}
       ${section("玩家", `PLAYERS ${people.length}/${ROOM.maxHumans}`, `
@@ -252,7 +276,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
         <p class="lb-note">房间最多 ${ROOM.maxHumans} 名真人，空位由 AI 补齐，AI 始终就绪。</p>`)}
       ${section("房间", "ROOM", `
         <dl class="lb-dl">
-          <div><dt>模式</dt><dd>3V3 赏金撤离</dd></div>
+          <div><dt>模式</dt><dd>${modeLabel(state)}</dd></div>
           <div><dt>连接</dt><dd>本地</dd></div>
           <div><dt>存档</dt><dd>不保存，关闭页面即清除</dd></div>
         </dl>`)}`;
@@ -354,6 +378,20 @@ export function createPrepUI(context, { session, onBack, menus }) {
 
   function briefPanel(state) {
     const { gate, elites, extraction, downed } = BOUNTY;
+    if (isSkirmish(state)) {
+      const brief = skirmishBrief(state.settings);
+      return `
+      ${section("3v3 对抗", `${brief.arena === "bunker" ? "BUNKER HALL" : "RELAY YARD"} · FIRST TO ${brief.rounds}`, `
+        <ol class="lb-timeline" aria-label="一局的流程">
+          ${brief.timeline.map((step, index) => `<li${index === 1 ? ' class="hot"' : ""}><b>${step.t}</b><span>${step.d}</span></li>`).join("")}
+        </ol>`)}
+      <div class="lb-stakes">
+        <div class="pos"><b>获胜</b><p>你的小队先拿下 ${brief.rounds} 个回合。</p></div>
+        <div class="neg"><b>失败</b><p>对面先拿下 ${brief.rounds} 个回合。阵亡只影响当前回合：你会以自由视角观战，下一回合自动重新部署。</p></div>
+        <div class="draw"><b>平局</b><p>打满 ${brief.cap} 回合双方胜场相同。到时判定仍相同的回合算平局，不计分。</p></div>
+      </div>
+      <p class="lb-note">战场：${brief.arenaName}（${brief.arenaLine}）。没有守军、精英、Boss、密钥、赏金和搜刮：只有两支小队和各自的装备包。倒地后 ${downed.bleedSeconds} 秒内队友可以救你，每回合一次。不能伤害队友。</p>`;
+    }
     return `
       ${section("赏金撤离", "TWO SQUADS · ONE KEY · ONE BOUNTY", `
         <ol class="lb-timeline" aria-label="一局的流程">
@@ -462,7 +500,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     context.events.emit("ui:click", {});
     const state = room(), player = me();
     if (!state || !player) return;
-    const { nav, kit, runner, move, place, botType, botKit, minutes, kick, seat, act: what } = button.dataset;
+    const { nav, kit, runner, move, place, botType, botKit, minutes, kick, seat, act: what, mode, arena, rounds } = button.dataset;
     const seatAt = (value) => {
       const [squad, index] = value.split(":");
       const entry = state.squads.find((item) => item.id === squad)?.seats[Number(index)];
@@ -472,6 +510,9 @@ export function createPrepUI(context, { session, onBack, menus }) {
     else if (kit) act({ type: "setLoadout", kit });
     else if (runner) act({ type: "setLoadout", character: runner });
     else if (minutes) act({ type: "setSettings", matchMinutes: Number(minutes) });
+    else if (mode) act({ type: "setSettings", mode });
+    else if (arena) act({ type: "setSettings", arena });
+    else if (rounds) act({ type: "setSettings", roundsToWin: Number(rounds) });
     else if ("lock" in button.dataset) act({ type: "setSettings", lockTeams: !state.settings.lockTeams });
     else if (kick) act({ type: "kick", player: kick });
     else if (place !== undefined) {

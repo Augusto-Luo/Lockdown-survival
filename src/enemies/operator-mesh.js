@@ -12,7 +12,7 @@ import { MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Sphere, Vect
 import { OPERATOR_SPECS, buildOperator } from "./bodies/operator-body.js";
 import { TEAM_COLORS, isHound } from "./bodies/operator-palette.js";
 import { ROBOT_SPECS, buildRobot } from "./bodies/robot-body.js";
-import { ShapeBuilder, tintTeam } from "./bodies/shape-builder.js";
+import { SURFACE, ShapeBuilder, paintSurface, tintTeam } from "./bodies/shape-builder.js";
 
 export { BONE_NAMES, FOREARM, REST, SHIN, THIGH, UPPER_ARM } from "./bodies/rig.js";
 export { ShapeBuilder };
@@ -91,6 +91,9 @@ export function buildRifleGeometry(weaponId = "m77") {
   const spec = RIFLE_SPECS[id];
   const b = new ShapeBuilder(false);
   const metal = 0x414b53, dark = 0x1a2026, grip = spec.pump ? 0x805133 : 0x2c353d;
+  paintSurface(SURFACE.gunmetal, metal);
+  paintSurface(SURFACE.polymer, dark, 0x2c353d);
+  paintSurface(SURFACE.leather, 0x805133); // the oiled wood of the break-action's furniture
   const y = 0.085;
   const bodyFront = -spec.body * 0.62;
   const guardFront = bodyFront - spec.guard;
@@ -120,10 +123,16 @@ const BODY_FILL = 0.2; // share of the surface colour a body shows with no light
 
 function injectGlow(shader) {
   shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute float glow;\nvarying float vGlow;")
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;");
+    .replace("#include <common>", "#include <common>\nattribute float glow;\nattribute vec2 surface;\nvarying float vGlow;\nvarying vec2 vSurface;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;\nvSurface = surface;");
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying float vGlow;")
+    .replace("#include <common>", "#include <common>\nvarying float vGlow;\nvarying vec2 vSurface;")
+    // What each part is made of, from the geometry (shape-builder.js SURFACE): the map's surfaces
+    // carry their roughness and metalness per vertex too, so cloth, plate and bare metal take the
+    // same light differently on a body as they do on a wall. A geometry without the attribute
+    // reads zero and keeps the material's own values.
+    .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (vSurface.x > 0.) roughnessFactor = vSurface.x;")
+    .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (vSurface.x > 0.) metalnessFactor = vSurface.y;")
     // Besides the lit marks, every body keeps a little of its own colour, a touch more on faces
     // that look up: against the sun or in a bunker it would otherwise go to a black cut-out and
     // the class and grade details would not read.
@@ -144,7 +153,7 @@ export function operatorMaterial(use = "skin") {
   material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.18, flatShading: false });
   material.name = use === "skin" ? "operator-flat" : `operator-flat-${use}`;
   material.onBeforeCompile = injectGlow;
-  material.customProgramCacheKey = () => `operator-flat-glow-${BODY_FILL}`;
+  material.customProgramCacheKey = () => `operator-flat-glow-surface-${BODY_FILL}`;
   materials.set(use, material);
   return material;
 }

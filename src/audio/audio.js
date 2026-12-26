@@ -1,5 +1,6 @@
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
+import { bindHitFeedback } from "./hit-feedback.js";
 import { WEAPON_SOUND_BY_ID, relationOf, shotSound } from "./combat-sounds.js";
 import { BOOT_CUE, MATCH_SCENES, SCENE_MIX, SCORE_STEMS, sceneMix } from "./score.js";
 
@@ -65,8 +66,8 @@ var l_ = {
   wood: "impact_wood",
   water: "impact_water",
   glass: "impact_glass",
-  dirt: "impact_concrete",
-  rubber: "impact_wood",
+  dirt: "impact_dirt",
+  rubber: "impact_rubber",
 };
 
 var Iv = {
@@ -119,7 +120,15 @@ var nC = [
   "music_pad",
   "wind",
   "music_arp",
-  "impact_enemy",
+  "impact_flesh",
+  "impact_armor",
+  "impact_head",
+  "impact_shield",
+  "shield_break",
+  "confirm_down",
+  "confirm_kill",
+  "confirm_headshot",
+  ...Object.values(WEAPON_SOUND_BY_ID),
   "impact_wood",
   "impact_water",
   "impact_glass",
@@ -445,8 +454,9 @@ function u_(i, e, t) {
     fe = 0,
     le = -9,
     R = -9,
-    I = 0,
-    se = -9,
+    tailGain = 0,
+    lastWorldHit = -9,
+    lastEnemyImpact = -9,
     ae = -9,
     k = -9,
     ce = -9,
@@ -946,20 +956,22 @@ function u_(i, e, t) {
         }
       });
   };
+  bindHitFeedback(ln, ze, () => e.currentTime);
   // The charge weapon's coil: one loop whose pitch and level follow the charge.
   let coil = null,
     coilAt = 0;
   (ln("weapon:fire", (ev) => {
-    ((I = (I + 1) & 3),
-      ze(WEAPON_SOUND_BY_ID[ev.weapon] || "rifle_shot", {
-        variant: I,
-        gain: (ev.sound && ev.sound.gain) || 1,
-        pitch: (ev.sound && ev.sound.pitch) || 1,
-        jitter: 0.012,
-      }));
+    ze(WEAPON_SOUND_BY_ID[ev.weapon] || "rifle_shot", {
+      gain: ev.sound?.gain || 1,
+      pitch: ev.sound?.pitch || 1,
+      jitter: 0.012,
+    });
+    // The reports carry their own early reflections. Keep only a quiet
+    // indoor/outdoor tail underneath, especially for fast automatic fire.
+    tailGain = ev.weapon === "bully" ? 0.14 : ev.weapon === "zeus" ? 0.08 : 0.26;
     let te = e.currentTime;
     ((le = te),
-      te - R > 0.28 && fo(1),
+      te - R > 0.28 && fo(tailGain),
       (J = Math.min(J, 0.55)),
       Y > 0.3 && (Y = Math.min(1, Y + 0.015)));
   }),
@@ -1017,20 +1029,15 @@ function u_(i, e, t) {
     }),
     ln("impact", (te) => {
       let he = e.currentTime;
-      if (he - se < 0.022) return;
-      se = he;
+      if (te.enemy) return;
+      const other = te.from === "enemy";
+      if (he - (other ? lastEnemyImpact : lastWorldHit) < 0.022) return;
+      if (other) lastEnemyImpact = he;
+      else lastWorldHit = he;
       let pe = Hn(te.point),
         ge = te.surface;
-      if (te.enemy) {
-        ze("impact_enemy", {
-          pos: pe,
-          gain: te.part === "weak" ? 1 : 0.85,
-          pitch: te.part === "weak" ? 1.25 : 1,
-        });
-        return;
-      }
       if (
-        te.from === "enemy" &&
+        other &&
         pe &&
         te.dir &&
         typeof te.dir.x == "number" &&
@@ -1063,8 +1070,8 @@ function u_(i, e, t) {
       }
       (ze(l_[ge] || "impact_concrete", {
         pos: pe,
-        gain: te.from === "enemy" ? 0.8 : 0.9,
-        pitch: ge === "dirt" ? 0.8 : ge === "rubber" ? 0.7 : 1,
+        gain: other ? 0.8 : 0.9,
+        delay: te.from === "player" ? Math.min(0.045, (te.dist || 0) / 343) : 0,
         jitter: 0.07,
       }),
         he - ae > 0.22 &&
@@ -1162,8 +1169,7 @@ function u_(i, e, t) {
         pos: pe,
         gain: side === "ally" ? 0.8 : role === "heavy" || role === "boss" ? 1.1 : 0.95,
         pitch: role === "boss" ? 0.84 : role === "heavy" ? 0.9 : role === "scav" ? 1.06 : 1,
-        variant: Math.floor(s() * 3),
-        jitter: 0.04,
+        jitter: 0.025,
       });
       // a mate's covering fire should not start the combat music on its own
       side !== "ally" && (Y = Math.min(1, Math.max(Y, 0.6) + 0.05));
@@ -1376,14 +1382,6 @@ function u_(i, e, t) {
       te && te.kind === "flashbang" && ze("explosion", { pos: Hn(te.pos) || void 0, gain: 0.8, pitch: 1.6, jitter: 0.03 });
     }),
     // The player's own throw: the pin comes out at the start of the wind-up, the arm swings on release.
-    // A ranking unit's shield: a hum as it comes up, a ring on every round it stops, glass when it goes.
-    ln("enemy:shield", (te) => {
-      if (!te) return;
-      let he = Hn(te.point) || Hn(te.pos) || void 0;
-      if (te.raised) ze("telegraph", { pos: he, gain: 0.7, pitch: 0.62, jitter: 0.02 });
-      else if (te.broke) (ze("impact_glass", { pos: he, gain: 1.15, pitch: 0.72 }), ze("relay_cut", { pos: he, gain: 0.8, pitch: 1.2 }));
-      else ze("ricochet", { pos: he, gain: 0.55, pitch: 1.75, jitter: 0.08, variant: Math.floor(s() * 3) });
-    }),
     ln("throwable:windup", (te) => {
       te && te.by === "player" && ze("reload_bolt", { gain: 0.5, pitch: 1.6, jitter: 0.02 });
     }),
@@ -1484,7 +1482,7 @@ function u_(i, e, t) {
       return;
     Me();
     let Le = e.currentTime;
-    le > R + 0.02 && Le - le > 0.1 && fo(0.9);
+    le > R + 0.02 && Le - le > 0.1 && fo(0.9 * tailGain);
     let ke = ee === "playing" || ee === "intro";
     ((fe +=
       ((ue ? 0 : ee === "title" ? 0.6 : ee === "dead" ? 0.7 : 1) - fe) *
@@ -1772,6 +1770,9 @@ function u_(i, e, t) {
       loop: Be,
       update: lu,
       ready: x,
+      // The score's five stems, moved ahead of everything still waiting to be synthesised: the
+      // entrance holds its picture until the music is in (src/app/boot-screen.js).
+      scoreReady: () => Promise.all(tm.map((name) => new Promise((done) => b(name, 0, done)))),
       selfTest: de,
       setIntensity(te) {
         V = pi(+te || 0, 0, 1);

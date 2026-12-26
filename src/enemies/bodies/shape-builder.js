@@ -15,6 +15,27 @@ const vn = new Vector3();
 const tmpColor = new Color();
 const TAU = Math.PI * 2;
 
+// What a colour is made of, as [roughness, metalness]. Bodies are painted by colour alone, so each
+// palette says once what its colours are (paintSurface) and a shade of a colour stays the same
+// stuff. Every vertex then carries the pair for the body material (operator-mesh.js), the way the
+// map's merged materials carry theirs in _pbr: cloth stays matt beside a plate that takes the light.
+export const SURFACE = Object.freeze({
+  cloth: [0.88, 0], webbing: [0.76, 0.02], leather: [0.58, 0.04], polymer: [0.5, 0.06],
+  plate: [0.36, 0.28], frame: [0.5, 0.55], joint: [0.42, 0.7], steel: [0.28, 0.9],
+  gunmetal: [0.4, 0.75], lamp: [0.3, 0.1],
+});
+const PLAIN = [0.62, 0.18]; // anything nobody has named
+const surfaces = new Map();
+
+export function paintSurface(surface, ...colors) {
+  for (const color of colors) if (Number.isFinite(color)) surfaces.set(color, surface);
+}
+const inherit = (from, to) => {
+  const surface = surfaces.get(from);
+  if (surface && !surfaces.has(to)) surfaces.set(to, surface);
+  return to;
+};
+
 // Matrix with its origin at `from`, +Y running to `to` and +X as close to
 // `forward` as that allows. Limbs are modelled in such a frame.
 export function frameBetween(from, to, forward = [1, 0, 0]) {
@@ -42,6 +63,7 @@ export class ShapeBuilder {
     this.normal = [];
     this.color = [];
     this.glow = [];
+    this.surfaceValues = [];
     this.skinIndex = [];
     this.skinWeight = [];
     this.teamMask = [];
@@ -95,6 +117,8 @@ export class ShapeBuilder {
     tmpColor.setHex(style.color);
     this.color.push(tmpColor.r, tmpColor.g, tmpColor.b);
     this.glow.push(style.glow || 0);
+    const surface = style.glow > 0.5 ? SURFACE.lamp : style.surface || surfaces.get(style.color) || PLAIN;
+    this.surfaceValues.push(surface[0], surface[1]);
     this.teamMask.push(style.team ? 1 : 0);
     if (style.team) this.hasTeam = true;
     if (this.skinned) {
@@ -372,6 +396,7 @@ export class ShapeBuilder {
     geometry.setAttribute("normal", new BufferAttribute(new Float32Array(this.normal), 3));
     geometry.setAttribute("color", new BufferAttribute(new Float32Array(this.color), 3));
     geometry.setAttribute("glow", new BufferAttribute(new Float32Array(this.glow), 1));
+    geometry.setAttribute("surface", new BufferAttribute(new Float32Array(this.surfaceValues), 2));
     if (this.skinned) {
       geometry.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(this.skinIndex), 4));
       geometry.setAttribute("skinWeight", new BufferAttribute(new Float32Array(this.skinWeight), 4));
@@ -412,10 +437,10 @@ export function shade(hex, factor) {
   const r = Math.min(255, Math.round(((hex >> 16) & 255) * factor));
   const g = Math.min(255, Math.round(((hex >> 8) & 255) * factor));
   const b = Math.min(255, Math.round((hex & 255) * factor));
-  return (r << 16) | (g << 8) | b;
+  return inherit(hex, (r << 16) | (g << 8) | b);
 }
 
 export function mix(a, b, t) {
   const ch = (shift) => Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  return inherit(t < 0.5 ? a : b, (ch(16) << 16) | (ch(8) << 8) | ch(0));
 }

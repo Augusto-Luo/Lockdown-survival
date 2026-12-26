@@ -29,7 +29,7 @@
 
 ## Marathon Skin for DeepSeek Harness（界面皮肤参考）
 
-- 用途：大厅、入口和局内界面的配色变量、形状语言、转场与动效时序参考并改写自该项目的 CSS/JS（`src/ui/acid.css`、`src/ui/acid-hud.css`、`src/ui/shutter.js`）；出击序列 `src/ui/deploy-intro.js` 改编自该项目的 `src/zone-intro.js`（节拍、蛇形碎裂、剥落和辉光的画法；地图、卡片、标记、文字与配色是本项目自己的，没有使用它的徽标、名称和音频）；两款字体原样取自该项目。
+- 用途：大厅、入口和局内界面的配色变量、形状语言、转场与动效时序参考并改写自该项目的 CSS/JS（`src/ui/acid.css`、`src/ui/acid-hud.css`、`src/ui/shutter.js`）；出击序列 `src/ui/deploy-intro.js` 改编自该项目的 `src/zone-intro.js`（节拍、蛇形碎裂、剥落和辉光的画法；地图、卡片、标记、文字与配色是本项目自己的，没有使用它的徽标、名称和音频）；入口的 ASCII 地图 `src/ui/ascii-map.js` 沿用了 `src/zone-intro.js` 的整数哈希、成簇显现顺序和乱码字符集，行撕裂取自其 `acid-term-tear` 关键帧（地图底图、字符阶梯、配色和时序是本项目自己的）；两款字体原样取自该项目。
 - 文件：`public/fonts/industrial-grid.woff2`（Industrial GRID）、`public/fonts/industrial-signal.woff2`（Industrial SIGNAL）
 - 许可：MIT（Copyright (c) 2026 yasneg616）
 - 许可全文：`licenses/marathon-skin-MIT.txt`

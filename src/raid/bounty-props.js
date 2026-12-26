@@ -74,7 +74,7 @@ export function createBountyProps(scene) {
   }
 
   // A sliding leaf across the door frame, hinged at the stowed end so opening pulls it into the jamb.
-  function buildGate(site) {
+  function buildGate(site, terminal = true) {
     const { a, b, minY, maxY } = site.door;
     const stowAtB = site.door.stow === "b";
     const from = stowAtB ? b : a, to = stowAtB ? a : b;
@@ -114,7 +114,8 @@ export function createBountyProps(scene) {
     const screen = block(lamp, 0.18, 0.13, 0.02);
     screen.position.set(0, 1.04, 0.11);
     post.add(body, screen);
-    root.add(group, post);
+    root.add(group);
+    if (terminal) root.add(post); // 3v3 对抗 has no key to put in: the doors are walls there
     const gate = { id: site.id, door: site.door, leaf, lamp, band, boxes: [], slide: 0 };
     sealGate(gate);
     return gate;
@@ -122,10 +123,11 @@ export function createBountyProps(scene) {
 
   // sites: the same object the rules were built from. team: whose way out to draw.
   // physics: where the shut gates put their collision; without it they are only pictures.
-  function begin(sites, { team: ownTeam = null, physics: world = null } = {}) {
+  // terminals: false leaves the key terminals out (a match in which the gates never open).
+  function begin(sites, { team: ownTeam = null, physics: world = null, terminals = true } = {}) {
     reset();
     physics = world;
-    gates = (sites.gates || []).filter((site) => site.door).map(buildGate);
+    gates = (sites.gates || []).filter((site) => site.door).map((site) => buildGate(site, terminals));
     const point = sites.extractions.find((spot) => spot.team === ownTeam);
     if (point) {
       const group = new Group();

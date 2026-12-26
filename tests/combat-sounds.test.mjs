@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { COMBAT_SOUND_GENERATORS, COMBAT_SOUND_LIBRARY, SHOOTER_VOICES, WEAPON_SOUND_BY_ID, relationOf, shotSound } from "../src/audio/combat-sounds.js";
-import { ao } from "../src/audio/synthesis.js";
+import { ao, Kb, Qb, em, ml } from "../src/audio/synthesis.js";
 
 function samples(id, variant = 0) {
   const gen = COMBAT_SOUND_GENERATORS[id];
@@ -61,6 +61,48 @@ function lowShare(data, sr, cutoff) {
   }
   return low / total;
 }
+
+// Use the mixer's actual seeds, envelopes and sample rate. A unique waveform
+// hash alone would also pass for identical guns with different noise seeds.
+function measures(id) {
+  const { sr, n, peak } = COMBAT_SOUND_LIBRARY[id];
+  return Array.from({ length: n }, (_, take) => {
+    const clip = COMBAT_SOUND_GENERATORS[id](sr, ao(Kb(id) + take * 7919), take);
+    em(clip, sr, 0.0003, 0.012);
+    ml(clip, peak / Qb(clip));
+    const energy = clip.reduce((sum, v) => sum + v * v, 0);
+    assert.ok(Number.isFinite(energy) && energy > 0, id);
+    let remaining = energy * 0.9, end = 0;
+    while (remaining > 0) remaining -= clip[end++] ** 2;
+    return { ms: end * 1000 / sr, bass: lowShare(clip, sr, 200), db: 10 * Math.log10(energy / sr) };
+  });
+}
+
+test("weapon transients, bass and tails stay distinct across production takes", () => {
+  const guns = Object.fromEntries(Object.entries(WEAPON_SOUND_BY_ID).map(([weapon, id]) => [weapon, measures(id)]));
+  function separated(left, right, key) {
+    assert.ok(Math.max(...guns[left].map(m => m[key])) < Math.min(...guns[right].map(m => m[key])), left + " vs " + right);
+  }
+  separated("bully", "twin_tap", "ms");
+  separated("twin_tap", "m77", "ms");
+  separated("m77", "magnum", "bass");
+  separated("twin_tap", "b33", "bass");
+  separated("b33", "wstr", "ms");
+  separated("wstr", "longshot", "ms");
+  separated("wstr", "zeus", "ms");
+  for (const [weapon, takes] of Object.entries(guns)) {
+    const levels = takes.map(m => m.db);
+    assert.ok(Math.max(...levels) - Math.min(...levels) < 2, weapon + " varies too much in level");
+  }
+});
+
+test("each positional voice keeps the weapon's short or long report", () => {
+  for (const voice of SHOOTER_VOICES) {
+    const time = weapon => measures(shotSound(weapon, voice)).map(m => m.ms);
+    assert.ok(Math.max(...time("bully")) < Math.min(...time("longshot")));
+    assert.ok(Math.max(...time("twin_tap")) < Math.min(...time("wstr")));
+  }
+});
 
 test("each weapon sounds different from a mate, a rival hunter and the garrison", () => {
   assert.deepEqual(SHOOTER_VOICES, ["ally", "rival", "garrison"]);

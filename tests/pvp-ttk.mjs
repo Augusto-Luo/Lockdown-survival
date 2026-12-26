@@ -1,0 +1,39 @@
+// node tests/pvp-ttk.mjs > verification/combat/pvp-ttk.csv
+// Ideal aimed fire, first hit at t=0. Same wire rounding and vest absorption
+// as the victim's page. A burst pauses only after its last shot.
+import { pathToFileURL } from "node:url";
+import { ARSENAL } from "../src/weapons/arsenal.js";
+import { damageAtRange, pvpDamage } from "../src/weapons/damage.js";
+import { createArmorState, equipVest, absorbDamage } from "../src/raid/armor.js";
+import { round2 } from "../src/net/sync.js";
+
+export function duel(gun, { distance = 12, hp = 100, vest = "vest_1", part = "body", original = false } = {}) {
+  const armor = createArmorState();
+  equipVest(armor, vest);
+  const damage = round2(original
+    ? damageAtRange(gun, distance) * (part === "weak" ? gun.headshot : 1)
+    : pvpDamage(gun, distance, part));
+  let seconds = 0;
+  if (distance <= gun.range) {
+    for (let shot = 1; shot <= gun.magSize + gun.reserve; shot++) {
+      for (let i = 0; i < (gun.pellets || 1); i++) {
+        hp -= absorbDamage(armor, damage);
+        if (hp <= 0) return { shots: shot, seconds };
+      }
+      const gap = gun.burst && shot % gun.burst === 0 ? gun.burstCooldown : 60 / gun.rpm;
+      seconds += shot % gun.magSize === 0 ? Math.max(gun.reloadEmptyT, gap) : gap;
+    }
+  }
+  return { shots: Infinity, seconds: Infinity };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log("weapon,meters,hp,armor,part,old_shots,old_seconds,new_shots,new_seconds");
+  for (const gun of ARSENAL) for (const distance of [12, 30, 60]) for (const hp of [100, 118])
+    for (const vest of [null, "vest_1", "vest_2", "vest_3"]) for (const part of ["body", "weak"]) {
+      const target = { distance, hp, vest, part };
+      const before = duel(gun, { ...target, original: true }), after = duel(gun, target);
+      console.log([gun.id, distance, hp, vest || "none", part, before.shots, before.seconds.toFixed(3),
+        after.shots, after.seconds.toFixed(3)].join(","));
+    }
+}

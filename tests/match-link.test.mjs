@@ -7,6 +7,8 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { createRoster } from "../src/match/teams.js";
 import { createBountyRules } from "../src/match/bounty-rules.js";
 import { createHunterBots } from "../src/enemies/hunter-bots.js";
+import { ARSENAL } from "../src/weapons/arsenal.js";
+import { weaponShotProfile } from "../src/weapons/damage.js";
 import { createThrowables } from "../src/weapons/throwables.js";
 import { createRandom } from "../src/core/random.js";
 import { createMatchLink } from "../src/net/match-link.js";
@@ -348,4 +350,58 @@ test("the host leaving the room is the end of the match for the pages left; one 
   assert.equal(h.link.anyoneLeft, false);
   // And the other way round: the room without its host.
   assert.equal(g.link.onRoom({ players: { g: {}, k: {} } }), "host");
+});
+
+test("PvP wire preserves the shooter's scaled hit, vest state and finishing headshot", async () => {
+  const { h, g, k, net, tick } = await table();
+  const profile = weaponShotProfile(ARSENAL.find(gun => gun.id === "m77"));
+  const target = h.body("hounds-1");
+  g.context.raid.armor = { durability: 10 };
+  g.link.update({});
+  net.pump();
+  assert.equal(target.remote.armored, true);
+  tick(0.06);
+  g.context.raid.armor.durability = 0;
+  g.link.update({});
+  net.pump();
+  assert.equal(target.remote.armored, false);
+  h.context.enemies.raycast = () => ({ enemy: target, dist: 12, point: target.pos.clone(), part: "weak" });
+  const hit = h.context.combat.playerShot(v(0), v(1), profile);
+  assert.equal(hit.killed, false, "the predicted hit is not a kill");
+  net.pump();
+  assert.equal(g.hurts.length, 1);
+  const [amount, by, , headshot] = g.hurts[0];
+  assert.equal(amount, 35.78);
+  assert.equal(by, "alpha-1");
+  assert.equal(headshot, true);
+  // A headshot that only downs the victim cannot turn a later body finish into a headshot.
+  g.link.lethal(by, headshot);
+  net.pump();
+  assert.equal(h.events.at(-1).type, "hunter:downed");
+  assert.ok(!h.events.at(-1).headshot);
+  h.rules.update(BOUNTY.downed.grace + 0.1, {});
+  g.link.lethal(by, false);
+  net.pump();
+  assert.equal(h.events.at(-1).type, "hunter:dead");
+  assert.ok(!h.events.at(-1).headshot);
+  // Direct lethal on the last standing squad member, relayed to every page.
+  h.rules.lethal("hounds-3", { cause: "left" });
+  k.link.lethal(by, true);
+  net.pump();
+  h.link.flush();
+  net.pump();
+  const death = h.events.find(e => e.type === "hunter:dead" && e.id === "hounds-2");
+  assert.equal(death.cause, "player");
+  assert.equal(death.headshot, true);
+  assert.equal(k.replayed.find(e => e.type === "hunter:dead" && e.id === "player").headshot, true);
+});
+
+test("garrison headshot confirmation keeps the hit location for a guest shooter", async () => {
+  const { g, k, net } = await table();
+  const confirms = [];
+  for (const page of [g, k]) page.context.events.on("player:hitEnemy", e => confirms.push([page.me, e.weak, e.killed]));
+  const target = g.body("patrol-0");
+  target.damage(5000, target.pos.clone(), null, "weak");
+  net.pump();
+  assert.deepEqual(confirms, [["g", true, true]]);
 });

@@ -6994,6 +6994,27 @@
    "glass": 0
   },
   {
+   "where": "N1 · 研究站组团",
+   "centre": [
+    58.901,
+    -130.493
+   ],
+   "min": [
+    55.71,
+    0.783,
+    -131.956
+   ],
+   "max": [
+    62.091,
+    17.526,
+    -129.031
+   ],
+   "area": 6.569,
+   "triangles": 6,
+   "bodyHits": 6,
+   "glass": 0
+  },
+  {
    "where": "outside zones",
    "centre": [
     -121.534,
@@ -7284,7 +7305,28 @@
    ],
    "area": 4.993,
    "triangles": 16,
-   "bodyHits": 12,
+   "bodyHits": 16,
+   "glass": 0
+  },
+  {
+   "where": "N1 · 研究站组团",
+   "centre": [
+    55.773,
+    -131.906
+   ],
+   "min": [
+    54.636,
+    0.126,
+    -133.043
+   ],
+   "max": [
+    56.91,
+    0.774,
+    -130.769
+   ],
+   "area": 4.993,
+   "triangles": 16,
+   "bodyHits": 16,
    "glass": 0
   },
   {
@@ -12564,9 +12606,9 @@
    "name": "Hall: west gallery end to end past the three baffles",
    "ok": true,
    "at": [
-    -83.18,
+    -83.21,
     -13.6,
-    20.62
+    20.67
    ]
   },
   {
@@ -13787,21 +13829,21 @@
  "remaining": 5,
  "prune": {
   "colliders": [
-   26951,
-   26951
+   27801,
+   27801
   ],
   "floorTriangles": [
-   73990,
-   73890
+   74189,
+   74089
   ],
   "ceilingTriangles": [
-   18277,
-   18211
+   18462,
+   18396
   ]
  },
  "prunedIds": [],
  "walkCells": [
-  1046260,
-  1046260
+  1059629,
+  1059629
  ]
 }

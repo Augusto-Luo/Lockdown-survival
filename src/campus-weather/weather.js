@@ -416,7 +416,7 @@ export function createWeather({
               cwPanelTune: { value: new THREE.Vector3(1 / panels.tile, panels.gloss, panels.rough || 0) },
             }
           : {},
-        hall ? { cwHall: { value: new THREE.Vector4(...hall) } } : {},
+        hall ? { cwHall: { value: new THREE.Vector4(...hall) }, cwHallMirror: { value: material.userData.hallMirror ?? 0 } } : {},
       );
       shader.vertexShader = shader.vertexShader.replace(
         "#include <common>",
@@ -442,8 +442,8 @@ export function createWeather({
         varying vec3 vCwWorld,vCwNormal;uniform float cwTime,cwWet,cwRain;uniform sampler2D cwField;uniform vec4 cwBounds;
         ${vertexPBR ? "varying vec2 vCwPbr;" : ""}
         ${panels ? "uniform sampler2D cwPanelMap;uniform vec4 cwPanelFrame;uniform vec3 cwPanelTune;" : ""}
-        ${hall ? "uniform vec4 cwHall;" : ""}
-        ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight;" : ""}
+        ${hall ? "uniform vec4 cwHall;uniform float cwHallMirror;" : ""}
+        ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight,cwReflectionPlane;" : ""}
         ${noiseGLSL}`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -525,27 +525,33 @@ export function createWeather({
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `
-        float cwPlaneMask=(1.-smoothstep(.055,.19,abs(vCwWorld.y-.42)))*smoothstep(.65,.96,normalize(vCwNormal).y);
-        float cwMirrorMix=cwReflectionWeight*cwPlaneMask*smoothstep(.18,.58,cwPool);
+        float cwPlaneMask=(1.-smoothstep(.055,.19,abs(vCwWorld.y-cwReflectionPlane)))*smoothstep(.65,.96,normalize(vCwNormal).y);
+        // outdoors the mirror shows where water stands; the hall's sealed floor is polished all over
+        float cwMirrorMix=cwReflectionWeight*cwPlaneMask*${hall ? "cwHallMirror" : "smoothstep(.18,.58,cwPool)"};
         if(cwMirrorMix>.004){
-          vec4 cwProjected=cwReflectionVP*vec4(vCwWorld.x,.42,vCwWorld.z,1.);
+          vec4 cwProjected=cwReflectionVP*vec4(vCwWorld.x,cwReflectionPlane,vCwWorld.z,1.);
           vec2 cwRuv=cwProjected.xy/max(.001,cwProjected.w)*.5+.5;
           vec2 cwEdge=min(cwRuv,1.-cwRuv);
           float cwValid=step(.001,cwProjected.w)*smoothstep(.005,.05,min(cwEdge.x,cwEdge.y));
           vec2 cwDistort=vec2(cwRipple,-cwRipple*.7)*.65;
-          vec2 cwBlur=cwReflectionTexel*mix(1.5,.65,cwPool);
+          vec2 cwBlur=cwReflectionTexel*${hall ? "1.15" : "mix(1.5,.65,cwPool)"};
           vec3 cwMirror=(texture2D(cwReflection,cwRuv+cwDistort+vec2(cwBlur.x,0.)).rgb+
                          texture2D(cwReflection,cwRuv+cwDistort-vec2(cwBlur.x,0.)).rgb+
                          texture2D(cwReflection,cwRuv+cwDistort+vec2(0.,cwBlur.y)).rgb)*.333333;
           float cwGrazing=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
-          float cwFresnel=mix(.13,.64,cwGrazing);
-          outgoingLight=mix(outgoingLight,cwMirror*vec3(.78,.88,.93),cwMirrorMix*cwValid*cwFresnel);
+          ${
+            hall
+              ? // resin over a pale base: the room shows in it. Dark things darken the floor (the blend),
+                // lamps stand out on it (the added part); both grow toward grazing angles
+                "float cwGloss=cwMirrorMix*cwValid;outgoingLight=mix(outgoingLight,cwMirror,mix(.2,.46,cwGrazing)*cwGloss)+cwMirror*mix(.1,.42,cwGrazing)*cwGloss;"
+              : "float cwFresnel=mix(.13,.64,cwGrazing);outgoingLight=mix(outgoingLight,cwMirror*vec3(.78,.88,.93),cwMirrorMix*cwValid*cwFresnel);"
+          }
         }
         #include <opaque_fragment>`,
         );
     };
     material.customProgramCacheKey = () =>
-      `${oldCache?.() || ""}:campus-weather-v4:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}${panels ? ":panels" : ""}${hall ? ":hall" : ""}`;
+      `${oldCache?.() || ""}:campus-weather-v6:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}${panels ? ":panels" : ""}${hall ? ":hall" : ""}`;
     material.needsUpdate = true;
   }
   function applyMaterials(root) {
@@ -722,6 +728,7 @@ export function createWeather({
     dispose,
     exposureAt,
     renderReflection: reflection.render,
+    setReflectionPlane: reflection.setPlane,
     reflectionStats: reflection.stats,
     wetnessAt: (x, z) =>
       wetness * puddle(x, z) * (fieldAt(x, z)?.exposure ?? 1),

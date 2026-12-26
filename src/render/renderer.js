@@ -59,6 +59,10 @@ defineModuleExports(rendererShowcaseModule, {
 var Jy = 2;
 
 var Ky = 1;
+// How strongly the hall's probe lights what has no environment of its own (bodies, carried weapons,
+// crates), as a share of the sky's strength on the surface. The hall is white and evenly lit: at
+// half strength dark armour read as a silhouette against the wall panels.
+var HALL_GAIN = 1;
 
 async function createRenderer(context) {
   let e = context.params || {},
@@ -483,8 +487,11 @@ async function createRenderer(context) {
         a.position.z < ne.max.z &&
         a.position.y < ne.max.y
       );
+    // (inside the hall, paint() has put the hall's probe in already, at HALL_GAIN; the weapon in the
+    // hand keeps the strength it was tuned at)
     (re && (r.environment = N.interiorEnv),
-      (r.environmentIntensity = F * (re ? Ky / Jy : 1) * (N.viewFill || 1.35)));
+      (r.environmentIntensity =
+        F * (re ? Ky / Jy / (X === N.interiorEnv ? HALL_GAIN : 1) : 1) * (N.viewFill || 1.35)));
     try {
       n.render(viewScene, l);
     } finally {
@@ -518,6 +525,25 @@ async function createRenderer(context) {
     // themselves are told which frames those are, so they can keep off them.
     let shadowFrame =
       !Se() && context.quality.name !== "ultra" && !e.shot && (T & 1) === 0;
+    // Down in the hall everything that has no environment of its own (bodies, the weapons they
+    // carry, crates, doors, effects) is lit by the hall's probe, like the hall's walls and floor,
+    // not by the sky over the roof. Both maps are the same size, so no program changes with it.
+    let skyEnv = null,
+      skyGain = 0;
+    Se() &&
+      N.interiorEnv &&
+      r.environment !== N.interiorEnv &&
+      ((skyEnv = r.environment),
+      (skyGain = r.environmentIntensity),
+      (r.environment = N.interiorEnv),
+      (r.environmentIntensity = skyGain * HALL_GAIN));
+    try {
+      paintPasses(ie, shadowFrame);
+    } finally {
+      skyEnv && ((r.environment = skyEnv), (r.environmentIntensity = skyGain));
+    }
+  }
+  function paintPasses(ie, shadowFrame) {
     for (let ne of H)
       try {
         ne(n, r, a, { shadowFrame });
@@ -644,6 +670,7 @@ async function createRenderer(context) {
             r.environment = N.interiorEnv;
             try {
               n.compile(viewScene, l);
+              n.compile(r, a);
             } finally {
               r.environment = ie;
             }
@@ -749,7 +776,9 @@ async function createRenderer(context) {
     context.level.updateVisibility &&
       context.level.updateVisibility({ position: { x: X, y: re, z: ne } }, !0);
     if (!Q) {
-      let ee = new WebGLCubeRenderTarget(128, {
+      // 256, the size of the sky's own map (sky.js): materials can change from one to the other
+      // without a new program.
+      let ee = new WebGLCubeRenderTarget(256, {
         type: HalfFloatType,
         generateMipmaps: !1,
       });

@@ -29,7 +29,7 @@ test("an empty room is two squads of three seats, every seat a ready bot with it
   // both squads field one of each bot; the first human's default mate (vanguard) sits next to it
   assert.deepEqual(seats(room), [["bot:sentinel", "bot:vanguard", "bot:vulture"], ["bot:vanguard", "bot:sentinel", "bot:vulture"]]);
   for (const squad of room.squads) for (const seat of squad.seats) assert.equal(seat.bot.kit, BOUNTY.archetypes[seat.bot.archetype].kit);
-  assert.deepEqual(room.settings, { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false });
+  assert.deepEqual(room.settings, { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false, mode: "bounty", arena: "bunker", roundsToWin: 3 });
   assert.equal(allReady(room), false, "nobody to start without a human");
   const setup = matchSetup(room, null);
   assert.ok(setup.teams.every((team) => team.members.length === 3 && team.members.every((member) => member.kind === "bot")));
@@ -331,4 +331,35 @@ test("nothing about players, rooms or loadouts is written to browser storage", a
   };
   walk(root);
   assert.deepEqual(users.sort(), ["app/forget-saves.js", "ui/menus.js"]);
+});
+
+test("the admin picks the mode, the arena and the rounds; only offered values, and everyone readies again", () => {
+  let room = run(createRoom(), admin("boss"), join("a"), { type: "setReady", by: "a", ready: true });
+  assert.deepEqual(ROOM.modes, ["bounty", "skirmish"]);
+  assert.deepEqual(ROOM.arenas, ["bunker", "tower"]);
+  assert.deepEqual(ROOM.roundsToWin, [2, 3, 4]);
+  for (const bad of [{ mode: "deathmatch" }, { arena: "moon" }, { roundsToWin: 9 }, { roundsToWin: "3" }, { mode: null }])
+    assert.equal(applyAction(room, { type: "setSettings", by: "boss", ...bad }).error, ROOM_ERRORS.badSetting, JSON.stringify(bad));
+  assert.equal(applyAction(room, { type: "setSettings", by: "a", mode: "skirmish" }).error, ROOM_ERRORS.notAdmin);
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", mode: "bounty", arena: "bunker", roundsToWin: 3 }).room, room, "the same values change nothing");
+
+  room = run(room, { type: "setSettings", by: "boss", mode: "skirmish" });
+  assert.equal(room.settings.mode, "skirmish");
+  assert.equal(room.players.a.ready, false, "a new mode takes every ready back");
+  room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setSettings", by: "boss", arena: "tower" });
+  assert.equal(room.settings.arena, "tower");
+  assert.equal(room.players.a.ready, false);
+  room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setSettings", by: "boss", roundsToWin: 4 });
+  assert.equal(room.settings.roundsToWin, 4);
+  assert.equal(room.players.a.ready, false);
+  // locking the teams is not about the match: nobody is unreadied for it
+  room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setSettings", by: "boss", lockTeams: true });
+  assert.equal(room.players.a.ready, true);
+  // one bad field refuses the whole action
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", arena: "bunker", roundsToWin: 7 }).error, ROOM_ERRORS.badSetting);
+  assert.deepEqual(matchSetup(room, "a").settings, { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: true, mode: "skirmish", arena: "tower", roundsToWin: 4 });
+  // counting down, the settings are frozen like everything else
+  room = run(room, { type: "start", by: "boss" });
+  assert.equal(room.phase, "countdown");
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", mode: "bounty" }).error, ROOM_ERRORS.counting);
 });

@@ -370,8 +370,73 @@ function forage(enemy, lead, goal) {
   return go("loot", crate.until ? null : crate.entry.pos, 3);
 }
 
+// 3v3 对抗 (src/match/skirmish-rules.js): nothing to fetch and nobody else to fight, so a squad
+// goes looking for the other one inside the arena and fights it where it finds it.
+// Where to look: the freshest place a rival still alive was seen, else the arena's sweep points
+// in turn (the middle first), each given up once the point man has reached it or after a while.
+const SWEEP = { memory: 14, reach: 7, patience: 22, post: 16, hold: 6 };
+// The freshest place a rival still alive was seen by anyone in the squad, or null.
+function contactOf(team, match, lead) {
+  const { rules } = match, now = rules.state.time;
+  let fresh = null;
+  for (const [id, contact] of team.seen || []) {
+    if (now - contact.time > SWEEP.memory || rules.statusOf(id) === "dead") team.seen.delete(id);
+    else if (!fresh || contact.time > fresh.time) fresh = contact;
+  }
+  if (!fresh) return null;
+  // Reached the place and nobody there: the lead is cold.
+  if (lead && lead.pos.distanceTo(fresh.pos) < 4 && now - fresh.time > 2) {
+    team.seen.clear();
+    return null;
+  }
+  return fresh.pos;
+}
+function sweepPoint(team, match, lead) {
+  const { rules, arena } = match, now = rules.state.time;
+  const sweep = team.sweep ??= { index: 0, until: now + SWEEP.patience };
+  const points = arena.points;
+  if (now >= sweep.until || lead && lead.pos.distanceTo(points[sweep.index % points.length]) < SWEEP.reach) {
+    // on from the middle: the far points next, starting somewhere different each time
+    sweep.index = sweep.index ? sweep.index + 1 : 1 + Math.floor(match.rng() * Math.max(1, points.length - 1));
+    sweep.until = now + SWEEP.patience;
+  }
+  return points[sweep.index % points.length];
+}
+
+function skirmishPlan(enemy, team, state) {
+  const { match, id } = enemy.hunt, { rules } = match;
+  const { down, reviver, rescue } = state;
+  if (rules.truce) return go("ready", null, 0);
+  if (rescue) return reviver.id === id ? go("revive", down.body.pos, RESCUE_SPEED, { interact: "revive" }) : cover(enemy, down.body.pos);
+  // The squad's bots lead themselves: a human in the squad goes where they like.
+  const bots = match.roster.members(team.id).filter(m => m.body.hunt && !m.body.remote && rules.isUp(m.id));
+  const point = bots.reduce((best, m) => !best || (POINT[m.archetype] ?? 0) < (POINT[best.archetype] ?? 0) ? m : best, null);
+  const lead = !point || point.id === id;
+  // Hurt and out of the fight for the moment: stay put and let the kit work (hunter-bots.js heals
+  // a bot with no target).
+  if (!enemy.hunt.target && needsCare(enemy) && losing(enemy)) return go("mend", null, 0);
+  const contact = contactOf(team, match, point?.body);
+  // how long this bot has had nobody in its own sights
+  const now = rules.state.time, hunt = enemy.hunt;
+  if (hunt.target) hunt.quietSince = null;
+  else hunt.quietSince ??= now;
+  if (contact) {
+    // Somebody has the other squad in sight: the point man goes at them, the others each take a
+    // firing post of their own on that place instead of standing behind the point man. A post
+    // that shows nothing for a while is given up: its holder closes in as well.
+    const role = match.config.archetypes[enemy.hunter.archetype];
+    const closeIn = lead || now - (hunt.quietSince ?? now) > SWEEP.hold;
+    return combatMove(enemy, closeIn ? go("sweep", contact, 3.4) :
+      holdPost(enemy, "sweep", contact, Math.min((role.engage[0] + role.engage[1]) / 2, SWEEP.post), 3.4));
+  }
+  const objective = lead ? go("sweep", sweepPoint(team, match, point?.body), 3.4) :
+    formation(enemy, "sweep", point.body.pos, enemy.hunter.archetype === "sentinel" ? [6, 14] : [3, 9]);
+  return combatMove(enemy, objective);
+}
+
 export function hunterPlan(enemy, team, state) {
   const { match, companion, id } = enemy.hunt;
+  if (match.arena) return skirmishPlan(enemy, team, state);
   // The player's own bots stay with the player, down or up. Once the player is dead they work the
   // contract like any other team: the match goes on, and the player may be watching it.
   if (companion && match.rules.statusOf("player") !== "dead") return companionPlan(enemy, state);

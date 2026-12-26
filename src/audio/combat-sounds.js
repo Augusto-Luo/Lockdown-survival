@@ -1,83 +1,39 @@
 // Distinct procedural ballistic and human-operator sound layers. Every sound is
 // generated locally; no recordings, autoplay or remote audio assets are needed.
-import { KR, Se, Wo, at, dn, ei, tn } from "./synthesis.js";
+import { gunshots } from "./gunshots.js";
+import { Se, Wo, at, dn, ei, tn } from "./synthesis.js";
 
 const buffer = (sr, seconds) => new Float32Array(Math.ceil(sr * seconds));
 const mix = (target, source, time, gain, sr) => Se(target, source, time, gain, sr);
 
-function ballistic(kind) {
-  return (sr, random, variant) => {
-    const seconds = { shotgun: 0.64, energy: 1.05, volley: 0.48, burst: 0.3, smg: 0.3, pistol: 0.34 }[kind] || 0.44;
-    const out = buffer(sr, seconds);
-    if (kind === "energy") {
-      // A coil letting go of a full charge: a crack, a zap falling four octaves, a chest thump
-      // and a ringing rail behind it.
-      mix(out, at(sr, random, 0.02, 0.003, { hp: 3800 }), 0, 1.2, sr);
-      mix(out, ei(sr, 0.4, 2900 + variant * 120, 95, 0.05, 0.2, 0.0008), 0, 0.85, sr);
-      mix(out, ei(sr, 0.55, 120, 34, 0.06, 0.24, 0.002), 0.004, 1.25, sr);
-      mix(out, dn(sr, 0.7, [[620, 0.22, 0.42], [1240, 0.16, 0.3], [1860, 0.12, 0.2], [3720, 0.06, 0.16]], random), 0.02, 0.5, sr);
-      mix(out, at(sr, random, 0.6, 0.13, { hp: 240, lp: 3200, att: 0.006 }), 0.03, 0.55, sr);
-      mix(out, at(sr, random, 0.3, 0.03, { bp: 5200, q: 1.6 }), 0.012, 0.5, sr);
-    } else {
-      const crack = { smg: 0.42, pistol: 0.7, burst: 0.58, volley: 0.82 }[kind] || 0.88;
-      mix(out, KR(sr, random, variant), 0, crack, sr);
-      const bass = {
-        shotgun: [105, 32, 0.28], dmr: [145, 43, 0.19], pistol: [280, 95, 0.07],
-        smg: [280, 95, 0.055], burst: [320, 120, 0.045], volley: [165, 48, 0.14], ar: [180, 52, 0.11],
-      }[kind];
-      const bassGain = { shotgun: 1.5, dmr: 0.72, smg: 0.24, burst: 0.22, volley: 0.65 }[kind] || 0.38;
-      mix(out, ei(sr, 0.3, bass[0], bass[1], 0.025, bass[2], 0.001), 0, bassGain, sr);
-      if (kind === "smg") mix(out, at(sr, random, 0.07, 0.004, { hp: 3300, lp: 10500 }), 0.014, 0.5, sr);
-      if (kind === "pistol") mix(out, at(sr, random, 0.09, 0.003, { hp: 1800, lp: 9000 }), 0.006, 0.5, sr);
-      if (kind === "burst") {
-        mix(out, at(sr, random, 0.065, 0.003, { hp: 2600, lp: 11000 }), 0.004, 0.62, sr);
-        mix(out, dn(sr, 0.05, [[2100, 0.018, 0.4], [3400, 0.012, 0.2]], random), 0.009, 0.32, sr);
-      }
-      if (kind === "volley") {
-        mix(out, dn(sr, 0.2, [[880, 0.08, 0.45], [1760, 0.11, 0.28], [2640, 0.06, 0.18]], random), 0.025, 0.55, sr);
-        mix(out, at(sr, random, 0.24, 0.025, { hp: 160, lp: 2600, att: 0.004 }), 0.035, 0.4, sr);
-      }
-      if (kind === "shotgun") {
-        mix(out, at(sr, random, 0.42, 0.04, { lp: 1700, hp: 90, att: 0.001 }), 0.008, 1.1, sr);
-        mix(out, dn(sr, 0.13, [[720, 0.04, 0.5], [1530, 0.025, 0.32]], random), 0.055, 0.55, sr);
-      }
-      if (kind === "dmr") mix(out, at(sr, random, 0.31, 0.055, { hp: 180, lp: 2400, att: 0.005 }), 0.045, 0.48, sr);
-    }
-    return Wo(out, kind === "shotgun" ? 1.8 : 1.35);
-  };
-}
-
-// The same eight weapons, heard from three kinds of shooter. The player's own gun keeps the dry
-// report above. A mate's is tight and muffled with a soft tick; a rival hunter's has a crack ahead
-// of it, a chest thump and a long tail and carries across the map; the garrison's is boxy with a
-// metallic ring. The class of weapon stays recognisable in all three.
+// A mate sounds tight and muffled. Rivals carry further, with a leading
+// crack and a darker, longer reflection. The garrison has a metallic ring.
 export const SHOOTER_VOICES = ["ally", "rival", "garrison"];
 
-function voiced(kind, voice) {
-  const base = ballistic(kind);
+function voiced(base, voice) {
   return (sr, random, variant) => {
     const dry = base(sr, random, variant);
     if (voice === "ally") {
-      const out = Float32Array.from(dry);
-      tn(out, "hp", 700, 0.707, sr);
-      tn(out, "lp", 3000, 0.707, sr);
-      mix(out, ei(sr, 0.05, 2500, 1700, 0.012, 0.014, 0.0008), 0, 0.3, sr);
-      return out;
+      tn(dry, "hp", 470, 0.707, sr);
+      tn(dry, "lp", 3950, 0.707, sr);
+      mix(dry, ei(sr, 0.05, 2500, 1700, 0.012, 0.014, 0.0008), 0, 0.18, sr);
+      return dry;
     }
     if (voice === "rival") {
-      const out = buffer(sr, dry.length / sr + 0.34);
-      mix(out, at(sr, random, 0.014, 0.003, { hp: 4800 }), 0, 1.3, sr);
-      mix(out, dry, 0.004, 1, sr);
-      mix(out, ei(sr, 0.34, 100, 33, 0.03, 0.15, 0.001), 0.004, 0.5, sr);
-      mix(out, at(sr, random, 0.5, 0.12, { hp: 220, lp: 2600, att: 0.01 }), 0.03, 0.55, sr);
-      return Wo(out, 2.2);
+      // Reflect this gun's own report. A common long bass tail masks the
+      // signature of short weapons in rapid bursts.
+      const out = buffer(sr, dry.length / sr + 0.16);
+      mix(out, at(sr, random, 0.012, 0.002, { hp: 4800 }), 0, 0.73, sr);
+      mix(out, dry, 0.003, 1, sr);
+      tn(dry, "lp", 1460, 0.7, sr);
+      mix(out, dry, 0.055, 0.32, sr);
+      mix(out, dry, 0.125, 0.15, sr);
+      return out;
     }
-    const out = buffer(sr, dry.length / sr + 0.14);
-    mix(out, dry, 0, 1, sr);
-    tn(out, "hp", 130, 0.707, sr);
-    tn(out, "lp", 1700, 1.1, sr);
-    mix(out, dn(sr, 0.24, [[1180, 0.06, 0.5], [1770, 0.04, 0.32], [2950, 0.022, 0.2]], random), 0.006, 0.4, sr);
-    return Wo(out, 1.5);
+    tn(dry, "hp", 185, 0.707, sr);
+    tn(dry, "lp", 2550, 1.1, sr);
+    mix(dry, dn(sr, 0.24, [[1180, 0.06, 0.5], [1770, 0.04, 0.32], [2950, 0.022, 0.2]], random), 0.006, 0.3, sr);
+    return dry;
   };
 }
 
@@ -159,23 +115,15 @@ function coilFull(sr, random) {
 export const COMBAT_SOUND_GENERATORS = {
   coil_hum: coilHum,
   coil_full: coilFull,
-  shot_ar: ballistic("ar"),
-  shot_smg: ballistic("smg"),
-  shot_burst: ballistic("burst"),
-  shot_volley: ballistic("volley"),
-  shot_dmr: ballistic("dmr"),
-  shot_shotgun: ballistic("shotgun"),
-  shot_pistol: ballistic("pistol"),
-  shot_energy: ballistic("energy"),
+  ...gunshots,
   human_step: humanStep,
   human_gear: gear,
   human_radio: radio,
   human_down: humanDown,
 };
 
-const SHOT_KINDS = { shot_ar: "ar", shot_smg: "smg", shot_burst: "burst", shot_volley: "volley", shot_dmr: "dmr", shot_shotgun: "shotgun", shot_pistol: "pistol", shot_energy: "energy" };
 for (const voice of SHOOTER_VOICES) {
-  for (const [id, kind] of Object.entries(SHOT_KINDS)) COMBAT_SOUND_GENERATORS[`${voice}_${id}`] = voiced(kind, voice);
+  for (const [id, base] of Object.entries(gunshots)) COMBAT_SOUND_GENERATORS[`${voice}_${id}`] = voiced(base, voice);
 }
 COMBAT_SOUND_GENERATORS.ally_step = allyStep;
 COMBAT_SOUND_GENERATORS.garrison_step = garrisonStep;
@@ -194,14 +142,14 @@ export const WEAPON_SOUND_BY_ID = {
 export const COMBAT_SOUND_LIBRARY = {
   coil_hum: { peak: 0.5, n: 1, loop: 1 },
   coil_full: { bus: "near", peak: 0.5, max: 1, pri: 8, n: 1 },
-  shot_ar: { bus: "near", peak: 0.95, max: 5, pri: 9, n: 4 },
-  shot_smg: { bus: "near", peak: 0.8, max: 6, pri: 9, n: 4 },
-  shot_burst: { bus: "near", peak: 0.86, max: 5, pri: 9, n: 4 },
-  shot_volley: { bus: "near", peak: 0.96, max: 4, pri: 10, n: 3 },
-  shot_dmr: { bus: "near", peak: 0.98, max: 4, pri: 10, n: 3 },
-  shot_shotgun: { bus: "near", peak: 0.98, max: 3, pri: 10, n: 3 },
-  shot_pistol: { bus: "near", peak: 0.92, max: 3, pri: 9, n: 3 },
-  shot_energy: { bus: "near", peak: 1, max: 3, pri: 10, n: 3 },
+  shot_ar: { bus: "near", peak: 0.78, max: 5, pri: 9, n: 4 },
+  shot_smg: { bus: "near", peak: 0.7, max: 6, pri: 9, n: 4 },
+  shot_burst: { bus: "near", peak: 0.75, max: 5, pri: 9, n: 4 },
+  shot_volley: { bus: "near", peak: 0.77, max: 4, pri: 10, n: 3 },
+  shot_dmr: { bus: "near", peak: 0.87, max: 4, pri: 10, n: 3 },
+  shot_shotgun: { bus: "near", peak: 0.84, max: 3, pri: 10, n: 3 },
+  shot_pistol: { bus: "near", peak: 0.81, max: 3, pri: 9, n: 3 },
+  shot_energy: { bus: "near", peak: 0.84, max: 3, pri: 10, n: 3 },
   human_step: { bus: "world", peak: 0.62, max: 5, pri: 3, n: 4, ref: 5, roll: 0.75 },
   human_gear: { bus: "world", peak: 0.28, max: 4, pri: 2, n: 4, ref: 4, roll: 0.8 },
   human_radio: { bus: "world", peak: 0.48, max: 3, pri: 6, n: 3, ref: 8, roll: 0.55 },
@@ -212,11 +160,11 @@ export const COMBAT_SOUND_LIBRARY = {
 // mate's stays in the background.
 const VOICE_MIX = {
   ally: { bus: "world", peak: 0.5, max: 4, pri: 5, n: 2, ref: 6, roll: 0.9 },
-  rival: { bus: "world", peak: 0.98, max: 6, pri: 8, n: 3, ref: 12, roll: 0.42 },
-  garrison: { bus: "world", peak: 0.82, max: 6, pri: 7, n: 2, ref: 8, roll: 0.55 },
+  rival: { bus: "world", peak: 0.86, max: 6, pri: 8, n: 3, ref: 12, roll: 0.42 },
+  garrison: { bus: "world", peak: 0.74, max: 6, pri: 7, n: 2, ref: 8, roll: 0.55 },
 };
 for (const voice of SHOOTER_VOICES) {
-  for (const id of Object.keys(SHOT_KINDS)) COMBAT_SOUND_LIBRARY[`${voice}_${id}`] = { ...VOICE_MIX[voice] };
+  for (const id of Object.keys(gunshots)) COMBAT_SOUND_LIBRARY[`${voice}_${id}`] = { ...VOICE_MIX[voice] };
 }
 COMBAT_SOUND_LIBRARY.ally_step = { bus: "world", peak: 0.3, max: 3, pri: 2, n: 3, ref: 4, roll: 1 };
 COMBAT_SOUND_LIBRARY.garrison_step = { bus: "world", peak: 0.7, max: 5, pri: 3, n: 3, ref: 6, roll: 0.7 };

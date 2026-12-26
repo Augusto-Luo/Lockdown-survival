@@ -121,6 +121,19 @@
 @keyframes ax-tape-march { to { background-position-x: 22.6px; } }
 @keyframes ax-corner { from { opacity: 0; transform: scale(1.4); } to { opacity: 1; transform: none; } }
 
+@keyframes ax-unprint-up { to { clip-path: inset(0 0 100% 0); } }
+@keyframes ax-unprint-down { to { clip-path: inset(100% 0 0 0); } }
+@keyframes ax-unprint-left { to { clip-path: inset(0 100% 0 0); } }
+@keyframes ax-tear-out {
+  0% { clip-path: inset(0); transform: none; }
+  20% { clip-path: inset(6% 0 52% 0); transform: translateX(7px); }
+  45% { clip-path: inset(56% 0 10% 0); transform: translateX(-5px); }
+  70% { clip-path: inset(30% 0 44% 0); transform: translateX(3px); }
+  100% { clip-path: inset(50% 0 50% 0); transform: none; }
+}
+
+@keyframes ax-led-out { from { --ax-led-r: 2.4px; opacity: 1; } 99% { opacity: 1; } to { --ax-led-r: 0px; opacity: 0; } }
+
 /* ---------- print-slab shutter (src/ui/shutter.js) ---------- */
 .ax-shutter {
   position: absolute;
@@ -847,14 +860,24 @@
 }
 
 /* =====================================================================  title and the entrance  */
-/* The sector behind the entrance is a still (public/ui/title.jpg, a frame of the map from the
-   title camera): the map itself is not loaded until a match deploys. */
+/* The sector behind the entrance is the campus plate as ASCII (src/ui/ascii-map.js draws
+   public/ui/sector-map.jpg on one canvas), under a reading scrim on the text side. The map
+   itself is not loaded until a match deploys. */
+.ax-ascii { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; background: #0b0c0d; }
+.menu[data-screen="title"] .ax-ascii { display: block; }
 .menu[data-screen="title"] .m-veil {
   background:
-    linear-gradient(90deg, #0b0c0d 0, rgba(11, 12, 13, 0.86) 36%, rgba(11, 12, 13, 0.24) 70%, rgba(11, 12, 13, 0.34) 100%),
-    linear-gradient(0deg, rgba(11, 12, 13, 0.74) 0, rgba(11, 12, 13, 0) 40%),
-    #0b0c0d url(/ui/title.jpg) center / cover no-repeat;
+    linear-gradient(90deg, #0b0c0d 0, rgba(11, 12, 13, 0.9) 34%, rgba(11, 12, 13, 0.3) 62%, rgba(11, 12, 13, 0.12) 100%),
+    linear-gradient(0deg, rgba(11, 12, 13, 0.55) 0, rgba(11, 12, 13, 0) 26%),
+    linear-gradient(180deg, rgba(11, 12, 13, 0.7) 0, rgba(11, 12, 13, 0) 15%);
 }
+/* The first time (src/app/boot-screen.js): nothing but the map's ground while the loader leaves
+   and the map resolves, then the scrim prints across and the title prints in over it. */
+.menu[data-intro="hold"] .m-title { display: none; }
+.menu[data-intro="hold"] .m-veil { opacity: 0; transition: none; }
+.menu[data-intro="hold"] .m-bars i { transform: translateY(-101%); }
+.menu[data-intro="hold"] .m-bars i + i { transform: translateY(101%); }
+.menu[data-intro="in"] .m-veil { transition: none; animation: ax-print-right 0.5s var(--ax-ease-shutter) backwards; }
 .menu .m-veil::after { background: none; }
 .mx-top, .mx-foot { font-family: var(--ax-mono); }
 .mx-top b { color: var(--ax-accent); }
@@ -1099,3 +1122,10 @@
 .dp-abort:hover, .dp-abort:focus-visible { background: var(--ax-paper); color: var(--ax-ink); }
 .dp-abort:hover span, .dp-abort:focus-visible span { background: var(--ax-ink); color: var(--ax-paper); }
 .dp-abort[hidden] { display: none; }
+
+/* =====================================================================  3v3 skirmish (lobby)  */
+/* room settings: a segment of words (mode, arena) beside the segments of numbers */
+/* the name over its code, each on one line */
+.lb-seg-text button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 12px 12px 11px; }
+.lb-seg-text b { font: 700 16px/1.1 var(--ax-cjk); letter-spacing: 0.06em; white-space: nowrap; }
+.lb-seg-text span { font: 400 10px/1.2 var(--ax-mono); letter-spacing: 0.08em; white-space: nowrap; }

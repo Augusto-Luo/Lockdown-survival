@@ -759,6 +759,26 @@
 .bh-big header b { font: 700 14px/1 var(--ax-cjk); letter-spacing: 0.02em; color: var(--ax-ink); }
 .bh-big footer { gap: 8px 16px; background: var(--ax-deep); border-top: 1px solid var(--ax-line-2); font: 400 12px/1.2 var(--ax-cjk); letter-spacing: 0.02em; color: var(--ax-text); }
 
+/* =====================================================================  3v3 skirmish  */
+/* the round score heads the contract column; the freeze countdown borrows the gate plate */
+.bh-score { display: grid; gap: 4px; padding: 7px 10px 8px; background: var(--axh-plate); box-shadow: inset 3px 0 0 var(--ax-accent); }
+.bh-score-k { font: 400 10px/1 var(--ax-mono); letter-spacing: 0.1em; color: var(--ax-soft); white-space: nowrap; }
+.bh-score-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr); align-items: baseline; gap: 8px; margin: 0; }
+.bh-score-line b { font: 700 13px/1 var(--ax-cjk); letter-spacing: 0.06em; color: var(--ax-text); white-space: nowrap; }
+.bh-score-line b:last-child { text-align: right; }
+.bh-score-line i { font: normal 900 26px/0.8 var(--ax-display); color: #fff; font-variant-numeric: tabular-nums; }
+.bh-score-line u { font: 900 18px/0.8 var(--ax-display); color: var(--ax-muted); text-decoration: none; }
+.bh-score[data-own="a"] .bh-score-line :is(b:first-child, i:nth-child(2)),
+.bh-score[data-own="b"] .bh-score-line :is(b:last-child, i:nth-child(4)) { color: var(--ax-accent); }
+.bh-gate[data-tone="ready"] b { color: var(--ax-accent); }
+.bh-gate[data-tone="ready"] .bh-gate-bar i { background: var(--ax-accent); }
+.bh-big footer .sk { display: none; }
+.bh-big[data-mode="skirmish"] footer span:not(.sk, .all) { display: none; }
+.bh-big[data-mode="skirmish"] footer .sk { display: inline-flex; }
+.bh-big footer .k-arena { background: none; box-shadow: inset 0 0 0 2px var(--ax-accent); }
+/* the verdict of a skirmish is a match won, not a contract closed (ui/menus.js setDebrief) */
+.mx-won[data-mode="skirmish"] .mx-debrief-head .mx-k::after { content: "MATCH WON"; }
+
 /* =====================================================================  location card  */
 /* a caption, never a target: faded out it still lies over the debrief's keys in a small window */
 .loc-card { padding: 0; transition: opacity 0.14s; pointer-events: none; }
@@ -1152,6 +1172,64 @@
 #boot .boot-sub::after { content: ""; display: inline-block; width: 8px; height: 12px; margin-left: 8px; background: var(--ax-text); vertical-align: -1px; }
 .mx-boot .mx-tape { background: var(--ax-deep); border-top: 1px solid var(--ax-line); color: var(--ax-muted); font: 400 11px/21px var(--ax-mono); letter-spacing: 0.12em; }
 .mx-boot .mx-tape span { padding-left: var(--mx-pad); animation: none; }
+
+/* ---- the loader's last act (src/app/boot-screen.js) ---- */
+/* The key the loader ends on when the browser has not let sound start. It keeps its place in the
+   column from the start, so nothing moves when it prints in. */
+.ax-gate {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: min(440px, 82vw);
+  height: 46px;
+  margin-top: 34px;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ax-paper);
+  color: var(--ax-ink);
+  clip-path: var(--ax-cut);
+  cursor: pointer;
+  visibility: hidden;
+  transition: background-color var(--ax-t-invert);
+}
+.ax-gate i { width: 9px; height: 9px; background: var(--ax-ink); }
+.ax-gate b { font: 700 15px/1 var(--ax-cjk); letter-spacing: 0.16em; text-align: left; }
+.ax-gate span { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.14em; }
+.ax-gate:hover { background: var(--ax-accent-hot); }
+.ax-gate:focus-visible { outline: 0; }
+#boot[data-gate] .ax-gate { visibility: visible; }
+#boot[data-gate="wait"] .ax-gate { animation: ax-print-right 0.26s var(--ax-ease-shutter) backwards; }
+#boot[data-gate="wait"] .ax-gate i { animation: ax-blink 1.2s steps(1) infinite; }
+#boot[data-gate="linked"] .ax-gate { background: var(--ax-accent); }
+/* Leaving for the title: the ground is a layer of its own, so it can thin out over the map while
+   the parts print away one by one during the first two beats of the music. The readout's dots
+   shrink to nothing; the wordmark tears last, as the map starts under it. */
+#boot.mx-boot { background: none; }
+#boot.mx-boot::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ax-ground) var(--ax-grid) -8px -8px; transition: opacity 0.45s linear 0.5s; }
+#boot.mx-boot.out { pointer-events: none; }
+#boot.mx-boot.out::before { opacity: 0; }
+#boot.out .mx-boot-top > span:not(.mx-boot-pct) { animation: ax-unprint-up 0.26s var(--ax-ease-shutter) forwards; }
+#boot.out .mx-boot-foot { animation: ax-unprint-down 0.26s 0.06s var(--ax-ease-shutter) forwards; }
+#boot.out .mx-tape { animation: ax-unprint-left 0.36s 0.12s var(--ax-ease-shutter) forwards; }
+#boot.out .ax-gate { animation: ax-unprint-left 0.22s 0.16s var(--ax-ease-shutter) forwards; }
+#boot.out .mx-boot-pct { opacity: 0; transition: opacity 0.01s linear 0.7s; }
+#boot.out .mx-boot-pct b {
+  -webkit-mask: radial-gradient(circle at 3px 3px, #000 var(--ax-led-r), transparent calc(var(--ax-led-r) + 0.6px)) 0 0 / 6px 6px;
+  mask: radial-gradient(circle at 3px 3px, #000 var(--ax-led-r), transparent calc(var(--ax-led-r) + 0.6px)) 0 0 / 6px 6px;
+  animation: ax-led-out 0.4s 0.3s steps(5) forwards;
+}
+#boot.out .mx-reg { opacity: 0; transition: opacity 0.2s steps(2) 0.5s; }
+#boot.out .mx-boot-word { animation: ax-tear-out 0.2s 0.76s steps(1) forwards; }
+#boot.out .mx-boot-mark { animation: ax-tear-out 0.24s 0.8s steps(1) forwards; }
+/* hurried by a press: what is left of the loader goes at once */
+#boot.mx-boot.cut { opacity: 0; transition: opacity 0.12s linear; }
+@media (prefers-reduced-motion: reduce) {
+  /* the loader fades off the finished entrance (the older sheets zero every duration here) */
+  #boot.mx-boot { transition: opacity 0.3s linear !important; }
+  #boot[data-gate="wait"] .ax-gate, #boot[data-gate="wait"] .ax-gate i { animation: none; }
+}
 
 /* =====================================================================  motion  */
 @keyframes axh-print-left { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 -60px); } }

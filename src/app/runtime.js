@@ -30,7 +30,7 @@ import { createCampusPhysics } from "../world/campus-physics.js";
 import { createCampusWeather } from "../world/campus-weather.js";
 import { SHOWCASE_MODULES } from "./showcases.js";
 import { showFatalError } from "./diagnostics.js";
-import { bootElement, setBootProgress } from "./boot-screen.js";
+import { leaveBoot, setBootProgress } from "./boot-screen.js";
 import { enableBenchmark } from "./benchmark.js";
 import { createShowcaseInput, createShowcasePlayer } from "./showcase-stubs.js";
 
@@ -274,6 +274,8 @@ async function startGame() {
     await initializeSystem("audio", "audio", () =>
       params.noaudio ? FALLBACKS.audio() : createAudio(context),
     );
+    // the entrance opens with the score: its stems are synthesised first
+    context.audio.scoreReady?.();
     await setBootProgress("整备大厅", 0.72);
     front = createFront(context, { loadWorld });
     context.game = front;
@@ -375,11 +377,14 @@ async function startGame() {
       console.error("[boot] game.start failed", h);
     }
   (benchmark && enableBenchmark(context),
-    await setBootProgress("终端就绪", 1),
-    bootElement.classList.add("done"),
-    setTimeout(() => {
-      bootElement.hidden = !0;
-    }, 900));
+    // The loader's last act runs beside the frame loop: the gate if sound is locked, the music,
+    // the sector map, the title (src/app/boot-screen.js). Anything that does not open on the
+    // title gets the plain wipe.
+    leaveBoot({
+      audio: context.audio,
+      entrance: front && !benchmark && !params.lobby && !params.shot && !params.autostart ? front.menus.entrance : null,
+      gate: !!params.gate,
+    }));
   let previousFrameTime = performance.now(),
     weaponWetness = 1,
     updateSystem = (h, f) => {

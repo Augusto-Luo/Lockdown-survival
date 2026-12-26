@@ -42,7 +42,7 @@ const vec = (a) => (Array.isArray(a) && a.length === 3 && a.every(Number.isFinit
 
 // hooks (src/raid/raid.js):
 //   event(type, payload)            the host's rules announced something (a guest replays it)
-//   hurt(amount, attackerId, from)  somebody hit this page's player
+//   hurt(amount, attackerId, from, headshot)  somebody hit this page's player
 //   replaced()                      the host plays this page's seat now
 //   active()                        this page's player is alive and in the match
 // clock: seconds on this page's own clock (a test brings its own).
@@ -151,7 +151,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
   function sendWorld(t) {
     const message = ["w", table.version, round3(t)];
     table.bodies.forEach((body, index) => {
-      const flags = packFlags({ crouch: body.anim.crouch > 0.5, sprint: body.anim.sprint, downed: body.downed, dead: !body.alive, reload: body.anim.reload > 0, shield: shieldUp(body) });
+      const flags = packFlags({ crouch: body.anim.crouch > 0.5, sprint: body.anim.sprint, downed: body.downed, dead: !body.alive, reload: body.anim.reload > 0, shield: shieldUp(body), armored: body.armorDurability > 0 });
       const x = round2(body.pos.x), y = round2(body.pos.y), z = round2(body.pos.z), yaw = round3(body.yaw), hp = Math.max(0, Math.ceil(body.hp));
       const last = table.last[index];
       const gone = flags & FLAG.dead && last && last.flags & FLAG.dead; // a wreck sinking is not news
@@ -174,6 +174,25 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     if (entry.body.hunt) entry.body.hunt.thinkAt = 0;
     rebuildTable();
     announceTable();
+  }
+
+  // 3v3 对抗, a new round: this page has just dealt every body again (hunter-bots.js redeal; each
+  // came through adopt()). The host's table is new, and the humans get the usual grace before a
+  // silent seat is taken over (a player who sat the round out dead has reported nothing since).
+  // On a guest's page what the host already drives stays the host's.
+  function redeal() {
+    if (!live) return;
+    if (host) {
+      const t = now();
+      for (const { remote } of remotes.values()) if (remote.player) remote.heardAt = t;
+      rebuildTable();
+      announceTable();
+      return;
+    }
+    for (const id of theirs.ids) {
+      const held = remotes.get(id);
+      if (held && held.remote.owner !== hostId) Object.assign(held.remote, { owner: hostId, player: false });
+    }
   }
 
   // ---------------------------------------------------------------- what other pages show of a shot
@@ -206,6 +225,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       const { remote, entry } = held, body = entry.body;
       remote.track.push(t, now(), { x, y, z, yaw, pitch: Number(pitch) || 0, flags: flags | 0 });
       remote.flags = flags | 0;
+      remote.armored = Boolean(flags & FLAG.armored);
       remote.heardAt = now();
       if (Number.isFinite(hp) && body.alive && !body.downed) body.hp = Math.max(1, Math.min(1, hp / 100) * body.maxHp);
       if (typeof weapon === "string" && weapon !== body.weaponId) body.setWeapon?.(weapon);
@@ -237,7 +257,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       if (!(amount > 0) || typeof attacker !== "string") return;
       const by = roster.get(attacker)?.body || null;
       if (victim === PLAYER) {
-        hooks.hurt(amount, attacker, by?.pos || vec(data[6]));
+        hooks.hurt(amount, attacker, by?.pos || vec(data[6]), data[5] === "weak");
         return;
       }
       const body = roster.get(victim)?.body;
@@ -247,7 +267,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     },
     L(from, data) {
       const held = host && heldOf(from);
-      if (held) rules.lethal(held.entry.id, { cause: typeof data[2] === "string" ? inn(data[2]) : "combat" });
+      if (held) rules.lethal(held.entry.id, { cause: typeof data[2] === "string" ? inn(data[2]) : "combat", headshot: data[3] === true });
     },
     x(from) {
       if (host && seatOf.has(from)) takeover(inn(seatOf.get(from)));
@@ -286,6 +306,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         if (!held || held.remote.owner !== hostId) continue;
         const body = held.entry.body, flags = data[i + 5] | 0;
         held.remote.track.push(t, at, { x: data[i + 1], y: data[i + 2], z: data[i + 3], yaw: data[i + 4], flags });
+        held.remote.armored = Boolean(flags & FLAG.armored);
         if (flags & FLAG.dead) {
           if (body.alive) body.die("bot", null);
         } else if (body.alive && !body.downed) body.hp = data[i + 6];
@@ -308,9 +329,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       if (host || from !== hostId) return;
       const body = roster.get(inn(data[2]))?.body, killer = inn(data[3]);
       if (!body?.alive) return;
-      const mine = killer === PLAYER;
-      body.die(mine ? "player" : "bot", mine ? null : roster.get(killer)?.body || null);
-      if (mine) events.emit("player:hitEnemy", { enemy: body, part: "body", killed: true, weak: false });
+      const mine = killer === PLAYER, headshot = data[4] === true;
+      body.die(mine ? "player" : "bot", mine ? null : roster.get(killer)?.body || null, headshot);
+      if (mine) events.emit("player:hitEnemy", { enemy: body, part: headshot ? "weak" : "body", killed: true, weak: headshot });
     },
   };
 
@@ -372,8 +393,8 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         send(["f", index, xyz(shot.pos), unit(shot.dir)]);
       }));
       // A hunter's death travels as the rules' own event; the garrison's has no other messenger.
-      offs.push(events.on("enemy:killed", ({ enemy, killerId, victimId }) => {
-        if (victimId && enemy?.hunt && !enemy.hunter) send(["k", out(victimId), killerId ? out(killerId) : null]);
+      offs.push(events.on("enemy:killed", ({ enemy, killerId, victimId, headshot }) => {
+        if (victimId && enemy?.hunt && !enemy.hunter) send(["k", out(victimId), killerId ? out(killerId) : null, headshot]);
       }));
       rebuildTable();
       announceTable();
@@ -399,7 +420,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     flush(); // what happened since last frame goes before any word of where things are now
     if (t >= next.self && hooks.active()) {
       next.self = t + SELF_EVERY;
-      const flags = packFlags({ crouch: player.crouching, sprint: player.sprinting, downed: player.downed, interact: intent });
+      const flags = packFlags({ crouch: player.crouching, sprint: player.sprinting, downed: player.downed, interact: intent, armored: context.raid?.armor?.durability > 0 });
       send(["p", round3(t), ...xyz(player.pos), round3(player.yaw + Math.PI), round2(-player.pitch), flags,
         Math.round(100 * Math.max(0, player.health) / (player.maxHealth || 100)), weaponId]);
     }
@@ -440,12 +461,14 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
 
   return {
     host, me, seat: SELF, status,
-    adopt, begin, update, flush, announce, onRoom,
+    adopt, begin, update, flush, announce, onRoom, redeal,
     // This page's player ran out of health: the host says whether that is down or dead.
-    lethal: (cause) => send(["L", typeof cause === "string" ? out(cause) : null], hostId),
+    lethal: (cause, headshot = false) => send(["L", typeof cause === "string" ? out(cause) : null, headshot], hostId),
     // Any human still in it (the host asks; a match nobody is playing is called off).
     get anyoneLeft() {
-      return hooks.active() || [...remotes.values()].some(({ entry, remote }) => remote.player && rules.statusOf(entry.id) !== "dead");
+      // (3v3 对抗: dead is for the round only; a human counts until they have left, `rules.left`)
+      return hooks.active() || [...remotes.values()].some(({ entry, remote }) => remote.player &&
+        (rules.left ? !rules.left(entry.id) : rules.statusOf(entry.id) !== "dead"));
     },
     // Out of the match for good while it goes on: the host's AI takes the seat.
     quit() {

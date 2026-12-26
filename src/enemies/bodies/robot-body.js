@@ -6,7 +6,7 @@
 // readable at range. Sizes grow by bulkier shells, crests and back units; the
 // joints stay on the shared rig.
 import { FOREARM, REST, UPPER_ARM, BONE, sideBones } from "./rig.js";
-import { frameBetween, placement, shade } from "./shape-builder.js";
+import { SURFACE, frameBetween, paintSurface, placement, shade } from "./shape-builder.js";
 
 const MECH = 0x15171b; // frame, struts, soles
 const JOINT = 0x2b3038; // ball joints and hinges
@@ -46,6 +46,15 @@ export const ROBOT_SPECS = Object.freeze({
     bulk: 1.34, limb: 1.34, head: "crown", towers: true, reactor: true, skirts: true, sight: [0.178, 1.755, 0],
   },
 });
+
+// Bare frame, hinges and rods are metal; the shells are painted plate, their trim moulded polymer.
+paintSurface(SURFACE.frame, MECH);
+paintSurface(SURFACE.joint, JOINT);
+paintSurface(SURFACE.steel, STEEL);
+for (const { palette } of Object.values(ROBOT_SPECS)) {
+  paintSurface(SURFACE.plate, palette.paint, palette.second);
+  paintSurface(SURFACE.polymer, palette.trim);
+}
 
 const accentInk = (spec) => ({ color: spec.palette.second, glow: spec.palette.sheen || 0 });
 

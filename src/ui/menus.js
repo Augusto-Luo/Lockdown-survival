@@ -1,6 +1,7 @@
 // DOM menus, persisted settings and controls panels.
 import { PLAYER_DIMENSIONS, QUALITY_PRESETS } from "../core/config.js";
 import { shutter } from "./shutter.js";
+import { createAsciiMap } from "./ascii-map.js";
 import { ROOM } from "../net/room.js";
 
 // Slab faces of a deployment when the caller names none.
@@ -150,7 +151,7 @@ function createMenus(context, e) {
           <div><dt>对局时间</dt><dd data-f="dead-time">00:00</dd></div>
           <div><dt>击杀</dt><dd data-f="dead-kills">0</dd></div>
           <div><dt>命中率</dt><dd data-f="dead-accuracy">—</dd></div>
-          <div><dt>经手赏金</dt><dd data-f="dead-held">0</dd></div>
+          <div><dt data-f="dead-held-k">经手赏金</dt><dd data-f="dead-held">0</dd></div>
         </dl>
         <div class="mx-haul" data-f="dead-log"></div>
         <div class="mx-actions">
@@ -161,7 +162,7 @@ function createMenus(context, e) {
       </div>
     </section>
     <section class="m-screen mx-debrief mx-won" data-s="won" aria-label="获胜">
-      <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b>赏金已撤出</b><span>BOUNTY EXTRACTED // CONTRACT CLOSED</span></div>
+      <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b data-f="won-sting">赏金已撤出</b><span data-f="won-code">BOUNTY EXTRACTED // CONTRACT CLOSED</span></div>
       <div class="mx-debrief-body">
         <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
         <header class="mx-debrief-head"><span class="mx-k">DEBRIEF // 对局报告 · 获胜</span>
@@ -171,7 +172,7 @@ function createMenus(context, e) {
           <div><dt>对局时间</dt><dd data-f="won-time">00:00</dd></div>
           <div><dt>击杀</dt><dd data-f="won-kills">0</dd></div>
           <div><dt>命中率</dt><dd data-f="won-accuracy">—</dd></div>
-          <div><dt>撤出赏金</dt><dd data-f="won-held">0</dd></div>
+          <div><dt data-f="won-held-k">撤出赏金</dt><dd data-f="won-held">0</dd></div>
         </dl>
         <div class="mx-haul" data-f="won-log"></div>
         <div class="mx-actions">
@@ -202,6 +203,10 @@ function createMenus(context, e) {
     <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>夺钥 · 开闸 · 带出赏金 // 按 M 查看目标</span></div>
   `),
     t.appendChild(s));
+  // The sector map behind the entrance, as ASCII (src/ui/ascii-map.js): under the scrim, and
+  // only there while the title is the screen.
+  const sector = createAsciiMap({ src: `${import.meta.env?.BASE_URL || "./"}ui/sector-map.jpg` });
+  s.prepend(sector.canvas);
   let o = (U) => s.querySelector(U),
     r = (U) => [...s.querySelectorAll(U)],
     a = o(".panel"),
@@ -514,6 +519,7 @@ function createMenus(context, e) {
         s.dataset.screen = U;
         S();
         s.classList.toggle("open", U !== "none");
+        U === "title" ? sector.show() : sector.hide();
         if (U === "title") q.setProfile(e.profile && e.profile());
         U !== "none"
           ? (g(), setTimeout(H, U === "dead" || U === "won" ? 1500 : 30))
@@ -522,6 +528,28 @@ function createMenus(context, e) {
             document.activeElement.blur();
       },
       transition,
+      // The first time the entrance is seen (src/app/boot-screen.js runs it as the loader leaves):
+      // `arm` empties the screen behind the loader, `play` resolves the map and then prints the
+      // title in over it, `skip` hurries what is left. Coming back to the title later, the map
+      // is simply there.
+      entrance: {
+        ready: sector.ready,
+        arm() {
+          s.dataset.intro = "hold";
+          sector.prime();
+        },
+        play(onTitle) {
+          return sector.play(() => {
+            onTitle && onTitle();
+            if (s.dataset.intro !== "hold") return;
+            s.dataset.intro = "in";
+            setTimeout(() => s.dataset.intro === "in" && delete s.dataset.intro, 1400);
+            p === "title" && setTimeout(H, 30);
+          });
+        },
+        skip: () => sector.skip(),
+        map: sector,
+      },
       get transitioning() {
         return !!fxRun;
       },
@@ -566,20 +594,28 @@ function createMenus(context, e) {
       // draw: nobody won. It uses the defeat screen with its own labels; code replaces the line
       // under the sting (a match called off is not a time-out).
       // spectate: this player is out and the match goes on: the defeat screen offers the free camera.
-      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "", spectate = false }) {
+      // heldLabel, heldText: another fourth figure than the bounty count (3v3 对抗: the round score);
+      // a win may bring its own sting and code too.
+      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "", spectate = false, heldLabel = "", heldText = "", mode = "", kicker = "" }) {
         const k = won ? "won" : "dead";
+        c(k + "-title").closest(".m-screen").dataset.mode = mode; // "skirmish": the stamp is not the contract's
+        if (won) {
+          c("won-sting").textContent = sting || "赏金已撤出";
+          c("won-code").textContent = code || "BOUNTY EXTRACTED // CONTRACT CLOSED";
+        }
+        c(k + "-held-k").textContent = heldLabel || (won ? "撤出赏金" : "经手赏金");
         c("dead-spectate").hidden = won || !spectate;
         if (!won && sting) c("dead-sting").textContent = sting;
         if (!won) {
           c("dead-code").textContent = code || (draw ? "TIME OUT // NO CONTRACT CLOSED" : "SIGNAL LOST // BOUNTY GONE");
-          c("dead-kicker").textContent = `DEBRIEF // 对局报告 · ${draw ? "流局" : "失败"}`;
+          c("dead-kicker").textContent = kicker || `DEBRIEF // 对局报告 · ${draw ? "流局" : "失败"}`;
         }
         c(k + "-title").textContent = title;
         c(k + "-line").textContent = line;
         c(k + "-time").textContent = O(time);
         c(k + "-kills").textContent = String(kills);
         c(k + "-accuracy").textContent = accuracy == null ? "—" : `${Math.round(accuracy * 100)}%`;
-        c(k + "-held").textContent = `${held} 份`;
+        c(k + "-held").textContent = heldText || `${held} 份`;
         const chips = log.map((entry) => {
           const chip = document.createElement("span");
           chip.className = "mx-chip" + (entry.tone ? " " + entry.tone : "");

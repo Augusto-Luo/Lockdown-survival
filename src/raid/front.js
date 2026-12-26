@@ -13,6 +13,7 @@ import { createInventory } from "./inventory.js";
 import { characterDef } from "./characters.js";
 import { kitDef } from "./kits.js";
 import { BOUNTY } from "../match/bounty-config.js";
+import { skirmishBrief } from "../match/skirmish-view.js";
 import { createLocalTransport } from "../net/local-transport.js";
 import { createWsTransport, resolveRelayUrl } from "../net/ws-transport.js";
 import { createHostGate, isLocalHost } from "../net/host-key.js";
@@ -187,6 +188,16 @@ function createFront(context, { loadWorld }) {
     const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad) || room.squads[0];
     const crew = squad.seats.map((seat) => (seat.player ? room.players[seat.player]?.name : BOUNTY.archetypes[seat.bot.archetype].name)).filter(Boolean);
     const gates = gateDoorCentres();
+    if (room.settings.mode === "skirmish") {
+      // 3v3 对抗: the arena and the rounds; the gates are on the card as the doors that stay shut
+      const brief = skirmishBrief(room.settings);
+      return {
+        squad: { callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) },
+        lines: [brief.intro.head, `${squad.name}小队 · ${crew.join(" / ")}`],
+        notes: brief.intro.notes,
+        gates,
+      };
+    }
     return {
       squad: { callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) },
       lines: [`3V3 BOUNTY EXTRACTION | ${room.settings.matchMinutes}:00 | SECTOR FOLD`, `${squad.name}小队 · ${crew.join(" / ")}`],
@@ -229,7 +240,12 @@ function createFront(context, { loadWorld }) {
   function soloSetup() {
     if (session.client) return matchSetup(session.room, session.me);
     const { room } = applyAction(createRoom(), { type: "join", by: "solo", name: "测试" });
-    return matchSetup(room, "solo");
+    const setup = matchSetup(room, "solo");
+    // ?mode=skirmish (&arena=bunker|tower &rounds=2|3|4): the throwaway room plays 3v3 对抗
+    // (unknown values fall back to the defaults, src/match/skirmish-config.js).
+    const { mode, arena, rounds } = context.params;
+    if (mode === "skirmish") Object.assign(setup.settings, { mode, ...(arena && { arena }), ...(rounds && { roundsToWin: Number(rounds) }) });
+    return setup;
   }
 
   // ---------------------------------------------------------------- deployment
@@ -246,6 +262,13 @@ function createFront(context, { loadWorld }) {
   function deploy(setup) {
     if (menus.transitioning || building || match?.deploying || intro.committed) return;
     const landed = () => {
+      // the card's second line is the bounty contract's; a 3v3 对抗 match words its own
+      const line = document.querySelector(".loc-card span");
+      if (line) {
+        line.dataset.bounty ??= line.textContent;
+        const brief = setup?.settings?.mode === "skirmish" ? skirmishBrief(setup.settings) : null;
+        line.textContent = brief ? `${brief.arenaName} · 歼灭对方小队 · 先取 ${brief.rounds} 回合 // 按 M 查看战场` : line.dataset.bounty;
+      }
       menus.locationCard(true);
       setTimeout(() => menus.locationCard(false), 3600);
     };
@@ -349,7 +372,12 @@ function createFront(context, { loadWorld }) {
   menus.show("title");
   // ?lobby=admin | player (&name=...): straight into the room, for local testing.
   // (The admin door only opens this way where any passphrase does: never put a real one in an address.)
-  if (context.params.lobby) login(context.params.name || "测试员", context.params.lobby === "admin" ? "admin" : "player", "local-test");
+  if (context.params.lobby) {
+    const entered = login(context.params.name || "测试员", context.params.lobby === "admin" ? "admin" : "player", "local-test");
+    // ?lobby=admin&mode=skirmish (&arena= &rounds=): the room opens on those settings (the reducer checks them).
+    const { mode, arena, rounds } = context.params;
+    if (mode && context.params.lobby === "admin") Promise.resolve(entered).then(() => session.send({ type: "setSettings", mode, ...(arena && { arena }), ...(rounds && { roundsToWin: Number(rounds) }) }));
+  }
   return front;
 }
 

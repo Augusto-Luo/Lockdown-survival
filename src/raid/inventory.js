@@ -47,6 +47,10 @@ export function createInventory() {
         character: state.loadout.character,
       };
     },
+    // 3v3 对抗: the kit's supplies again at the start of a round (nothing else changes hands there).
+    restock() {
+      if (inMatch) backpack.items = cloneItems(kitDef(state.loadout.kit).supplies);
+    },
     consume(id) {
       const index = backpack.items.findIndex((entry) => entry.id === id);
       if (index < 0) return false;

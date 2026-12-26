@@ -240,7 +240,7 @@ log("palette:", {k: len(v) for k, v in restyled.items()})
 
 # stadium-specific surfaces (court paint stays readable but darker, structure goes dark)
 STADIUM_STYLE = {
-    "H10_浅灰耐磨地面": ("floor_dark", 0.72, 0.0), "H10_暖灰通廊": ("#34373c", 0.7, 0.0),
+    "H10_浅灰耐磨地面": ("#C9CBC7", 0.32, 0.0), "H10_暖灰通廊": ("#34373c", 0.7, 0.0),
     "H10_清水混凝土": ("#3a3d41", 0.85, 0.0), "H10_混凝土分缝": ("#17181a", 0.8, 0.0),
     "H10_深灰金属.001": ("black", 0.45, 0.5), "H10_球网深色.001": ("black", 0.7, 0.0),
     "H10_运动场白线.001": ("#d9d7cf", 0.6, 0.0), "H10_羽球绿.001": ("#3f5a18", 0.7, 0.0),

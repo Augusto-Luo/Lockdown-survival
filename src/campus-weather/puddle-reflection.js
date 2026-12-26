@@ -1,9 +1,12 @@
 const SCALES = { low: 0, balanced: 0.25, high: 0.4 };
 
-// Render a shallow, local mirror at the main pavement elevation. The clipping
+// Render a shallow, local mirror at one elevation: the main pavement outdoors, where it shows in
+// puddles, or a sealed floor indoors (setPlane), where the whole floor is polished. The clipping
 // plane replaces the mirror camera's near plane; it needs no material variants.
+const PAVEMENT = 0.42;
 export function createPuddleReflection(THREE, excluded, groundAt) {
-  const planeY = 0.42;
+  let planeY = PAVEMENT,
+    interior = false;
   const camera = new THREE.PerspectiveCamera();
   const target = new THREE.WebGLRenderTarget(2, 2, {
     type: THREE.HalfFloatType,
@@ -15,6 +18,7 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     cwReflectionVP: { value: new THREE.Matrix4() },
     cwReflectionTexel: { value: new THREE.Vector2(0.5, 0.5) },
     cwReflectionWeight: { value: 0 },
+    cwReflectionPlane: { value: PAVEMENT },
   };
   const eye = new THREE.Vector3(),
     forward = new THREE.Vector3(),
@@ -45,6 +49,17 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     uniforms.cwReflectionWeight.value = 0;
   }
 
+  // Which floor the mirror stands on. `indoors`: a polished floor under a roof, mirrored all over,
+  // so the ground field (rain exposure) is not asked and the picture is kept sharper and fresher.
+  function setPlane(y = PAVEMENT, indoors = false) {
+    if (y === planeY && indoors === interior) return;
+    planeY = y;
+    interior = indoors;
+    uniforms.cwReflectionPlane.value = y;
+    uniforms.cwReflectionWeight.value = 0;
+    active = false;
+  }
+
   function render(renderer, scene, source, { width, height, defer = false }) {
     if (
       !scale ||
@@ -60,7 +75,7 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     const bottomOfView =
       Math.asin(THREE.MathUtils.clamp(forward.y, -1, 1)) -
       THREE.MathUtils.degToRad(source.fov / 2);
-    if (eye.y < planeY + 0.08 || eye.y > 10 || bottomOfView > -0.075) {
+    if (eye.y < planeY + 0.08 || eye.y > planeY + 9.6 || bottomOfView > -0.075) {
       uniforms.cwReflectionWeight.value = 0;
       active = false;
       return false;
@@ -68,11 +83,13 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     // The mirror is redrawn every third frame on average. `defer` marks a frame that already pays
     // for another occasional pass (the sun's shadow map): the redraw then waits one frame, so the two
     // never land in the same frame and the slowest frame is the scene plus one of them, not both.
+    // A polished floor fills the view, so indoors it is redrawn every other frame.
+    const every = interior ? 2 : 3;
     if (active) {
-      if (++frame < 3 || (defer && frame < 4)) return false;
-      frame -= 3;
+      if (++frame < every || (defer && frame < every + 1)) return false;
+      frame -= every;
     }
-    if (groundAt) {
+    if (groundAt && !interior) {
       // Probe the view's intersection with the designated pavement height.
       // The low-resolution field distinguishes real, exposed asphalt from
       // grass, shelter floors, missing terrain and pavement on another level.
@@ -101,8 +118,9 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
         return false;
       }
     }
-    const w = Math.max(2, Math.round(width * scale)),
-      h = Math.max(2, Math.round(height * scale));
+    const size = interior ? Math.max(scale, 0.5) : scale;
+    const w = Math.max(2, Math.round(width * size)),
+      h = Math.max(2, Math.round(height * size));
     if (w !== target.width || h !== target.height) {
       target.setSize(w, h);
       uniforms.cwReflectionTexel.value.set(1 / w, 1 / h);
@@ -203,12 +221,15 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
   return {
     uniforms,
     render,
+    setPlane,
     setQuality,
     setScenery,
     dispose: () => target.dispose(),
     stats: () => ({
       enabled: scale > 0,
       active,
+      plane: planeY,
+      interior,
       frames: rendered,
       scenery: scenery.length,
       culled,

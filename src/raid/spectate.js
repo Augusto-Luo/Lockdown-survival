@@ -74,7 +74,8 @@ export function seatBehind(unit, tune = SPECTATE) {
 // [{ name, team, pos, yaw }]. status(): the line on the right of the bar.
 export function createSpectator(context, { host, arena, targets = () => [], status = () => "" }) {
   const { camera, input, player } = context;
-  const box = spectateBox(arena);
+  const whole = spectateBox(arena);
+  let box = whole;
   const state = { pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0 };
   const euler = new Euler(0, 0, 0, "YXZ"), from = new Vector3();
   let active = false, index = -1, statusAt = 0, flash = 0;
@@ -154,6 +155,9 @@ export function createSpectator(context, { host, arena, targets = () => [], stat
 
   return {
     start, stop, update, next,
+    // Keep the camera inside `limits` ({ minX, maxX, minY, maxY, minZ, maxZ }: a 3v3 arena), or
+    // give it the whole map back (null).
+    confine(limits = null) { box = limits || whole; },
     get active() { return active; },
     get state() { return state; },
     dispose() { bar.remove(); },

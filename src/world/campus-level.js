@@ -18,7 +18,7 @@ import { sunReach } from "./sun-reach.js";
 import { carveGeometry } from "./map-cuts.js";
 import { decodeBallistic } from "./ballistic-data.js";
 import { decodeCampusNav, hashText } from "./campus-nav.js";
-import { BUNKER_ROOMS, bunkerRoomAt, hallPoint } from "./bunker-rooms.js";
+import { BUNKER_ROOMS, HALL, bunkerRoomAt, hallPoint } from "./bunker-rooms.js";
 import { loadBuffer } from "../app/preload.js";
 
 
@@ -355,7 +355,10 @@ export function createCampusRaidPoints(query) {
       for (let r = room.r[0] + 2; r <= room.r[1] - 2; r += 2.5) {
         const [x, z] = hallPoint(s, r);
         const pos = query.supported(x, z, -7, 0.45);
-        if (pos && pos.y < -12 && bunkerRoomAt(pos.x, pos.z, pos.y) === room && query.isClear(pos.x, pos.y, pos.z, 0.4, 1.8))
+        // on the floor (or a low plinth), or on the dock's deck: not on top of a crate, which can
+        // stand as high as the deck does
+        const level = pos && (pos.y < HALL.floor + 0.6 || (room.code === "UG-S" && pos.y < -12));
+        if (level && bunkerRoomAt(pos.x, pos.z, pos.y) === room && query.isClear(pos.x, pos.y, pos.z, 0.4, 1.8))
           hall.push({ id: `hall-${hall.length}`, room: room.code, pos });
       }
     }
@@ -659,8 +662,9 @@ function finishBunker(root, textures, hallFrame, hallAcross) {
           axis: hallFrame.axis,
           across: hallAcross,
           tile: 4,
-          // the sealed floor: a broad sheen, never a mirror. One probe has no parallax, and a sharp
-          // reflection of it would put the lights in the wrong place.
+          // the sealed floor takes only a broad sheen from the probe: one probe has no parallax,
+          // and a sharp reflection of it would put the lights in the wrong place. The sharp picture
+          // of the room comes from the planar mirror (hallMirror below).
           gloss: ground ? 0.8 : 1,
           rough: ground ? 0.5 : 0,
         };
@@ -671,7 +675,10 @@ function finishBunker(root, textures, hallFrame, hallAcross) {
         // [how much of the probe's colour the ambient light keeps, ambient gain, reflection gain,
         // how much colour the reflection keeps]: one probe stands for the whole hall, so its
         // ambient is mostly neutral, or a room far from the acid strips would still be lit acid.
-        copy.userData.hallLight = ground ? [0.35, 1, 0.38, 0.4] : [0.35, 1.5, 1, 1];
+        copy.userData.hallLight = ground ? [0.35, 1, 0.2, 0.4] : [0.35, 1.5, 1, 1];
+        // The polished resin floor: how much of the planar mirror it shows
+        // (src/campus-weather/puddle-reflection.js, drawn at the hall floor while the camera is inside).
+        if (ground) copy.userData.hallMirror = 0.9;
       }
       set.set(material, copy);
     }
@@ -688,12 +695,10 @@ function finishBunker(root, textures, hallFrame, hallAcross) {
 }
 
 export function addCampusOriginalSolids(mapConfig) {
-  const solids = [{
-    id: "original-north-green-block",
-    minX: 35, maxX: 69.9, minZ: -143.8, maxZ: -112.4,
-    minY: 0.25, maxY: 20.4,
-    walkable: false, surface: "concrete",
-  }];
+  // Solids the export cannot know about. None today: the one that stood here (a 35 x 31 m block
+  // from the original campus, north of the N1 research station) covered open ground once the
+  // station was rebuilt, and walled off the walk around its north side.
+  const solids = [];
   for (const box of solids) {
     if (mapConfig.colliders.some((entry) => entry.id === box.id)) continue;
     mapConfig.colliders.push(box);
@@ -852,6 +857,38 @@ export async function createCampusLevel(context) {
   context.scene.add(shadowProxies);
   stats.shadowProxies = shadowProxies.children.length;
   const visibility = { inHall: false, hall: true, surface: true };
+  // 3v3 对抗 closes the world around an arena for a whole match (src/raid/skirmish-arena.js), with
+  // every bunker gate shut. `sealed` says which side of the gates no eye can then be on:
+  //   "surface"  the arena is the bunker (hall, shafts and corridors up to the gates). The frame
+  //              is treated as inside the hall wherever the camera is down there (no sun shadow
+  //              map, the hall's probe, the floor's mirror), and from a shaft only the surface
+  //              batches that close the shafts in are drawn (`shaftCover`): the corridors behind
+  //              the west doors are roofed by the terrace above them, which is a surface batch.
+  //   "hall"     the arena is on the surface: the hall is never on screen
+  // null: a match that opens the gates, where the camera's position decides (below).
+  let sealed = null,
+    shaftCover = null, // Set of surface meshes, while sealed === "surface"
+    surfaceSet = 2; // which surface batches are switched on: 0 none, 1 shaftCover, 2 all
+  // arena: { cull: "surface" | "hall", shafts?: [{ minX, maxX, minZ, maxZ }] } or null.
+  // shafts: where the arena reaches outside the hall's shell, as boxes on the map.
+  function cullArena(arena) {
+    sealed = arena?.cull === "surface" || arena?.cull === "hall" ? arena.cull : null;
+    shaftCover = null;
+    surfaceSet = -1; // whatever comes next is applied afresh
+    if (sealed !== "surface") return;
+    shaftCover = new Set();
+    const box = new Box3();
+    for (const mesh of surfaceMeshes) {
+      // an instanced batch (the trees) is as wide as its instances
+      const local = mesh.isInstancedMesh
+        ? (mesh.boundingBox || (mesh.computeBoundingBox(), mesh.boundingBox))
+        : (mesh.geometry.boundingBox || (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox));
+      box.copy(local).applyMatrix4(mesh.matrixWorld);
+      if ((arena.shafts || []).some((shaft) => box.max.x > shaft.minX && box.min.x < shaft.maxX && box.max.z > shaft.minZ && box.min.z < shaft.maxZ))
+        shaftCover.add(mesh);
+    }
+    stats.shaftCover = shaftCover.size;
+  }
   function updateVisibility(camera, showAll = false) {
     if (!hallFrame) return;
     const p = camera.position;
@@ -865,18 +902,23 @@ export async function createCampusLevel(context) {
       r > hallFrame.r[0] - margin &&
       r < hallFrame.r[1] + margin;
     // inside the shell and under the roof: the surface is out of sight
-    const inHall = !showAll && p.y < hallFrame.top - 0.6 && within(0.5);
+    const inShell = !showAll && p.y < hallFrame.top - 0.6 && within(0.5);
+    const inHall = inShell || (!showAll && sealed === "surface");
     // The hall shows from inside and from the eight shafts around it. An eye below -2.4 m is in a
     // shaft or the hall: on the sunken west terrace (-3 m) even a crouched eye is higher than that.
-    const hall = showAll || (p.y < -2.4 && within(16));
+    const hall = showAll || sealed === "surface" || (sealed !== "hall" && p.y < -2.4 && within(16));
     visibility.inHall = inHall;
     if (hall !== visibility.hall) {
       visibility.hall = hall;
       for (const mesh of hallMeshes) mesh.visible = hall;
     }
-    if (inHall === visibility.surface) {
-      visibility.surface = !inHall;
-      for (const mesh of surfaceMeshes) mesh.visible = !inHall;
+    // The surface: none of it from inside the shell, all of it from outside the hall; from the
+    // shafts of a sealed bunker only what closes them in.
+    const surface = inShell ? 0 : inHall ? 1 : 2;
+    if (surface !== surfaceSet) {
+      surfaceSet = surface;
+      visibility.surface = surface === 2;
+      for (const mesh of surfaceMeshes) mesh.visible = surface === 2 || (surface === 1 && shaftCover.has(mesh));
     }
   }
 
@@ -1070,7 +1112,9 @@ export async function createCampusLevel(context) {
     groundSurfaceAt: () => "concrete",
     stats,
     visibility,
+    hallFloor: hallFrame ? HALL.floor : null,
     updateVisibility,
+    cullArena,
     update() {},
     dispose() {
       context.scene.remove(root, supplyRoot, shadowProxies);

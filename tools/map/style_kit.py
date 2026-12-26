@@ -124,6 +124,59 @@ def panel_texture(name, base="white", seam="bone", size=128):
     return _image(name, img)
 
 
+def dither_texture(name, a="black", b="white", size=128, cells=32, seed=7):
+    """A printed machine label: a field of dither blocks with solid bars, a gap and a strip of
+    bar code, inside a white margin. Random but fixed by the seed; it encodes nothing."""
+    rng = np.random.default_rng(seed)
+    bits = np.zeros((cells, cells), bool)                    # True = ink
+    m = max(2, cells // 12)
+    field = rng.random((cells, cells)) < 0.52
+    coarse = np.kron(rng.random((cells // 4, cells // 4)) < 0.5, np.ones((4, 4), bool))
+    bits[m:-m, m:-m] = (field ^ coarse)[m:-m, m:-m]
+    for _ in range(3):                                       # solid blocks
+        w, h = rng.integers(3, cells // 4, 2)
+        x, y = rng.integers(m, cells - m - w), rng.integers(m, cells - m - h)
+        bits[y:y + h, x:x + w] = True
+    gap = int(cells * 0.62)
+    bits[gap:gap + 2, :] = False                             # a white rule
+    bars = rng.random(cells) < 0.55                          # bar code under it
+    bits[gap + 2:cells - m, m:-m] = bars[None, m:-m]
+    px = size // cells
+    mask = np.kron(bits, np.ones((px, px), bool))
+    return _image(name, np.where(mask[..., None], _rgb(a), _rgb(b)))
+
+
+def grid_texture(name, base="black", line="steel", size=64, width=1):
+    """Ceiling tiles: a flat field with a thin joint on two edges (one tile per UV unit)."""
+    img = np.tile(_rgb(base), (size, size, 1))
+    img[:, :width] = _rgb(line)
+    img[:width, :] = _rgb(line)
+    return _image(name, img)
+
+
+def grate_texture(name, a="black", b="white", size=64, bars=8):
+    """Floor grating paint: dark with thin light bars across (one tile per UV unit)."""
+    img = np.tile(_rgb(a), (size, size, 1))
+    step = size // bars
+    for k in range(bars):
+        img[:, k * step:k * step + max(1, step // 5)] = _rgb(b)
+    return _image(name, img)
+
+
+def paper_texture(name, size=64, seed=3):
+    """A printed sheet: white, a block of dither print, a few lines of text as rules."""
+    rng = np.random.default_rng(seed)
+    img = np.tile(_rgb("#EEEDE6"), (size, size, 1))
+    ink = _rgb("#1b1c1e")
+    q = size // 2
+    block = np.kron(rng.random((q // 4, q // 4)) < 0.5, np.ones((4, 4), bool))
+    img[6:6 + q, 6:6 + q][block] = ink
+    for row in range(6, size - 6, 7):
+        img[row:row + 2, q + 12:size - 6 - int(rng.integers(0, 8))] = ink
+    img[q + 12:q + 14, 6:q + 6] = ink
+    return _image(name, img)
+
+
 # ------------------------------------------------------------------ mesh builder
 def to_blender_np(p):
     p = np.asarray(p, np.float64)

@@ -37,6 +37,9 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
   const inPlay = boundary ? (x, z) => insidePolygon(boundary, x, z) : () => true;
   const hasFloors = Boolean(config.floorTriangles?.length || config.floorPatches?.length);
   let dirty = true, hasBoxSupport = false, floorMinimum = Infinity;
+  // An arena's fence (src/raid/skirmish-arena.js): the edges of a convex ring with their inward
+  // normals. A body that is inside stays inside and slides along it; bullets and sight pass.
+  let fence = null;
   // Surfaces drawn across a walkable route come out first (map-cuts.js): sight and bullets then agree with movement.
   const ballistic = ballisticData?.triangles?.length ? createTriangleBVH(carveBallistic(ballisticData)) : null;
   const fallbackTriangles = ballistic ? null : createTriangleBVH({ triangles: [...(config.floorTriangles ?? []), ...(config.ceilingTriangles ?? [])] });
@@ -138,6 +141,17 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
           if (inPlay(pos.x, oldZ)) pos.z = oldZ; else if (inPlay(oldX, pos.z)) pos.x = oldX; else { pos.x = oldX; pos.z = oldZ; }
           state.hitWall = true;
         }
+        if (fence) {
+          for (let pass = 0; pass < 2; pass++) for (const edge of fence) {
+            const depth = (pos.x - edge.x) * edge.nx + (pos.z - edge.z) * edge.nz - r;
+            // Somebody already outside (a spectator's body, a prop) is not dragged in.
+            if (depth >= 0 || (oldX - edge.x) * edge.nx + (oldZ - edge.z) * edge.nz - r < -.3) continue;
+            pos.x -= edge.nx * depth; pos.z -= edge.nz * depth;
+            const out = vel.x * edge.nx + vel.z * edge.nz;
+            if (out < 0) { vel.x -= edge.nx * out; vel.z -= edge.nz * out; }
+            state.hitWall = true;
+          }
+        }
         const nextY = oldY + vel.y * subdt;
         let floor = support(pos.x, pos.z, Math.min(oldY - .5, nextY - .05), oldY + rise + .001, r);
         const targetFeet = vel.y <= 0 && floor >= oldY - (grounded ? .42 : .035) ? floor : oldY;
@@ -154,6 +168,18 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
       if (grounded) state.surface = context.level?.groundSurfaceAt?.(pos.x, pos.z) ?? 'concrete';
       return state;
     },
+    // ring: [{ x, z }] corners of a convex polygon, either way round; null takes the fence down.
+    setFence(ring) {
+      if (!ring || ring.length < 3) { fence = null; return; }
+      let area = 0;
+      for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; area += a.x * b.z - b.x * a.z; }
+      const turn = area > 0 ? 1 : -1;
+      fence = ring.map((a, i) => {
+        const b = ring[(i + 1) % ring.length], dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
+        return { x: a.x, z: a.z, nx: -dz / length * turn, nz: dx / length * turn };
+      });
+    },
+    get fence() { return fence; },
     stats() { return { ...counters, indexedBoxes: boxIndex.size, floorTriangles: floors.size, ceilingTriangles: ceilings.size, occupiedCells: boxIndex.cellCount + floors.cellCount + ceilings.cellCount, ballistic: ballistic?.stats() ?? fallbackTriangles.stats(), navigation: api.nav.stats() }; },
   };
   function ensure() { if (!dirty) return; boxIndex.clear(); boxes.forEach((b, i) => boxIndex.set(i, b, b)); dirty = false; }

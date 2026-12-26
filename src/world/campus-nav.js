@@ -135,12 +135,29 @@ export function createCampusNav(physics, context = {}, config = {}) {
     const start = performance.now();
     prebuilt = load(config.navData);
     if (!prebuilt) grid();
-    const stack = [];
-    for (const n of nodes) if (n.component < 0) {
-      n.component = componentCount++; stack.push(n.id);
-      while (stack.length) { const a = nodes[stack.pop()]; for (const id of a.edges) if (nodes[id].component < 0) { nodes[id].component = n.component; stack.push(id); } }
-    }
+    label();
     buildMilliseconds = performance.now() - start; building = false; built = true;
+  }
+  // Which nodes join up. A fenced-off node (see setFence) is in no component and joins nothing.
+  function label() {
+    const stack = [];
+    componentCount = 0;
+    for (const n of nodes) n.component = -1;
+    for (const n of nodes) if (n.component < 0 && !n.out) {
+      n.component = componentCount++; stack.push(n.id);
+      while (stack.length) { const a = nodes[stack.pop()]; for (const id of a.edges) if (nodes[id].component < 0 && !nodes[id].out) { nodes[id].component = n.component; stack.push(id); } }
+    }
+  }
+  // An arena inside the map (src/raid/skirmish-arena.js): while `contains(node)` is set, every node
+  // it turns down is gone from the graph, so nothing is found, reached or routed outside the arena.
+  // null gives the whole map back.
+  let fenced = false;
+  function setFence(contains) {
+    build();
+    if (!contains && !fenced) return;
+    fenced = Boolean(contains);
+    for (const n of nodes) n.out = fenced && !contains(n);
+    label();
   }
   function grid() {
     for (let iz = 0; iz < depth; iz++) for (let ix = 0; ix < width; ix++) {
@@ -184,7 +201,7 @@ export function createCampusNav(physics, context = {}, config = {}) {
     const bx = Math.round((pos.x - minX) / cell), bz = Math.round((pos.z - minZ) / cell), limit = Math.ceil(maxDistance / cell) + 1;
     for (let dz = -limit; dz <= limit; dz++) for (let dx = -limit; dx <= limit; dx++) for (const id of bins.get(`${bx + dx},${bz + dz}`) ?? []) {
       const n = nodes[id];
-      if (strictLayer && Number.isFinite(pos.y) && Math.abs(n.y - pos.y) > .65) continue;
+      if (n.out || strictLayer && Number.isFinite(pos.y) && Math.abs(n.y - pos.y) > .65) continue;
       const d = (pos.x - n.x) ** 2 + (pos.z - n.z) ** 2 + (Number.isFinite(pos.y) ? (pos.y - n.y) ** 2 : 0);
       if (d < distance) { distance = d; best = n; }
     }
@@ -210,6 +227,7 @@ export function createCampusNav(physics, context = {}, config = {}) {
       const a = nodes[id];
       for (const next of a.edges) {
         const b = nodes[next], score = costs[id] + Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        if (b.out) continue;
         if (seen[next] !== searchStamp || score < costs[next]) { parents[next] = id; costs[next] = score; seen[next] = searchStamp; push(next, score + heuristic(b)); }
       }
     }
@@ -227,7 +245,7 @@ export function createCampusNav(physics, context = {}, config = {}) {
     return path;
   }
   return {
-    cell, nodes, build, signature,
+    cell, nodes, build, signature, setFence,
     isWalkable(x, z, y) { const n = nearestNode({ x, y, z }, cell * .95); return Boolean(n && (!Number.isFinite(y) || Math.abs(n.y - y) < .65)); },
     nearestPoint(pos, maxDistance = 3) { const n = nearestNode(pos, maxDistance); return n ? new Vector3(n.x, n.y, n.z) : null; },
     canReach(from, to) { const a = nearestNode(from), b = nearestNode(to); return Boolean(a && b && a.component === b.component); },

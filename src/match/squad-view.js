@@ -2,12 +2,14 @@
 // Pure functions over the rules and the roster (no DOM), so they run in Node unit tests; the raid
 // (src/raid/raid.js) feeds the results to the HUD, the map and the radio.
 import { BOUNTY } from "./bounty-config.js";
+import { isSkirmish, skirmishConfig } from "./skirmish-config.js";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const metres = (a, b) => `${Math.round(flat(a, b))} 米`;
 
 // The rules a raid runs on: BOUNTY with the clock the room asked for.
 export function matchConfig(settings, config = BOUNTY) {
+  if (isSkirmish(settings)) return skirmishConfig(settings, config); // rounds, not the room's clock
   const minutes = Number(settings?.matchMinutes);
   return minutes > 0 ? { ...config, matchSeconds: minutes * 60 } : config;
 }

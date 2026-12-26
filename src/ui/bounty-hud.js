@@ -38,6 +38,10 @@ export function createBountyHud(context) {
       <div class="bh-loc" data-bh="loc"></div>
     </div>
     <div class="bh-contract">
+      <div class="bh-score" data-bh="score" hidden>
+        <span class="bh-score-k" data-bh="score-k"></span>
+        <p class="bh-score-line"><b data-bh="score-a"></b><i data-bh="score-an">0</i><u>:</u><i data-bh="score-bn">0</i><b data-bh="score-b"></b></p>
+      </div>
       <div class="bh-row"><em>目标</em><p class="bh-goal" data-bh="goal"></p></div>
       <ul class="bh-bounties" data-bh="bounties"></ul>
       <div class="bh-perks" data-bh="perks"></div>
@@ -55,7 +59,7 @@ export function createBountyHud(context) {
     </div>
     <div class="bh-cast" role="status" aria-live="polite"><i></i><span class="bh-cast-k">全图播报</span><b></b></div>
     <div class="bh-gate" hidden>
-      <span class="bh-k">GATE // 地下闸门开启中</span><b data-bh="gate-clock">20</b>
+      <span class="bh-k" data-bh="gate-label">GATE // 地下闸门开启中</span><b data-bh="gate-clock">20</b>
       <span class="bh-gate-bar"><i data-bh="gate-bar"></i></span>
     </div>
     <div class="bh-down" hidden>
@@ -68,7 +72,7 @@ export function createBountyHud(context) {
     </div>
     <div class="bh-big" hidden><div class="bh-big-frame"><canvas width="1100" height="1206"></canvas>
       <header><span class="mx-k">SECTOR FOLD // 战区态势</span><b data-bh="big-line"></b></header>
-      <footer><span><i class="k-elite"></i>精英据点</span><span><i class="k-gate"></i>地堡闸门</span><span><i class="k-key"></i>密钥</span><span><i class="k-lair"></i>Boss</span><span><i class="k-exit"></i>本队撤离点</span><span><i class="k-bounty"></i>赏金</span><span><i class="k-mate"></i>队友</span><span><kbd>M</kbd> 关闭</span></footer></div></div>
+      <footer><span><i class="k-elite"></i>精英据点</span><span><i class="k-gate"></i>地堡闸门</span><span><i class="k-key"></i>密钥</span><span><i class="k-lair"></i>Boss</span><span><i class="k-exit"></i>本队撤离点</span><span><i class="k-bounty"></i>赏金</span><span class="sk"><i class="k-arena"></i>战场边界</span><span class="all"><i class="k-mate"></i>队友</span><span class="all"><kbd>M</kbd> 关闭</span></footer></div></div>
     <div class="bh-flash"></div>`;
   context.hud.root.appendChild(root);
   const field = (name) => root.querySelector(`[data-bh="${name}"]`);
@@ -125,6 +129,32 @@ export function createBountyHud(context) {
       }
     }
     g.lineJoin = "miter";
+    // 3v3 对抗: the arena's limit (the tower's fence, the hall's walls), and the map outside it dimmed
+    if (view.ring?.length) {
+      const trace = () => {
+        g.beginPath();
+        view.ring.forEach((corner, index) => (index ? g.lineTo(px(corner.x), pz(corner.z)) : g.moveTo(px(corner.x), pz(corner.z))));
+        g.closePath();
+      };
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, w, h);
+      view.ring.forEach((corner, index) => (index ? g.lineTo(px(corner.x), pz(corner.z)) : g.moveTo(px(corner.x), pz(corner.z))));
+      g.closePath();
+      g.fillStyle = "rgba(5, 5, 5, 0.5)";
+      g.fill("evenodd");
+      trace();
+      g.strokeStyle = INK;
+      g.lineWidth = 3.4 * unit;
+      g.stroke();
+      trace();
+      g.setLineDash([7 * unit, 4 * unit]);
+      g.lineDashOffset = -pulse * 6 * unit;
+      g.strokeStyle = LIME;
+      g.lineWidth = 1.7 * unit;
+      g.stroke();
+      g.restore();
+    }
     const frame = (x, y, r, colour, text, weight = 2.5) => {
       g.fillStyle = "rgba(5, 5, 5, 0.75)";
       g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -273,17 +303,31 @@ export function createBountyHud(context) {
       mates.replaceChildren();
       drawIn = locIn = 0;
     },
-    // state: { timeLeft, kills, goal, bounties: [{ id, name, text, tone }], mates: [{ name, note, health, state }],
+    // state: { timeLeft, hotAt? (seconds left at which the clock turns red: 120), kills, goal, bounties: [{ id, name, text, tone }], mates: [{ name, note, health, state }],
     //          down: { left, max, text } | null, bigLine, perks: [{ id, name, line }], throwable: { name, count, other },
-    //          flash: 0..1, gate: { left, total } | null,
-    //          map: { lair, elites, gates, gateState, items, exit, bounties, mates: [{ pos, state }] } }
+    //          flash: 0..1, gate: { left, total, label? } | null   (label: another countdown uses the same plate),
+    //          score: { kicker, teams: [{ name, wins, own }, { name, wins, own }] } | null   (3v3 对抗: the round score),
+    //          map: { lair, elites, gates, gateState, items, exit, bounties, mates: [{ pos, state }], ring? } }
     update(dt, state) {
       pulse = (pulse + dt) % 6;
       const pos = context.player.pos;
       set("clock", clock(state.timeLeft));
-      set("clock-tone", state.timeLeft <= 120 ? "hot" : "", (tone) => { field("clock").dataset.tone = tone; });
+      set("clock-tone", state.timeLeft <= (state.hotAt ?? 120) ? "hot" : "", (tone) => { field("clock").dataset.tone = tone; });
       set("kills", String(state.kills));
       set("goal", state.goal || "");
+      set("score-on", state.score ? "1" : "", (value) => {
+        field("score").hidden = !value;
+        bigPanel.dataset.mode = value ? "skirmish" : "";
+      });
+      if (state.score) {
+        const [a, b] = state.score.teams;
+        set("score-k", state.score.kicker || "");
+        set("score-a", a.name);
+        set("score-b", b.name);
+        set("score-an", String(a.wins));
+        set("score-bn", String(b.wins));
+        set("score-own", a.own ? "a" : b.own ? "b" : "", (value) => { field("score").dataset.own = value; });
+      }
       if (bounties.children.length !== state.bounties.length) {
         bounties.replaceChildren(...state.bounties.map(() => {
           const row = document.createElement("li");
@@ -321,6 +365,8 @@ export function createBountyHud(context) {
       set("flash", String(Math.round((state.flash || 0) * 50)), (value) => { flash.style.opacity = String(value / 50); });
       set("gate-on", state.gate ? "1" : "", (value) => { gate.hidden = !value; });
       if (state.gate) {
+        set("gate-label", state.gate.label || "GATE // 地下闸门开启中");
+        set("gate-tone", state.gate.label ? "ready" : "", (value) => { gate.dataset.tone = value; });
         set("gate-clock", String(Math.ceil(state.gate.left)));
         set("gate-bar", Math.round((1 - state.gate.left / state.gate.total) * 200), (value) => { field("gate-bar").style.transform = `scaleX(${value / 200})`; });
       }

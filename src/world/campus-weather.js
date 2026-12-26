@@ -24,12 +24,18 @@ export async function createCampusWeather(context) {
   });
   const materialStats = weather.applyMaterials(context.level.root);
   const removePass = render.addPrePass((renderer, scene, camera, frame) => {
-    if (!disposed && reflections)
+    if (disposed || !reflections) return;
+    // The mirror stands on the street, or on the bunker's polished floor while the camera is down there.
+    const hall = context.level.visibility?.inHall ? context.level.hallFloor : null;
+    if (hall != null) weather.setReflectionPlane(hall, true);
+    else weather.setReflectionPlane();
+    {
       weather.renderReflection(renderer, scene, camera, {
         width: render.resolution.x,
         height: render.resolution.y,
         defer: !!frame?.shadowFrame,
       });
+    }
   });
   console.info("[campus] rain", materialStats);
   return {

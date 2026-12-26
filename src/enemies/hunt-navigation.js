@@ -78,7 +78,9 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
     // While the gates are shut nobody routes past them (src/match/gates.js), unless a companion
     // is following its player who is already in there.
     const gates = match.sites?.gates;
-    if (route?.some(p => enemy.squadId === "lair" ? p.y > bot.anchor.y + 1 :
+    // In an arena (3v3 对抗) the limit is the arena's, whatever the gates do.
+    if (match.arena) { if (route?.some(p => !match.arena.contains(p))) route = null; }
+    else if (route?.some(p => enemy.squadId === "lair" ? p.y > bot.anchor.y + 1 :
       match.rules.view(enemy.hunter?.team || match.roster.teams[0]).gate.state !== "open" && behindGates(gates, p) &&
       !(bot.companion && behindGates(gates, match.player?.pos)))) route = null;
     enemy.path = route?.length ? route : null;
