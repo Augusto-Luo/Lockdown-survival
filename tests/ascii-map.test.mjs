@@ -88,7 +88,20 @@ test("a plate prints over the one that is there: the old picture until the head,
   assert.equal(frame(createReveal({ ...next, seed: 11 }), 0.5)[(rows - 1) * cols], 0);
 });
 
-test("the plates take turns slowly enough to be looked at", () => {
-  assert.ok(BURST.every[0] + CAROUSEL.after[0] >= 10, "a plate stays for ten seconds at least");
-  assert.ok(CAROUSEL.after[0] > BURST.end, "the burst is over before the next plate starts");
+test("a plate's turn is seven seconds, with room in it for the print and the burst", () => {
+  assert.equal(CAROUSEL.every, 7);
+  assert.ok(CAROUSEL.print > 1 && CAROUSEL.print < REVEAL.end, "printing over is quicker than the entrance's reveal");
+  assert.ok(BURST.at > CAROUSEL.print + 1, "the burst comes on a settled picture");
+  assert.ok(BURST.at + BURST.end < CAROUSEL.every - 1, "and is over well before the next plate");
+});
+
+test("a reveal shows its picture as it changes under it: a film goes on playing", () => {
+  const cols = 120, rows = 44, next = picture(cols, rows);
+  const model = createReveal({ ...next, seed: 5 });
+  const cell = 20 * cols + 60, was = next.final[cell], now = (INK.acid << 7) | 33;
+  assert.notEqual(was, now);
+  assert.equal(model.at(60, 20, REVEAL.end), was);
+  next.final[cell] = now; // the frame after
+  assert.equal(model.at(60, 20, REVEAL.end), now);
+  assert.equal(model.burst(0).at(60, 20, 1), now);
 });

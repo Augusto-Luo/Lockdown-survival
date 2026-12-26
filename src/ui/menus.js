@@ -207,13 +207,14 @@ function createMenus(context, e) {
   // there while the title is the screen. The garrison's Boss squad is the one the entrance
   // resolves; the others print over it in turn, and the footer names the one that is up.
   const plateBase = `${import.meta.env?.BASE_URL || "./"}ui/`;
+  // (a still and a seven second film of each, twelve frames a second, cut out on black)
   const PLATES = [
-    { src: `${plateBase}plate-squad.jpg`, kind: "scene", label: "守军编制", gamma: 0.5, white: 0.3 },
-    { src: `${plateBase}plate-tower.jpg`, kind: "scene", label: "中继塔", gamma: 0.7, white: 0.06, fill: 0.75 },
+    { src: `${plateBase}plate-squad.jpg`, clip: `${plateBase}plate-squad.webm`, label: "守军编制", gamma: 0.5, white: 0.3, zoom: 1.12, anchor: [0.2, 0.5] },
+    { src: `${plateBase}plate-tower.jpg`, clip: `${plateBase}plate-tower.webm`, label: "中继塔", gamma: 0.7, white: 0.06, fill: 0.75 },
     // (the hall is white and evenly lit: it is drawn by its outlines, over a thin fill)
-    { src: `${plateBase}plate-hall.jpg`, kind: "scene", label: "地下掩体", gamma: 0.85, white: 0.03, edge: 0.1, fill: 0.32 },
-    { src: `${plateBase}sector-map.jpg`, kind: "plan", label: "战区总图" },
+    { src: `${plateBase}plate-hall.jpg`, clip: `${plateBase}plate-hall.webm`, label: "地下掩体", gamma: 0.85, white: 0.012, edge: 0.1, fill: 0.32 },
   ];
+
   const plateTag = s.querySelector(".mx-plate");
   const plateText = (index) => `PLATE ${String(index + 1).padStart(2, "0")}/${String(PLATES.length).padStart(2, "0")} // ${PLATES[index].label}`;
   plateTag.textContent = plateText(0);
