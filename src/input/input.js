@@ -15,7 +15,7 @@ var KEY_BINDINGS = {
   KeyX: "skill",
   Tab: "inventory",
   KeyM: "map",
-  Digit4: "use_bandage",
+  Digit4: "use_item",
   Digit5: "use_medkit",
   Digit6: "use_armor",
   Digit1: "slot1",

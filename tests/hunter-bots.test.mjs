@@ -98,9 +98,14 @@ test("downed rigs stop, flinch protection, revive health and once-only kill attr
   context.events.on("enemy:killed", e => deaths.push([e.victimId, e.killerId, e.cause]));
   const hit = (n, who) => victim.damage(n, victim.pos, null, "body", who);
   assert.equal(hit(999, foe), false);
-  const spot = victim.pos.clone();
+  const spot = victim.pos.clone(), from = foe.pos.clone(), gap = spot.distanceTo(from);
   run(1);
-  assert.deepEqual(victim.pos, spot);
+  // down, it neither fights nor walks: it drags itself away from where it was shot from, at the crawl's pace
+  const crawled = victim.pos.distanceTo(spot);
+  assert.ok(Math.abs(crawled - BOUNTY.downed.crawlSpeed) < 0.15, `crawled ${crawled}`);
+  assert.ok(victim.pos.distanceTo(from) > gap + 0.5, `away from the shooter: ${gap} -> ${victim.pos.distanceTo(from)}`);
+  assert.ok(victim.crawl.left > 5 && victim.crawl.left < 6.2, "it has only so far to go");
+  spot.copy(victim.pos);
   assert.equal(victim.hp, 1);
   assert.ok(victim.rig.group.scale.y < 0.6 && victim.alive);
   assert.equal(hit(1, foe), false);

@@ -360,6 +360,7 @@ async function createWeapon(context) {
 
   Object.defineProperties(ve, {
     name: { get: () => cur().def.name },
+    id: { get: () => cur().def.id },
     slot: { get: () => k.slot },
     slots: { get: () => k.carry },
     ammo: { get: () => cur().ammo },

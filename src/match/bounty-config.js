@@ -52,6 +52,16 @@ export const BOUNTY = {
     patrols: 6,
     patrolMix: [["scav", 0.6], ["raider", 0.4]],
     patrolClearOfStart: 40, // metres from any team's insertion point
+    // The Boss throws to push whoever it is fighting out of cover (src/enemies/hunter-bots.js): a
+    // frag where they stand, a flashbang ahead of a push. `first`: seconds into a fight before the
+    // first one. `every`: seconds between two of the same kind. `gap`: seconds between any two.
+    // `range`: metres to the target. `clear`: no guard of its own this near the landing point.
+    // `memory`: seconds it keeps throwing at where it last saw a target that has ducked away.
+    bossThrows: {
+      first: 2.5, gap: 4, memory: 5,
+      frag: { every: 9, range: [7, 30], clear: 6.5 },
+      flashbang: { every: 13, range: [5, 22], clear: 4 },
+    },
   },
 
   // Surface: one elite squad per zone (art book codes). `keys` of them carry a gate key; which ones
@@ -79,7 +89,8 @@ export const BOUNTY = {
   // team has a fair run; `clearOfElites` from the strongholds, the straight run from the nearest
   // door `clearRun` off them, and `apart` from each other. Metres.
   extraction: { seconds: 10, radius: 3.6, clearOfShafts: 75, nearShafts: 135, clearOfElites: 40, clearRun: 30, apart: 70 },
-  downed: { bleedSeconds: 30, reviveSeconds: 4, reviveRange: 2.4, reviveHealth: 40, revives: 1, grace: 1.5 },
+  // crawlSpeed: metres a second a downed hunter drags itself along, whatever it carries
+  downed: { bleedSeconds: 30, reviveSeconds: 4, reviveRange: 2.4, reviveHealth: 40, revives: 1, grace: 1.5, crawlSpeed: 1.0 },
 
   // Dropped by an elite as a chip; picking it up gives the perk to the whole team for the match.
   // Different perks stack, the same one does not. Each stronghold shows its perk on the map.
@@ -95,15 +106,17 @@ export const BOUNTY = {
     flashbang: { fuse: 1.6, radius: 14, blindMax: 3.5, blindMin: 0.6, facingAway: 0.5, botBlind: [2, 3] },
     frag: { fuse: 2.2, radius: 6, damage: 110 },
     speed: 17, lob: 0.22, gravity: 14, bounce: 0.38, cooldown: 0.9,
+    // A squad bot runs from a hostile frag about to land within `radius` metres of it, to `clear`
+    // metres away at `speed`; it notices `react` seconds (least, most) after the throw.
+    dodge: { radius: 7.5, clear: 10, speed: 4.4, react: [0.15, 0.4] },
     // The player's throw (src/weapons/throw-action.js): wind-up (pin and arm back, the grenade
     // leaves at its end), stagger (the follow-through: nothing can be done), then recovery (the
-    // gun comes back up). The gun cannot fire, aim, reload or switch at any point, and there is no
-    // sprint and no jump. `move` scales top speed in each phase.
+    // gun comes back up). The gun cannot fire, aim, reload or switch at any point; the legs are
+    // free: full speed, sprint and jump throughout.
     motion: {
       windup: { flashbang: 0.38, frag: 0.5 },
       stagger: 0.2,
       recovery: 0.36,
-      move: { windup: 0.55, stagger: 0.2, recovery: 0.75 },
     },
   },
 

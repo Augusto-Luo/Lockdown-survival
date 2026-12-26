@@ -26,9 +26,9 @@ export const ITEMS = {
   longshot: { kind: "weapon", name: "LONGSHOT 狙击枪", class: "DMR", rarity: "epic", tier: 4, weight: 5.4 },
   zeus: { kind: "weapon", name: "V00 ZEUS 能量步枪", class: "Energy", rarity: "epic", tier: 4, weight: 6 },
   // armour vests: damage reduction and durability pool
-  vest_1: { kind: "armor", name: "轻型防弹衣", rarity: "common", reduction: 0.3, durability: 40, weight: 2.5 },
-  vest_2: { kind: "armor", name: "战术防弹衣", rarity: "uncommon", reduction: 0.45, durability: 65, weight: 5.5 },
-  vest_3: { kind: "armor", name: "重型复合装甲", rarity: "rare", reduction: 0.6, durability: 90, weight: 9 },
+  vest_1: { kind: "armor", name: "轻型防弹衣", rarity: "common", reduction: 0.3, durability: 40, weight: 2.5, grade: 1 },
+  vest_2: { kind: "armor", name: "战术防弹衣", rarity: "uncommon", reduction: 0.45, durability: 65, weight: 5.5, grade: 2 },
+  vest_3: { kind: "armor", name: "重型复合装甲", rarity: "rare", reduction: 0.6, durability: 90, weight: 9, grade: 3 },
   // consumables
   bandage: { kind: "medical", name: "绷带", rarity: "common", heal: 22, useTime: 1.6, stack: 4, weight: 0.05 },
   medkit: { kind: "medical", name: "军用医疗包", rarity: "uncommon", heal: 52, useTime: 3, stack: 2, weight: 0.25 },

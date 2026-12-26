@@ -1,16 +1,25 @@
 // Fixed-slot inventory cells, armour and the two-slot field kit.
 import { itemDef, RARITY, TIER_NAMES } from "./items.js";
 import { WEIGHT } from "./weight.js";
+import { weaponIcon } from "../ui/weapon-icons.js";
 
 const ICONS = {
-  weapon: '<svg viewBox="0 0 64 28"><path d="M3 9h35V5h12v4h9v5h-9v4H38l-4-4H23l-3 10h-9l2-12H7v4H3z"/></svg>',
   armor: '<svg viewBox="0 0 32 32"><path d="M16 3l11 5v8c0 7-4 11-11 14C9 27 5 23 5 16V8zM11 16l3 3 7-7"/></svg>',
   armor_kit: '<svg viewBox="0 0 32 32"><path d="M16 3l11 5v8c0 7-4 11-11 14C9 27 5 23 5 16V8zM16 10v12M10 16h12"/></svg>',
   medical: '<svg viewBox="0 0 32 32"><path d="M11 3h10v8h8v10h-8v8H11v-8H3V11h8z"/></svg>',
+  bandage: '<svg viewBox="0 0 32 32"><path d="M5 19L19 5l8 8L13 27zM11 13l8 8M15 9l8 8M14.5 16.5l3-3"/></svg>',
+  medkit: '<svg viewBox="0 0 32 32"><path d="M4 10h24v17H4zM12 10V5h8v5M16 14v9M11.5 18.5h9"/></svg>',
   ammo: '<svg viewBox="0 0 32 32"><path d="M8 25V9l3-6 3 6v16zM18 25V9l3-6 3 6v16zM6 25h20"/></svg>',
   throwable: '<svg viewBox="0 0 32 32"><path d="M16 10a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM13 10V6h6v4M19 6l5-3M12 18h8M12 22h8"/></svg>',
   valuable: '<svg viewBox="0 0 32 32"><path d="M16 3l12 13-12 13L4 16zM10 16l6 6 6-6-6-6z"/></svg>',
 };
+
+// The picture for an item: its own if it has one, else its kind's.
+export function itemIcon(id) {
+  const def = itemDef(id);
+  if (def?.kind === "weapon") return weaponIcon(id);
+  return ICONS[id] || ICONS[def?.kind] || ICONS.valuable;
+}
 
 const KIND_TAG = { armor_kit: "KIT", throwable: "THR", medical: "MED", ammo: "AMMO", valuable: "VAL", armor: "ARM" };
 // What a double-click (or F over the cell) does to an item in the backpack.
@@ -34,7 +43,7 @@ export function itemCell(entry, index = 0, action = "", { zone = "bag", ready = 
   return `<button type="button" class="inv-cell rarity-${def.rarity} kind-${def.kind}${gear ? " gear" : ""}${ready === entry.id ? " ready" : ""}" ${attributes} data-draggable="true" data-item-id="${entry.id}" title="${escape(title)}">
     <span class="inv-cell-index">${String(index + 1).padStart(2, "0")}</span><span class="inv-cell-qty">×${entry.qty}</span>
     ${def.tier ? `<span class="inv-cell-tier tier-${def.tier}">T${def.tier}</span>` : ""}
-    <span class="inv-cell-icon">${ICONS[def.kind] || ICONS.valuable}</span><span class="inv-cell-tag">${tag}</span><span class="inv-cell-name">${def.name}</span>
+    <span class="inv-cell-icon">${itemIcon(entry.id)}</span><span class="inv-cell-tag">${tag}</span><span class="inv-cell-name">${def.name}</span>
     <span class="inv-cell-kg${gear ? " heavy" : ""}">${kg(weight)}</span>
     ${ready === entry.id ? '<span class="inv-cell-ready">G</span>' : ""}
     ${def.kind === "armor" ? `<span class="inv-cell-armor"><i style="width:${Math.max(0, Math.min(1, (entry.durability ?? def.durability) / def.durability)) * 100}%"></i></span>` : ""}
@@ -51,7 +60,7 @@ export function kitCards(carry = [], active = 0) {
     const def = id ? itemDef(id) : null;
     return `<div class="inv-kit-slot${def ? " equipped" : " empty"}${active === slot && def ? " active" : ""}${def ? ` tier-${def.tier}` : ""}" data-drop-slot="${slot}" data-drag-slot="${slot}" data-select-zone="slot" data-select-index="${slot}"${def ? ' data-draggable="true"' : ""} aria-label="${slot ? "副" : "主"}武器 ${def?.name || "空槽"}"${def ? ` title="${escape(`${def.name} · ${TIER_NAMES[def.tier]} · ${kg(def.weight)}\n双击切到手上 · 拖出面板丢弃`)}"` : ""}>
       <div class="inv-kit-meta"><span>0${slot + 1} // ${slot ? "SECONDARY" : "PRIMARY"}</span><i>${active === slot && def ? "IN HAND" : def ? "READY" : "FIELD PICKUP"}</i></div>
-      <div class="inv-kit-weapon">${def ? ICONS.weapon : '<span class="inv-kit-plus">+</span>'}</div>
+      <div class="inv-kit-weapon">${def ? weaponIcon(id) : '<span class="inv-kit-plus">+</span>'}</div>
       <b>${def?.name || "空武器槽"}</b><small>${def ? `${def.class} · <em class="tier-${def.tier}">T${def.tier}</em> · ${kg(def.weight)}` : "将背包武器拖到这里"}</small>
     </div>`;
   }).join("");

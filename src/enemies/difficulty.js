@@ -1,3 +1,6 @@
+import { fitShield } from "./shield.js";
+
+// `shield`: the charge of a frontal shield (src/enemies/shield.js); only ranking units carry one.
 export const ENEMY_DIFFICULTY = Object.freeze({
   scav: {
     label: "掠袭者", weapon: "bully", hp: 96, armor: 0, reduction: 0,
@@ -33,6 +36,7 @@ export const ENEMY_DIFFICULTY = Object.freeze({
     cooldown: 0.44, reaction: 0.25, telegraph: 0.51, speed: 1.05, pursuitSpeed: 1.32,
     aimSpeed: 0.48, loseSight: 6, searchTime: 9.5, rallyRadius: 19,
     rangeMin: 12, rangeMax: 35, fireRange: 48, burst: 7, burstGap: 0.093, burstChain: 3, scale: 1.04,
+    shield: 180,
   },
   boss: {
     label: "Boss 队长", weapon: "m77", hp: 370, armor: 245, reduction: 0.54,
@@ -40,6 +44,7 @@ export const ENEMY_DIFFICULTY = Object.freeze({
     cooldown: 0.38, reaction: 0.22, telegraph: 0.49, speed: 1.08, pursuitSpeed: 1.38,
     aimSpeed: 0.55, loseSight: 7, searchTime: 11, rallyRadius: 22,
     rangeMin: 14, rangeMax: 40, fireRange: 56, burst: 8, burstGap: 0.085, burstChain: 3, scale: 1.13,
+    shield: 320,
   },
 });
 
@@ -53,6 +58,7 @@ export function applyEnemyDifficulty(enemy, id) {
   enemy.armorDurability = profile.armor;
   enemy.armorReduction = profile.reduction;
   enemy.weakArmorFactor = 0.3;
+  fitShield(enemy, profile.shield || 0);
   enemy.sightRange = profile.sightRange;
   enemy.pursuitRange = profile.pursuitRange;
   enemy.hearRadius = profile.hearRadius;

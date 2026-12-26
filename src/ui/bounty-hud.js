@@ -35,8 +35,8 @@ export function createBountyHud(context) {
     <div class="bh-top">
       <div class="bh-time"><span class="bh-clock"><b data-bh="clock">20:00</b></span><span class="bh-kills"><i>击杀</i><b data-bh="kills">0</b></span></div>
       <div class="bh-map"><canvas width="400" height="438"></canvas><kbd>M</kbd></div>
+      <div class="bh-loc" data-bh="loc"></div>
     </div>
-    <div class="bh-loc" data-bh="loc"></div>
     <div class="bh-contract">
       <div class="bh-row"><em>目标</em><p class="bh-goal" data-bh="goal"></p></div>
       <ul class="bh-bounties" data-bh="bounties"></ul>
@@ -329,7 +329,7 @@ export function createBountyHud(context) {
         mates.replaceChildren(...squad.map(() => {
           const row = document.createElement("div");
           row.className = "bh-mate";
-          row.innerHTML = '<span class="bh-mate-face"></span><span class="bh-mate-bar"><i></i></span><span class="bh-mate-id"><b></b><em></em></span>';
+          row.innerHTML = '<span class="bh-mate-face"></span><span class="bh-mate-bars"><span class="bh-mate-armor"><i></i></span><span class="bh-mate-bar"><i></i></span></span><span class="bh-mate-id"><b></b><em></em></span>';
           return row;
         }));
         forget("m");
@@ -342,7 +342,12 @@ export function createBountyHud(context) {
         });
         set(`m${index}-note`, mate.note, (value) => { row.querySelector("em").textContent = value; });
         set(`m${index}-state`, mate.state, (value) => { row.dataset.state = value; });
-        set(`m${index}-bar`, Math.round(Math.max(0, Math.min(1, mate.health)) * 50), (value) => { row.querySelector("i").style.transform = `scaleX(${value / 50})`; });
+        set(`m${index}-bar`, Math.round(Math.max(0, Math.min(1, mate.health)) * 50), (value) => { row.querySelector(".bh-mate-bar i").style.transform = `scaleX(${value / 50})`; });
+        set(`m${index}-armor`, mate.armor == null ? -1 : Math.round(mate.armor * 50), (value) => {
+          row.querySelector(".bh-mate-armor").hidden = value < 0;
+          row.querySelector(".bh-mate-armor i").style.transform = `scaleX(${Math.max(0, value) / 50})`;
+        });
+        set(`m${index}-grade`, mate.armorGrade || 0, (value) => { row.dataset.grade = String(value); });
       });
       set("down-on", state.down ? "1" : "", (value) => { down.hidden = !value; });
       if (state.down) {

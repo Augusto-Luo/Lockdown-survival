@@ -14,9 +14,11 @@ import { moveRaidItem } from "./equipment.js";
 import { formationFits, isSafeGroundPoint } from "./spawning.js";
 import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
 import { createUseAction } from "./use-action.js";
+import { createItemWheel, WHEEL_ITEMS } from "./item-wheel.js";
 import { sortItems } from "./item-stacks.js";
 import { loadEffects } from "./weight.js";
-import { createThrowAction, THROW_PHASE_NAMES } from "../weapons/throw-action.js";
+import { createThrowAction } from "../weapons/throw-action.js";
+import { createThrowView } from "../weapons/throw-view.js";
 import { createBountyProps } from "./bounty-props.js";
 import { BOUNTY } from "../match/bounty-config.js";
 import { matchConfig, distinctNames, squadmates, rescueLine, lossLine } from "../match/squad-view.js";
@@ -38,6 +40,7 @@ const TUNE = {
   interactRange: 2.4,
 };
 const PLAYER = "player";
+const FRAG_WARN = 13; // metres: a hostile frag nearer than this is marked on the HUD
 // The local player's squad: set from the room's launch setup at every deployment.
 let OWN = BOUNTY.teams[0].id;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -75,6 +78,8 @@ function createRaidFlow(context, front) {
   context.throwables = throwables;
   const useActions = createUseAction();
   const throwAction = createThrowAction();
+  const throwArm = createThrowView(context);
+  const wheel = createItemWheel();
   let equipmentMove = null;
   context.raid = raid;
   const overlay = createRaidOverlay(context, {
@@ -257,7 +262,11 @@ function createRaidFlow(context, front) {
     const holdsKey = view.keys.length > 0, sealed = view.gate.state === "sealed", open = view.gate.state === "open";
     const below = behindGates(raid.sites.gates, player.pos); // past the gates
     const mates = squad().map((mate) => ({ ...mate, status: rules.statusOf(mate.id) }));
+    // somebody else's frag close enough to hurt: it gets a warning mark until it goes off
+    const frags = throwables.grenades.filter((grenade) => grenade.kind === "frag" && grenade.by !== PLAYER &&
+      raid.roster.hostile(grenade.by, PLAYER) && grenade.pos.distanceToSquared(player.pos) < FRAG_WARN ** 2);
     const key = [
+      frags.map((grenade) => grenade.id).join(","),
       view.gate.state, state.boss.alive, carrying, holdsKey, below, mates.map((mate) => mate.status).join(","), view.perks.join(","),
       view.elites.map((elite) => +elite.cleared).join(""),
       ...view.items.map((item) => `${item.id}:${item.pos.x.toFixed(1)},${item.pos.z.toFixed(1)}`),
@@ -287,6 +296,7 @@ function createRaidFlow(context, front) {
     }
     // Our way out is ours alone: on the compass once the gates are open, in the world once we hold the core.
     if (view.extraction && open) markers.push({ id: view.extraction.id, kind: "exit", short: "撤离", label: view.extraction.label, pos: view.extraction.pos, compassOnly: !carrying });
+    for (const grenade of frags) markers.push({ id: `frag-${grenade.id}`, kind: "threat frag", short: "手雷", label: "手雷", pos: grenade.pos });
     for (const mate of mates) if (mate.status !== "dead") markers.push({
       id: `mate-${mate.id}`, kind: mate.status === "downed" ? "mate down" : "mate", short: mate.status === "downed" ? `${mate.name}倒地` : mate.name, label: mate.name, pos: mate.body.pos,
     });
@@ -555,6 +565,8 @@ function createRaidFlow(context, front) {
     raid.character = character;
     Object.assign(raid, { time: 0, skillCd: 0, search: null, downed: false, held: 0, log: [], markerKey: "", fate: null, scene: null, protectUntil: BOUNTY.protectSeconds, perkSpeed: 0, handling: 1, gateOurs: false, load: null, motion: null });
     throwAction.cancel();
+    throwArm.reset();
+    wheel.reset();
     throwables.reset();
     raid.raidId++;
     // The player has to exist where the bots expect a body before the roster is built.
@@ -688,6 +700,10 @@ function createRaidFlow(context, front) {
       events.emit("bounty:broadcast", { type, tone });
       raid.log.push({ time: rules ? rules.state.time : 0, text: payload.text, tone: mine ? "pos" : against ? "neg" : "" });
     }
+    // The local player's shot did it (every page reads its own seat as PLAYER): skull and hit-stop.
+    if ((type === "hunter:downed" || type === "hunter:dead") && payload.cause === PLAYER && payload.id !== PLAYER && !isMate(payload.id)) {
+      events.emit("player:takedown", { kind: type === "hunter:dead" ? "kill" : "down", enemy: raid.roster.get(payload.id)?.body || null, major: false });
+    }
     if (type === "hunter:downed") {
       if (payload.id === PLAYER) goDown();
       else if (isMate(payload.id)) {
@@ -748,7 +764,7 @@ function createRaidFlow(context, front) {
 
   function goalText() {
     const rules = raid.rules, { state } = rules, view = rules.view(OWN);
-    if (raid.downed) return "等待队友救援";
+    if (raid.downed) return "等待队友救援 · WASD 爬行";
     const ours = state.bounties.filter((bounty) => bounty.state === "carried" && bounty.team === OWN);
     if (ours.length) {
       const leaving = state.extracting.get(OWN);
@@ -833,6 +849,7 @@ function createRaidFlow(context, front) {
   function endMatch() {
     cancelUseAction();
     throwAction.cancel();
+    throwArm.reset();
     raid.motion = null;
     raid.downed = false;
     player.downed = false;
@@ -1015,10 +1032,7 @@ function createRaidFlow(context, front) {
   // The search key and the hold key are the same F: a rules action in reach (a mate to revive, a
   // bounty, key or chip to pick up, a terminal to put the key in) comes first, a crate after that.
   function interaction(dt, hold) {
-    if (throwAction.active) {
-      const current = throwAction.current;
-      return { prompt: `投掷${itemDef(current.kind).name} · ${THROW_PHASE_NAMES[current.phase]}`, progress: throwAction.progress };
-    }
+    if (throwAction.active) return { prompt: "", progress: null }; // the arm says it: no bar for a throw
     const using = useActions.current;
     if (using) {
       const def = itemDef(using.id);
@@ -1074,11 +1088,12 @@ function createRaidFlow(context, front) {
   }
 
   // G starts a throw: wind-up (the grenade leaves at its end), a stagger, then the gun comes back
-  // up (src/weapons/throw-action.js). Nothing else can be done meanwhile and the legs slow down.
+  // up (src/weapons/throw-action.js). The gun is out of use meanwhile; the legs are not slowed.
   const throwDir = new Vector3(), throwFrom = new Vector3();
   function updateThrowing(dt) {
     const tick = throwAction.update(dt);
     if (tick.release) releaseThrow(tick.release);
+    throwArm.update(dt, throwAction.current);
     if (!input.pressed || raid.downed || raid.container || overlay.bagOpen) return;
     if (input.pressed("throw_swap") && !throwAction.active) {
       const other = THROWN[1 - THROWN.indexOf(raid.throwKind)];
@@ -1105,19 +1120,31 @@ function createRaidFlow(context, front) {
     overlay.bag(inventory.backpack.items);
   }
 
-  // Weight is cheap to add up (a dozen entries), so it is recomputed every frame; the throw's
-  // phase scales speed on top of it.
+  // Weight is cheap to add up (a dozen entries), so it is recomputed every frame. A throw does
+  // not touch the legs.
   function updateMotion() {
     const load = loadEffects({ carry: context.weapon.slots || [], armor: armor.id, bag: inventory.backpack.items });
     raid.load = load;
-    const legs = throwAction.motion;
-    raid.motion = {
-      speed: load.speed * (legs?.speed ?? 1),
-      accel: load.accel,
-      decel: load.decel,
-      sprint: !legs,
-      jump: !legs,
-    };
+    raid.motion = { speed: load.speed, accel: load.accel, decel: load.decel, crawl: BOUNTY.downed.crawlSpeed };
+  }
+
+  // Key 4 (src/raid/item-wheel.js): a tap uses the chosen supply, holding it opens the wheel. While
+  // the wheel is up the mouse points at a sector instead of turning the view.
+  function updateWheel(dt) {
+    const look = input.look;
+    const counts = Object.fromEntries(WHEEL_ITEMS.map((id) => [id, packCount(id)]));
+    const tick = wheel.update(dt, {
+      down: Boolean(input.down && input.down("use_item")),
+      dx: look?.dx || 0,
+      dy: (look?.dy || 0) * (input.invertY ? -1 : 1),
+      counts,
+      allow: flow.state === "playing" && !raid.container && !raid.downed && !overlay.bagOpen,
+    });
+    if (wheel.open && look) look.dx = look.dy = 0;
+    if (tick.use) useConsumable(tick.use);
+    if (tick.picked) overlay.toast(`道具：${itemDef(tick.picked).name} · 按 4 使用`);
+    if (tick.missing) overlay.toast(`没有${itemDef(tick.missing).name}`);
+    return counts;
   }
 
   function downView() {
@@ -1182,10 +1209,10 @@ function createRaidFlow(context, front) {
     if (useTick?.completed) finishConsumable(useTick.action.id);
     const handsBusy = Boolean(useActions.current) || throwAction.active;
     context.weapon.setUsing?.(handsBusy);
-    if (context.weapon.debug) context.weapon.debug.noFire = handsBusy || raid.downed;
+    const supplies = updateWheel(dt);
+    if (context.weapon.debug) context.weapon.debug.noFire = handsBusy || raid.downed || wheel.open;
 
     if (input.pressed && !raid.container && !raid.downed) {
-      input.pressed("use_bandage") && useConsumable("bandage");
       input.pressed("use_medkit") && useConsumable("medkit");
       input.pressed("use_armor") && useConsumable("armor_kit");
       !useActions.current && !throwAction.active && input.pressed("inventory") && toggleBag(!overlay.bagOpen);
@@ -1240,22 +1267,35 @@ function createRaidFlow(context, front) {
       skillCooldown: raid.skillCd,
       skillRatio: raid.character.cooldown ? 1 - raid.skillCd / raid.character.cooldown : 1,
       skillReady: raid.skillCd <= 0,
-      bandages: inventory.backpack.items.filter((item) => item.id === "bandage").reduce((sum, item) => sum + item.qty, 0),
-      armorKits: inventory.backpack.items.filter((item) => item.id === "armor_kit").reduce((sum, item) => sum + item.qty, 0),
+      armorGrade: itemDef(armor.id)?.grade || 0,
+      health: player.health,
+      healthMax: player.maxHealth,
+      name: raid.roster?.get(PLAYER)?.name || "",
+      role: raid.character.name,
+      quick: { id: wheel.selected, count: supplies[wheel.selected] || 0 },
+      wheel: wheel.open ? { hover: wheel.hover, pointer: wheel.pointer, counts: supplies } : null,
       packText: `${String(inventory.backpack.items.length).padStart(2, "0")} / ${inventory.backpack.slots}`,
       prompt: action.prompt,
       progress: action.progress,
       useId: using?.id || throwAction.current?.kind || null,
-      useKind: using ? itemDef(using.id)?.kind : throwAction.active ? "throw" : null,
-      throwPhase: throwAction.phase,
+      useKind: using ? itemDef(using.id)?.kind : null,
       throwKind: throwView().count ? raid.throwKind : null,
       load: raid.load,
     });
   }
 
   events.on("raid:skill", ({ text }) => overlay.toast(text));
-  events.on("enemy:killed", ({ enemy }) => {
+  // A ranking unit's shield (src/enemies/shield.js): say so when one comes up nearby, and when yours breaks it.
+  events.on("enemy:shield", ({ enemy, raised, broke, byPlayer }) => {
     if (!inMatch() || !enemy) return;
+    const label = enemy.archetype === "boss" ? "Boss" : "精英";
+    if (raised && enemy.pos.distanceToSquared(player.pos) < 45 ** 2) overlay.toast(`${label}展开正面护盾 · 绕到侧后或将其击碎`);
+    else if (broke && (byPlayer || enemy.pos.distanceToSquared(player.pos) < 45 ** 2)) overlay.toast(`${label}护盾已碎裂`);
+  });
+  events.on("enemy:killed", ({ enemy, cause }) => {
+    if (!inMatch() || !enemy) return;
+    // a hunter's fall is announced by the rules (onRulesEvent); the garrison's only here
+    if (cause === "player" && !enemy.hunter) events.emit("player:takedown", { kind: "kill", enemy, major: enemy.archetype === "elite" || enemy.archetype === "boss" });
     // A hunter drops what its profile carries; the garrison drops by role.
     const table = enemy.hunter ? archetypeOf(enemy.hunter.archetype).profile : enemy.archetype || "scav";
     makeDrop(enemy.pos.clone(), table, null, enemy.hunt ? `drop:${enemy.hunt.id}` : null);

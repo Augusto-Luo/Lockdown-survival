@@ -12,17 +12,17 @@ function match(config = BOUNTY) {
   const add = (id, team, name, x, extra) => roster.add({ id, team, name, kind: id === "player" ? "player" : "bot", body: { pos: { x, y: 0, z: 0 }, ...extra } });
   add("player", "alpha", "你", 0);
   add("alpha-2", "alpha", "先锋", 6, { hp: 82, maxHp: 164 });
-  add("alpha-3", "alpha", "秃鹫", 2, { hp: 96, maxHp: 96 });
+  add("alpha-3", "alpha", "秃鹫", 2, { hp: 96, maxHp: 96, maxArmor: 65, armorDurability: 26 });
   add("hounds-1", "hounds", "猎犬-1", 200, { hp: 1, maxHp: 1 });
   const rules = createBountyRules({ roster, config, sites: { lair: { pos: { x: 90, y: 0, z: 0 }, label: "" }, elites: [], gates: [], extractions: [] } });
   return { roster, rules, id: "player" };
 }
 
-test("the HUD state carries both squadmates with name, distance, health and state", () => {
+test("the HUD state carries both squadmates with name, distance, health, armour and state", () => {
   const own = match();
   assert.deepEqual(squadmates(own).map(({ pos, ...mate }) => mate), [
-    { id: "alpha-2", name: "先锋", state: "up", health: 0.5, note: "6 米" },
-    { id: "alpha-3", name: "秃鹫", state: "up", health: 1, note: "2 米" },
+    { id: "alpha-2", name: "先锋", state: "up", health: 0.5, armor: null, armorGrade: 0, note: "6 米" },
+    { id: "alpha-3", name: "秃鹫", state: "up", health: 1, armor: 0.4, armorGrade: 2, note: "2 米" },
   ]);
   assert.equal(squadmates(own)[0].pos, own.roster.get("alpha-2").body.pos, "the map draws them where they are");
   own.rules.lethal("alpha-2");

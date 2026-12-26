@@ -217,6 +217,8 @@ function createPlayer(context) {
       addShake(F = 0.3) {
         _ = Math.min(1, _ + F);
       },
+      // A lean added to the view on top of everything else (radians); the throw sets it (src/weapons/throw-view.js).
+      viewKick: { pitch: 0, yaw: 0, roll: 0 },
       setFov(F) {
         C.baseFov = clamp(+F || PLAYER_DIMENSIONS.fov, 55, 100);
       },
@@ -307,6 +309,8 @@ function createPlayer(context) {
         )),
         (C.yaw > Math.PI * 4 || C.yaw < -Math.PI * 4) &&
           (C.yaw = C.yaw % (Math.PI * 2))));
+    // Downed: no stance, sprint, jump or ladder, but the legs still drag the body along.
+    const crawling = re && C.downed;
     re = re && !C.downed;
     const ladderState = C.downed ? { handled: false } : ladderController.update(F, C, X);
     if (ladderState.handled) {
@@ -337,10 +341,10 @@ function createPlayer(context) {
       (o = C.crouching
         ? PLAYER_MOVEMENT.crouchHeight
         : PLAYER_MOVEMENT.standHeight));
-    // Carried weight and the throw motion (src/raid/raid.js) scale speed, inertia, sprint and jump.
+    // Carried weight (src/raid/raid.js) scales speed and inertia.
     const motion = context.raid?.motion;
-    let ue = re ? X.move.x : 0,
-      me = re ? X.move.y : 0,
+    let ue = re || crawling ? X.move.x : 0,
+      me = re || crawling ? X.move.y : 0,
       ee = ue * ue + me * me > 0.01,
       B =
         re &&
@@ -362,6 +366,7 @@ function createPlayer(context) {
       (P = lerp(P, Math.min(P, PLAYER_MOVEMENT.ads), C.ads)),
       me < 0 && (P *= lerp(1, 0.82, -me)));
     P *= (ne.moveScale ?? 1) * (1 + (context.raid?.character?.speedBonus || 0) + (context.raid?.perkSpeed || 0)) * (motion?.speed ?? 1);
+    if (crawling) P = motion?.crawl ?? PLAYER_MOVEMENT.crouch * 0.5;
     let V = Math.sin(C.yaw),
       Y = Math.cos(C.yaw);
     U.set(ue * Y - me * V, 0, -ue * V - me * Y).multiplyScalar(P);
@@ -587,9 +592,9 @@ function createPlayer(context) {
     if (
       (e.position.copy(C.eye),
       e.rotation.set(
-        me + V + re + g.x * 0.12,
-        ee + Y,
-        v + L + ne + p * 0.35 + leaning.roll,
+        me + V + re + g.x * 0.12 + C.viewKick.pitch,
+        ee + Y + C.viewKick.yaw,
+        v + L + ne + p * 0.35 + leaning.roll + C.viewKick.roll,
         "YXZ",
       ),
       !context.params || !context.params.fov)

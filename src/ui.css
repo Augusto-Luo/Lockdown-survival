@@ -1771,32 +1771,6 @@ kbd {
   font-family: var(--f-mono);
   z-index: 5;
 }
-#raid-hud .r-armor {
-  position: absolute;
-  left: 26px;
-  bottom: 64px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #e6f2e9;
-  font-size: 13px;
-}
-#raid-hud .r-armor .r-label {
-  color: var(--bone-dim);
-  letter-spacing: 0.2em;
-}
-#raid-hud .r-armor .r-bar {
-  width: 130px;
-  height: 7px;
-  background: rgba(230, 242, 233, 0.15);
-  border: 1px solid rgba(87, 200, 255, 0.4);
-}
-#raid-hud .r-armor .r-bar i {
-  display: block;
-  height: 100%;
-  background: #57c8ff;
-  transition: width 0.2s;
-}
 #raid-hud .r-right {
   position: absolute;
   right: 26px;
@@ -1812,9 +1786,6 @@ kbd {
 #raid-hud .r-skill.ready {
   color: var(--signal);
   text-shadow: 0 0 12px rgba(184, 255, 46, 0.4);
-}
-#raid-hud .r-pack {
-  color: var(--bone-dim);
 }
 #raid-hud .r-center {
   position: absolute;
@@ -2194,52 +2165,6 @@ kbd {
 
 /* Raid armour, backpack and the three-slot consumable dock. */
 #raid-hud { font-family: var(--f-mono); }
-.r-armor {
-  left: var(--gl);
-  bottom: calc(94px + var(--sab));
-  width: 300px;
-  color: var(--bone);
-}
-.r-armor-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-.r-armor .r-label { color: var(--hud-cyan); font-size: 10px; }
-.r-armor-head b { font-size: 12px; font-weight: 500; }
-.r-armor .r-bar {
-  position: relative;
-  width: 100%;
-  height: 8px;
-  overflow: hidden;
-  border: 1px solid rgba(99, 228, 255, 0.45);
-  background: rgba(24, 66, 79, 0.45);
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
-}
-.r-armor .r-bar i { display: block; height: 100%; background: var(--hud-cyan); transition: width 0.18s; }
-.r-armor .r-bar span {
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 2px), rgba(6, 12, 16, 0.8) calc(10% - 2px), rgba(6, 12, 16, 0.8) 10%);
-}
-.r-armor.crit .r-label,
-.r-armor.crit .r-armor-head b { color: var(--alarm); }
-.r-armor.crit .r-bar { border-color: var(--alarm); }
-.r-armor.crit .r-bar i { background: var(--alarm); }
-.r-pack {
-  position: absolute;
-  left: var(--gl);
-  bottom: calc(137px + var(--sab));
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 9px;
-  border-left: 2px solid var(--hud-cyan);
-  background: var(--hud-glass-soft);
-  color: var(--bone);
-  font-size: 11px;
-}
 .r-pack-glyph { color: var(--hud-cyan); font-size: 15px; }
 .r-pack kbd,
 .r-bag-head kbd { padding: 2px 4px; border: 1px solid var(--hud-rule); color: var(--bone-dim); font: 9px/1 var(--f-mono); }
@@ -2336,8 +2261,6 @@ kbd {
 }
 .hud.on .h-health,
 .hud.on .h-ammo,
-#raid-hud.on .r-armor,
-#raid-hud.on .r-pack,
 #raid-hud.on .r-slot { animation: hudRise 0.32s ease-out both; }
 #raid-hud.on .r-slot:nth-child(2) { animation-delay: 45ms; }
 #raid-hud.on .r-slot:nth-child(3) { animation-delay: 90ms; }
@@ -2345,8 +2268,6 @@ kbd {
 @media (max-width: 900px) {
   .h-obj { width: 280px; }
   .h-survival { display: none; }
-  .h-health,
-  .r-armor { width: 240px; }
   .h-ammo { width: 240px; }
   .h-gun-icon { width: 68px; }
   .r-slot { min-width: 94px; padding-right: 7px; padding-left: 7px; }
@@ -2357,12 +2278,8 @@ kbd {
   .h-obj { top: calc(76px + var(--sat)); width: 230px; }
   .h-obj-code,
   .h-obj-foot { display: none; }
-  .h-health,
-  .r-armor { width: 190px; }
   .h-ammo { width: 180px; }
   .h-gun-icon { display: none; }
-  .r-pack { display: none; }
-  .r-armor { bottom: calc(90px + var(--sab)); }
   .r-slot { min-width: 62px; width: 62px; grid-template-columns: 1fr; justify-items: center; padding: 10px 4px 5px; }
   .r-slot-copy b { font-size: 10px; }
   .r-slot-copy { text-align: center; }
@@ -2371,39 +2288,15 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .hud.on .h-health,
   .hud.on .h-ammo,
-  #raid-hud.on .r-armor,
-  #raid-hud.on .r-pack,
   #raid-hud.on .r-slot,
   .h-obj.flash,
   #raid-hud .r-bag:not([hidden]) { animation: none; }
 }
 
-/* Specificity corrections for the legacy raid armour rules above. */
-#raid-hud .r-armor {
-  left: var(--gl);
-  bottom: calc(94px + var(--sab));
-  display: block;
-  width: 300px;
-}
-#raid-hud .r-armor .r-label { color: var(--hud-cyan); }
-#raid-hud .r-armor .r-bar {
-  width: 100%;
-  height: 8px;
-  border: 1px solid rgba(99, 228, 255, 0.45);
-  background: rgba(24, 66, 79, 0.45);
-}
-#raid-hud .r-armor .r-bar i { background: var(--hud-cyan); }
-#raid-hud .r-armor.crit .r-bar i { background: var(--alarm); }
 #raid-hud .r-center { bottom: 28%; }
 #raid-hud .r-center .r-progress { width: 260px; height: 4px; border: 0; }
 #raid-hud .r-center.use-medical .r-progress i { background: var(--hud-cyan); }
 #raid-hud .r-center.use-armor .r-progress i { background: var(--hud-magenta); }
-@media (max-width: 900px) {
-  #raid-hud .r-armor { width: 240px; }
-}
-@media (max-width: 720px) {
-  #raid-hud .r-armor { bottom: calc(90px + var(--sab)); width: 190px; }
-}
 
 /* Fixed-slot backpack and container search, with Apex-style rarity cells. */
 .inv-panel {
@@ -2706,8 +2599,6 @@ button.inv-cell:hover { transform: translateY(-1px); }
 #raid-hud .r-load { margin-left: 8px; color: var(--bone-dim); font: 10px/1 var(--f-mono); }
 #raid-hud .r-load.level-2 { color: #ffc977; }
 #raid-hud .r-load.level-3 { color: #ff8d9c; }
-#raid-hud .r-center.use-throw .r-progress i { background: #ffc977; }
-#raid-hud .r-center.throw-stagger .r-prompt { color: #ff8d9c; }
 
 /* ---------- 3v3: two squadmate rows in the contract block (src/ui/bounty-hud.js) ----------
    Layout only; the rows themselves are styled as .bh-mate in src/ui/marathon.css. */

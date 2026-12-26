@@ -7,7 +7,8 @@
 //   right-click                    the item's full action menu at the pointer
 //   Shift+click                    quick transfer between the container and the pack
 //   drag out of the panel / Del    drop to the ground (recoverable, a bag appears at your feet)
-import { inventoryGrid, kitCards, armorCard, loadMeter, kg } from "./grid.js";
+import { inventoryGrid, itemIcon, kitCards, armorCard, loadMeter, kg } from "./grid.js";
+import { WHEEL_ITEMS } from "./item-wheel.js";
 import { itemDef, RARITY, TIER_NAMES } from "./items.js";
 import { WEIGHT, loadEffects } from "./weight.js";
 import { ARSENAL } from "../weapons/arsenal.js";
@@ -28,13 +29,24 @@ export function createRaidOverlay(context, {
   const root = document.createElement("div");
   root.id = "raid-hud";
   root.innerHTML = `
-    <div class="r-armor"><div class="r-armor-head"><span class="r-label">ARMOR // 护甲</span><b>0</b></div><div class="r-bar"><i></i><span></span></div></div>
-    <div class="r-consumables" aria-label="技能与补给">
-      <div class="r-slot r-skill-slot"><span class="r-slot-key">X</span><svg viewBox="0 0 32 32"><path d="M16 4v24M4 16h24M8 8l16 16M24 8L8 24"/></svg><div class="r-slot-copy"><b class="r-skill-name"></b><small class="r-skill-state"></small></div><div class="r-slot-meter"><i></i></div></div>
-      <div class="r-slot"><span class="r-slot-key">4</span><svg viewBox="0 0 32 32"><path d="M11 4h10v7h7v10h-7v7H11v-7H4V11h7z"/></svg><div class="r-slot-copy"><b>绷带 <em class="r-bandage-count">0</em></b><small>FIELD DRESSING</small></div></div>
-      <div class="r-slot"><span class="r-slot-key">6</span><svg viewBox="0 0 32 32"><path d="M16 3l11 5v8c0 7-4 11-11 14C9 27 5 23 5 16V8zM11 16l3 3 7-7"/></svg><div class="r-slot-copy"><b>修甲 <em class="r-armor-kit-count">0</em></b><small>ARMOR REPAIR</small></div></div>
+    <div class="r-vitals" data-grade="0">
+      <div class="r-vit-main">
+        <div class="r-pack"><span class="r-pack-glyph">▦</span><span class="r-pack-text"></span><span class="r-load"></span><kbd>TAB</kbd></div>
+        <div class="r-armor" aria-label="护甲"><i></i></div>
+        <div class="r-hp" aria-label="生命"><u></u><i></i></div>
+        <div class="r-vit-id"><span class="r-vit-tag"></span><b class="r-vit-name"></b><span class="r-vit-nums"><b class="r-hp-n">100</b><em class="r-armor-n"></em></span></div>
+      </div>
+      <div class="r-quick" aria-label="快捷道具"><span class="r-quick-icon"></span><em class="r-quick-count"></em><span class="r-slot-key">4</span></div>
     </div>
-    <div class="r-pack"><span class="r-pack-glyph">▦</span><span class="r-pack-text"></span><span class="r-load"></span><kbd>TAB</kbd></div>
+    <div class="r-wheel" hidden aria-hidden="true">
+      <div class="r-wheel-ring"></div>
+      <div class="r-wheel-hand"><i></i></div>
+      ${WHEEL_ITEMS.map((id, index) => `<div class="r-wheel-item" data-id="${id}" style="--a:${index}"><span class="r-wheel-icon">${itemIcon(id)}</span><b>${itemDef(id).name}</b><em></em></div>`).join("")}
+      <div class="r-wheel-core"><b></b><small>松开 <kbd>4</kbd> 选定</small></div>
+    </div>
+    <div class="r-consumables" aria-label="技能">
+      <div class="r-slot r-skill-slot"><span class="r-slot-key">X</span><svg viewBox="0 0 32 32"><path d="M16 4v24M4 16h24M8 8l16 16M24 8L8 24"/></svg><div class="r-slot-copy"><b class="r-skill-name"></b><small class="r-skill-state"></small></div><div class="r-slot-meter"><i></i></div></div>
+    </div>
     <div class="r-center"><div class="r-prompt"></div><div class="r-progress"><i></i></div></div>
     <div class="r-toast"></div>
     <div class="r-bag inv-panel" hidden>
@@ -61,15 +73,19 @@ export function createRaidOverlay(context, {
   document.getElementById("ui").appendChild(root);
   const q = (sel) => root.querySelector(sel);
   const qa = (sel) => [...root.querySelectorAll(sel)];
-  const armorBar = q(".r-armor .r-bar i");
-  const armorText = q(".r-armor b");
+  const vitals = q(".r-vitals");
+  const armorBar = q(".r-armor i"), armorText = q(".r-armor-n");
+  const hpBar = q(".r-hp i"), hpGhost = q(".r-hp u"), hpText = q(".r-hp-n");
+  const vitTag = q(".r-vit-tag"), vitName = q(".r-vit-name");
+  const quickBox = q(".r-quick"), quickIcon = q(".r-quick-icon"), quickCount = q(".r-quick-count");
+  const wheelEl = q(".r-wheel"), wheelHand = q(".r-wheel-hand"), wheelCore = q(".r-wheel-core b");
+  const wheelItems = qa(".r-wheel-item").map((el) => ({ el, id: el.dataset.id, count: el.querySelector("em"), shown: -1 }));
+  const shown = { hp: -1, hpMax: -1, armor: -1, grade: -1, name: null, tag: null, quickId: null, quickCount: -1, wheel: false, hover: undefined };
+  let ghost = 1;
   const skillName = q(".r-skill-name");
   const skillState = q(".r-skill-state");
-  const bandageSlot = q(".r-bandage-count").closest(".r-slot"), armorKitSlot = q(".r-armor-kit-count").closest(".r-slot");
   const skillSlot = q(".r-skill-slot");
   const skillMeter = q(".r-slot-meter i");
-  const bandageCount = q(".r-bandage-count");
-  const armorKitCount = q(".r-armor-kit-count");
   const packEl = q(".r-pack-text");
   const loadChip = q(".r-load");
   const promptEl = q(".r-prompt");
@@ -557,9 +573,74 @@ export function createRaidOverlay(context, {
     searchRefresh: renderSearch,
     update(dt, view) {
       if (toastTimer > 0 && (toastTimer -= dt) <= 0) toastEl.classList.remove("on");
-      armorBar.style.width = `${(view.armorRatio * 100).toFixed(0)}%`;
-      q(".r-armor").classList.toggle("crit", view.armorRatio <= 0.35);
-      armorText.textContent = `${Math.ceil(view.armor).toString().padStart(2, "0")} / ${view.armorMax}`;
+      // bottom left: armour as the big segmented bar in its grade's colour, health as the white bar under it
+      const armorNow = Math.ceil(view.armor || 0), grade = view.armorId ? view.armorGrade || 1 : 0;
+      if (armorNow !== shown.armor || grade !== shown.grade) {
+        shown.armor = armorNow;
+        shown.grade = grade;
+        vitals.dataset.grade = String(grade);
+        armorBar.style.width = `${(Math.max(0, Math.min(1, view.armorRatio || 0)) * 100).toFixed(1)}%`;
+        armorText.textContent = grade ? `+${armorNow}` : "";
+        vitals.classList.toggle("broken", grade > 0 && armorNow <= 0);
+      }
+      const hpMax = Math.max(1, view.healthMax || 100), hpRatio = Math.max(0, Math.min(1, (view.health ?? hpMax) / hpMax));
+      const hpNow = Math.max(0, Math.ceil(view.health ?? hpMax));
+      if (hpNow !== shown.hp || hpMax !== shown.hpMax) {
+        shown.hp = hpNow;
+        shown.hpMax = hpMax;
+        hpBar.style.width = `${(hpRatio * 100).toFixed(1)}%`;
+        hpText.textContent = String(hpNow);
+        vitals.classList.toggle("crit", hpRatio <= 0.3);
+      }
+      // what was just lost stays red for a moment, then drains to the bar
+      if (ghost < hpRatio) ghost = hpRatio;
+      else if (ghost > hpRatio) {
+        ghost = Math.max(hpRatio, ghost - dt * 0.55);
+        hpGhost.style.width = `${(ghost * 100).toFixed(1)}%`;
+      }
+      if (view.name !== shown.name) vitName.textContent = shown.name = view.name || "";
+      if (view.role !== shown.tag) vitTag.textContent = shown.tag = view.role || "";
+      const quickId = view.quick?.id || null, quickN = view.quick?.count || 0;
+      if (quickId !== shown.quickId) {
+        shown.quickId = quickId;
+        quickIcon.innerHTML = quickId ? itemIcon(quickId) : "";
+        quickBox.title = quickId ? itemDef(quickId).name : "";
+      }
+      if (quickN !== shown.quickCount) {
+        shown.quickCount = quickN;
+        quickCount.textContent = String(quickN);
+        quickBox.classList.toggle("empty", !quickN);
+      }
+      quickBox.classList.toggle("busy", view.useId != null && view.useId === quickId);
+      // the wheel held open on key 4
+      const wheel = view.wheel;
+      if (Boolean(wheel) !== shown.wheel) {
+        shown.wheel = Boolean(wheel);
+        wheelEl.hidden = !wheel;
+        shown.hover = undefined;
+      }
+      if (wheel) {
+        for (const item of wheelItems) {
+          const n = wheel.counts[item.id] || 0;
+          if (n !== item.shown) {
+            item.shown = n;
+            item.count.textContent = `×${n}`;
+            item.el.classList.toggle("empty", !n);
+          }
+        }
+        if (wheel.hover !== shown.hover) {
+          shown.hover = wheel.hover;
+          for (const item of wheelItems) {
+            item.el.classList.toggle("hover", item.id === wheel.hover);
+            item.el.classList.toggle("current", item.id === quickId);
+          }
+          wheelCore.textContent = itemDef(wheel.hover || quickId)?.name || "";
+          wheelEl.classList.toggle("aim", Boolean(wheel.hover));
+        }
+        const { x, y } = wheel.pointer;
+        wheelHand.style.transform = `rotate(${Math.atan2(x, -y).toFixed(3)}rad)`;
+        wheelHand.style.setProperty("--len", `${Math.hypot(x, y).toFixed(1)}px`);
+      }
       currentArmor = view.armorId ? { id: view.armorId, durability: view.armor } : null;
       if (!drag) renderArmor();
       if (view.load) {
@@ -574,18 +655,12 @@ export function createRaidOverlay(context, {
       skillState.textContent = view.skillReady ? "" : String(Math.ceil(view.skillCooldown || 0));
       skillSlot.classList.toggle("ready", view.skillReady);
       skillMeter.style.width = `${Math.max(0, Math.min(1, view.skillRatio ?? (view.skillReady ? 1 : 0))) * 100}%`;
-      bandageCount.textContent = `×${view.bandages || 0}`;
-      armorKitCount.textContent = `×${view.armorKits || 0}`;
-      bandageSlot.classList.toggle("empty", !view.bandages);
-      armorKitSlot.classList.toggle("empty", !view.armorKits);
       packEl.textContent = view.packText;
       promptEl.textContent = view.prompt || "";
       const center = q(".r-center");
       center.classList.toggle("active", Boolean(view.prompt));
       center.classList.toggle("use-medical", view.useKind === "medical");
       center.classList.toggle("use-armor", view.useKind === "armor_kit");
-      center.classList.toggle("use-throw", view.useKind === "throw");
-      center.classList.toggle("throw-stagger", view.throwPhase === "stagger");
       if (view.progress != null) {
         progress.classList.add("on");
         progressBar.style.width = `${Math.min(100, view.progress * 100)}%`;

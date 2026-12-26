@@ -7,6 +7,7 @@ import { advanceTravel } from "./hunt-navigation.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
 import { sampleShotDirection } from "../weapons/spread.js";
 import { absorbEnemyDamage } from "./difficulty.js";
+import { createShieldPanel, fitShield, shieldAbsorb, shieldCovers, shieldUp, tickShield } from "./shield.js";
 
 import { atLadder, doorwayPost, findNearbyCover, groundPoint, movementStalled, safeGoal, searchPoint, sidestepPoint } from "./tactical-navigation.js";
 
@@ -44,6 +45,9 @@ var Gt = DRONE_TUNING;
 
 var ni = $v;
 
+// A downed hunter's crawl: metres it may cover, seconds between looks, how far ahead it feels for a
+// wall, the step up or down it can manage, and the headings it tries (radians off straight away).
+const CRAWL = { reach: 7, every: 0.35, probe: 0.8, rise: 0.35, turns: [0, 0.7, -0.7, 1.4, -1.4] };
 var ps = new Vector3();
 
 var ru = new Vector3();
@@ -115,6 +119,24 @@ function createDrone(i, e, t, n, humanTemplate = null) {
   bossMark.position.set(0, 2.35, 0); // clears the elite's mast (2.09) and the boss's crest
   bossMark.visible = false;
   a.group.add(bossMark);
+  // The frontal shield of an elite or the Boss (src/enemies/shield.js), built the first time this body needs one.
+  let shieldPanel = null, shieldRole = null;
+  function updateShield(dt) {
+    const shield = m.shield;
+    if (!shield) {
+      if (shieldPanel) shieldPanel.group.visible = false;
+      return;
+    }
+    // On a guest's page the host says whether it stands (src/net/match-link.js).
+    if (!m.remote && m.alive && tickShield(m, dt, Boolean(currentTarget(m, s.player))))
+      s.events.emit("enemy:shield", { enemy: m, pos: m.pos, raised: true });
+    if (!shieldPanel || shieldRole !== m.archetype) {
+      if (!shield.up && shield.burst <= 0) return;
+      shieldPanel?.dispose();
+      shieldPanel = createShieldPanel(a.group, (shieldRole = m.archetype));
+    }
+    shieldPanel.update(dt, m);
+  }
   let c = [],
     u = [],
     h = [];
@@ -260,6 +282,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       },
       setDowned(downed) {
         if (downed === m.downed) return;
+        m.crawl = null;
         m.dropTarget();
         m.downed = downed;
         if (m.hunt) m.hunt.target = null;
@@ -282,7 +305,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         // flinches and the hit is sent on; a kill comes back as an event.
         if (m.remote) {
           const amount = typeof T === "object" ? T.amount : T;
-          m.anim.stagger = 1;
+          // its owner settles what the shield takes; here it only lights up
+          if (shieldCovers(m, C)) {
+            m.shield.flash = 1;
+            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, blocked: amount, byPlayer: !attacker, remote: true });
+          } else m.anim.stagger = 1;
           s.events.emit("enemy:hit", { enemy: m, point: D, part: G || "body", damage: amount, absorbed: 0, armorDurability: m.armorDurability, remote: true });
           m.remote.hit(m, { amount, penetration: (typeof T === "object" && T.penetration) || 0, point: D, dir: C, part: G || "body", attacker });
           return false;
@@ -290,7 +317,19 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         // A human, on this page or another: their hits stagger and provoke as the player's do.
         const byHuman = !attacker || Boolean(attacker.remote?.player);
         const multiplier = m.hunter ? 1 + match.rules.perkValue(m.hunter.id, "damageTaken") : 1;
-        const adjusted = typeof T === "object" ? { ...T, amount: T.amount * multiplier } : T * multiplier;
+        let adjusted = typeof T === "object" ? { ...T, amount: T.amount * multiplier } : T * multiplier;
+        // A hit into the front of a standing shield is spent on it; only what breaks it goes on.
+        if (shieldUp(m)) {
+          const struck = shieldAbsorb(m, typeof adjusted === "object" ? adjusted.amount : adjusted, C);
+          if (struck.blocked > 0) {
+            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, blocked: struck.blocked, left: m.shield.hp, max: m.shield.max, broke: struck.broke, byPlayer: !attacker });
+            if (struck.through <= 0) {
+              if (byHuman) i.provoke(m);
+              return false;
+            }
+            adjusted = typeof adjusted === "object" ? { ...adjusted, amount: struck.through } : struck.through;
+          }
+        }
         const hit = absorbEnemyDamage(m, adjusted, G);
         m.lastAbsorbed = hit.absorbed;
         m.hp -= hit.damage;
@@ -326,7 +365,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           // A remote human's kill is told by their seat, so their own page can count it.
           m.hunt.attacker = attacker;
           const state = match.rules.lethal(m.hunter.id, { cause: attacker?.remote?.player ? killerId : cause });
-          if (state === "downed") m.setDowned(true);
+          if (state === "downed") {
+            m.setDowned(true);
+            // it drags itself away from whoever did this (crawlDowned below)
+            m.crawl = { from: (attacker?.pos || s.player.pos).clone(), left: CRAWL.reach, check: 0, yaw: m.yaw, go: false };
+          }
           if (state === "dead") q(cause, attacker);
           m.hunt.attacker = null;
           return state === "dead";
@@ -341,6 +384,8 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.maxHp = Gt.hp),
           (m.hp = Gt.hp),
           (m.archetype = null),
+          fitShield(m, 0),
+          (m.throwT = 0),
           (m.difficulty = null),
           (m.maxArmor = m.armorDurability = m.armorReduction = 0),
           (m.weakArmorFactor = 0.3),
@@ -495,9 +540,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       _update(T) {
         bossMark.visible = m.alive && m.squadRole === "leader";
         bossMark.rotation.y += T * 2.4;
+        updateShield(T);
         if (!m.alive) U(T);
         else if (m.remote) updateRemote(T);
-        else if (!m.downed && !m.hunt?.match.rules.state.over) {
+        else if (m.downed) crawlDowned(T);
+        else if (!m.hunt?.match.rules.state.over) {
           if ((s.time?.t ?? i.t) < (m.blindUntil || 0)) {
             m.dropTarget();
             if (m.hunt) { m.hunt.target = null; m.hunt.destination = null; }
@@ -734,6 +781,47 @@ function createDrone(i, e, t, n, humanTemplate = null) {
   // Somebody else's body: another player's own, or on a guest's page a unit the host runs
   // (src/net/match-link.js). Where it is and how it stands come from their reports, laid over
   // time by `remote.drive`; this side only moves the rig. Until the first report it is not there.
+  // Downed, a hunter drags itself away from its shooter: straight back if the way is clear, else
+  // to one side. It stops once that spot can no longer see it, or after CRAWL.reach metres.
+  function crawlDowned(dt) {
+    const plan = m.crawl;
+    m.speed = 0;
+    if (!plan || plan.left <= 0 || m.hunt?.match.rules.state.over) return;
+    plan.check -= dt;
+    if (plan.check <= 0) {
+      plan.check = CRAWL.every;
+      ps.copy(m.pos).y += 0.35;
+      ru.copy(plan.from).y += 1.5;
+      if (!s.physics.lineOfSight(ru, ps)) return void (plan.left = 0); // behind something: far enough
+      const away = Math.atan2(m.pos.x - plan.from.x, m.pos.z - plan.from.z);
+      plan.go = false;
+      for (const turn of CRAWL.turns) {
+        const yaw = away + turn;
+        ru.set(Math.sin(yaw), 0, Math.cos(yaw));
+        if (s.physics.raycast(ps, ru, CRAWL.probe)) continue; // a wall
+        const floor = s.physics.groundHeight(m.pos.x + ru.x * CRAWL.probe, m.pos.z + ru.z * CRAWL.probe, m.pos.y + 0.5);
+        if (!Number.isFinite(floor) || Math.abs(floor - m.pos.y) > CRAWL.rise) continue; // a drop or a ledge
+        plan.yaw = yaw;
+        plan.go = true;
+        break;
+      }
+      if (!plan.go) return void (plan.left = 0); // boxed in
+    }
+    if (!plan.go) return;
+    const pace = m.hunt?.match.config.downed.crawlSpeed || 1, step = pace * dt;
+    const x = m.pos.x + Math.sin(plan.yaw) * step, z = m.pos.z + Math.cos(plan.yaw) * step;
+    const floor = s.physics.groundHeight(x, z, m.pos.y + 0.5);
+    if (!Number.isFinite(floor) || Math.abs(floor - m.pos.y) > CRAWL.rise) return void (plan.check = 0);
+    m.pos.set(x, floor, z);
+    plan.left -= step;
+    m.speed = pace;
+    m.yaw += Mm(plan.yaw, m.yaw) * Math.min(1, dt * 4); // it turns to face the way it crawls
+    a.group.rotation.y = m.yaw;
+    m.fwd.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
+    m.headPos.copy(m.pos).y += 0.55;
+    m.sensor.copy(m.headPos);
+  }
+
   function updateRemote(dt) {
     const x = m.pos.x, z = m.pos.z, yaw = m.yaw;
     const here = m.remote.drive(m, dt);
@@ -1113,6 +1201,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.anim.reload = m.reloadLeft ? Math.max(0.001, 1 - m.reloadLeft / m.reloadDuration) : 0;
     m.anim.melee = m.es === "wind" ? 1 - m.esT / Gt.lungeTelegraph :
       m.es === "lunge" ? 1 : m.es === "recover" ? m.esT / 0.55 : 0;
+    // a grenade leaving the hand swings the same arm (src/enemies/hunter-bots.js)
+    if (m.throwT > 0) {
+      m.throwT = Math.max(0, m.throwT - T * 2.2);
+      m.anim.melee = Math.max(m.anim.melee, Math.min(1, m.throwT * 1.6));
+    }
     let ee = Math.cos(m.yaw),
       B = Math.sin(m.yaw),
       P = 0,

@@ -1346,6 +1346,14 @@ function u_(i, e, t) {
       te && te.kind === "flashbang" && ze("explosion", { pos: Hn(te.pos) || void 0, gain: 0.8, pitch: 1.6, jitter: 0.03 });
     }),
     // The player's own throw: the pin comes out at the start of the wind-up, the arm swings on release.
+    // A ranking unit's shield: a hum as it comes up, a ring on every round it stops, glass when it goes.
+    ln("enemy:shield", (te) => {
+      if (!te) return;
+      let he = Hn(te.point) || Hn(te.pos) || void 0;
+      if (te.raised) ze("telegraph", { pos: he, gain: 0.7, pitch: 0.62, jitter: 0.02 });
+      else if (te.broke) (ze("impact_glass", { pos: he, gain: 1.15, pitch: 0.72 }), ze("relay_cut", { pos: he, gain: 0.8, pitch: 1.2 }));
+      else ze("ricochet", { pos: he, gain: 0.55, pitch: 1.75, jitter: 0.08, variant: Math.floor(s() * 3) });
+    }),
     ln("throwable:windup", (te) => {
       te && te.by === "player" && ze("reload_bolt", { gain: 0.5, pitch: 1.6, jitter: 0.02 });
     }),

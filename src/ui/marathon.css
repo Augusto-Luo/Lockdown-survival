@@ -652,10 +652,6 @@
 .hud .h-hp-bar i { height: 9px; transform: none; box-shadow: none; }
 .hud .h-hp-bar i.off { background: rgba(237, 241, 230, 0.16); }
 .hud .h-health.crit .h-hp-bar i:not(.off) { background: var(--mx-red); }
-#raid-hud .r-armor .r-label { font: 500 10px/1 var(--mx-cjk); letter-spacing: 0.2em; color: var(--mx-dim); }
-#raid-hud .r-armor .r-bar { height: 5px; border: 0; background: rgba(237, 241, 230, 0.16); clip-path: none; }
-#raid-hud .r-armor .r-bar i { background: var(--mx-bone); }
-#raid-hud .r-armor.crit .r-bar i { background: var(--mx-red); }
 
 /* ammo: magazine is the hero, reserve is a quiet suffix */
 .hud .h-ammo-top { border: 0; padding: 0; justify-content: flex-end; }
@@ -674,7 +670,6 @@
 #raid-hud .r-slot.ready .r-skill-state { color: var(--mx-lime); }
 #raid-hud .r-slot-meter { background: rgba(237, 241, 230, 0.12); }
 #raid-hud .r-slot-copy small { display: none; }
-#raid-hud .r-pack { border-left-color: var(--mx-faint); }
 #raid-hud .r-toast { border-left-color: var(--mx-lime); color: var(--mx-bone); font-family: var(--mx-cjk); letter-spacing: 0.06em; }
 .comms-who { color: var(--mx-lime); }
 .comms-t { font-family: var(--mx-cjk); font-size: 16px; background: rgba(5, 5, 5, 0.62); }

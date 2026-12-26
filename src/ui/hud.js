@@ -1,5 +1,6 @@
 // DOM HUD, objective markers, damage feedback and radio subtitles.
 import { Vector3 } from "../vendor/three-r180.js";
+import { weaponPath } from "./weapon-icons.js";
 import {
   compassThreatSectors,
   COMPASS_THREAT_TUNING,
@@ -28,6 +29,25 @@ function createElement(i, e, t) {
   let n = document.createElement(i);
   return (e && (n.className = e), t != null && (n.innerHTML = t), n);
 }
+
+// A pixel skull, 11 x 11 cells: it pops under the crosshair when the player downs or kills someone.
+const SKULL_ROWS = [
+  "..#######..",
+  ".#########.",
+  "###########",
+  "##...#...##",
+  "##...#...##",
+  "##...#...##",
+  "#####.#####",
+  ".####.####.",
+  "..#######..",
+  "..#.#.#.#..",
+  "..#.#.#.#..",
+];
+const SKULL_SVG = `<svg viewBox="0 0 11 11" aria-hidden="true"><path d="${SKULL_ROWS.map((row, y) =>
+  row.replace(/[.]|#+/g, (run, x) => (run[0] === "#" ? `M${x} ${y}h${run.length}v1h-${run.length}z` : ""))).join("")}"/></svg>`;
+const SKULL_SECONDS = { down: 0.75, kill: 1.05 }; // matches the animations in src/ui/acid-hud.css
+let skullTimer = 0;
 
 function createHUD(context) {
   let e = document.getElementById("ui"),
@@ -119,7 +139,7 @@ function createHUD(context) {
     O = createElement(
       "div",
       "h-ammo",
-      '<div class="h-cue"></div><div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-coil"><i></i></div><div class="h-ammo-row"><span class="h-slot-n">1</span><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><span class="h-ammo-r">120</span><svg class="h-gun-icon" viewBox="0 0 120 28" aria-hidden="true"><path d="M3 10h62V5h22v5h19v5h11v5H82v5H68l-5-6H45l-4 10H29l2-12H17v6H7V15H3z"/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
+      '<div class="h-cue"></div><div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-coil"><i></i></div><div class="h-ammo-row"><span class="h-slot-n">1</span><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><span class="h-ammo-r">120</span><svg class="h-gun-icon" viewBox="0 0 120 40" aria-hidden="true"><path d=""/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
     ),
     q = O.querySelector(".h-ammo-n"),
     U = O.querySelector(".h-ammo-r"),
@@ -128,8 +148,10 @@ function createHUD(context) {
     C = O.querySelector(".h-cue"),
     slotChip = O.querySelector(".h-slot-n"),
     coilBar = O.querySelector(".h-coil i"),
+    gunPath = O.querySelector(".h-gun-icon path"),
     // a charge weapon's coil, under the crosshair: fills while the trigger is held
     charge = createElement("div", "h-charge", "<i></i>"),
+    skull = createElement("div", "h-skull", SKULL_SVG),
     chargeBar = charge.querySelector("i"),
     G = createElement("div", "h-marks");
   const survival = createElement(
@@ -148,7 +170,7 @@ function createHUD(context) {
       el,
     ]),
   );
-  (t.append(G, n, c, survival, countdown, d, y, v, charge, x, m, E, w, S, O),
+  (t.append(G, n, c, survival, countdown, d, y, v, charge, skull, x, m, E, w, S, O),
     e.appendChild(t));
   let j = createElement(
     "div",
@@ -249,8 +271,17 @@ function createHUD(context) {
         I.feed(k.cause === "bleed" ? `<em>${name}</em> 流血身亡` : `<em>${k.killer?.callsign || "守军"}</em> 击杀 <em>${name}</em>`).el.classList.add("other");
         return;
       }
-      ((fe = I.feed(name ? `你击杀了 <em>${name}</em>` : `<b>${label}</b> 已击倒`)),
+      ((fe = I.feed(name ? `你击杀了 <em>${name}</em>` : `<b>${label}</b> 已击杀`)),
         (le = context.time.frame));
+    }),
+    // The player put someone down (pale skull) or killed them (red; lime for an elite or the Boss).
+    context.events.on("player:takedown", (k) => {
+      const kind = k?.kind === "down" ? "down" : "kill";
+      skull.className = "h-skull";
+      void skull.offsetWidth; // restart the pop when two land back to back
+      skull.className = `h-skull on ${kind}${k?.major ? " major" : ""}`;
+      clearTimeout(skullTimer);
+      skullTimer = setTimeout(() => (skull.className = "h-skull"), SKULL_SECONDS[kind] * 1000);
     }),
     context.events.on("player:hit", (k) => {
       if (!k || !k.fromPos) return;
@@ -636,7 +667,7 @@ function createHUD(context) {
     (xe !== X.reserve &&
       ((X.reserve = xe), (U.textContent = String(xe).padStart(3, "0"))),
       ve.name !== X.name &&
-        ((X.name = ve.name), (D.textContent = ve.name || "")));
+        ((X.name = ve.name), (D.textContent = ve.name || ""), gunPath.setAttribute("d", weaponPath(ve.id))));
     let Ie = dt <= Math.ceil(Ne * 0.27),
       Be =
         ve.state === "reloading"

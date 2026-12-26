@@ -29,6 +29,7 @@
 //   owner, player     the room player who owns it; whether that is a human's own body
 import { Vector3 } from "../vendor/three-r180.js";
 import { FLAG, createTrack, matchDigest, packFlags, round2, round3, seatId, swapIds } from "./sync.js";
+import { shieldUp } from "../enemies/shield.js";
 
 const PLAYER = "player";
 const SELF_EVERY = 1 / 20, WORLD_EVERY = 1 / 10, RULES_EVERY = 1 / 5;
@@ -94,6 +95,17 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         body.anim.crouch = body.downed || at.flags & FLAG.crouch ? 1 : 0;
         body.anim.sprint = Boolean(at.flags & FLAG.sprint);
         body.anim.reload = at.flags & FLAG.reload ? 0.5 : 0;
+        // a ranking unit's shield stands or has shattered as its owner says (src/enemies/shield.js)
+        const shield = body.shield, standing = Boolean(at.flags & FLAG.shield);
+        if (shield && !shield.broken && shield.up !== standing) {
+          shield.up = standing;
+          if (!standing) {
+            shield.broken = true;
+            shield.burst = 1;
+            shield.hp = 0;
+          }
+          events.emit("enemy:shield", { enemy: body, pos: body.pos, raised: standing, broke: !standing, remote: true });
+        }
         return true;
       },
       hit(body, info) { reportHit(entry, info); },
@@ -139,7 +151,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
   function sendWorld(t) {
     const message = ["w", table.version, round3(t)];
     table.bodies.forEach((body, index) => {
-      const flags = packFlags({ crouch: body.anim.crouch > 0.5, sprint: body.anim.sprint, downed: body.downed, dead: !body.alive, reload: body.anim.reload > 0 });
+      const flags = packFlags({ crouch: body.anim.crouch > 0.5, sprint: body.anim.sprint, downed: body.downed, dead: !body.alive, reload: body.anim.reload > 0, shield: shieldUp(body) });
       const x = round2(body.pos.x), y = round2(body.pos.y), z = round2(body.pos.z), yaw = round3(body.yaw), hp = Math.max(0, Math.ceil(body.hp));
       const last = table.last[index];
       const gone = flags & FLAG.dead && last && last.flags & FLAG.dead; // a wreck sinking is not news

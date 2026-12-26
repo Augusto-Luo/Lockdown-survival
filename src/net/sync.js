@@ -9,7 +9,7 @@ export const round3 = (value) => Math.round(value * 1000) / 1000;
 export const turnTo = (from, to, t) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * t;
 
 // What a player's own state report carries besides where they are (one small integer).
-export const FLAG = { crouch: 1, sprint: 2, downed: 4, dead: 8, interact: 16, reload: 32, aim: 64 };
+export const FLAG = { crouch: 1, sprint: 2, downed: 4, dead: 8, interact: 16, reload: 32, aim: 64, shield: 128 };
 export const packFlags = (state) => Object.keys(FLAG).reduce((bits, key) => (state[key] ? bits | FLAG[key] : bits), 0);
 
 // A remote body's recent past, and where to draw it now.

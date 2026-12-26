@@ -56,6 +56,27 @@ export function createHunterBots(context) {
     return { hunters, garrison: units.length - hunters };
   }
 
+  // A hostile frag that will go off near this bot: where. It reads the landing point while the
+  // grenade is in the air and the grenade itself once it has come to rest.
+  function fragNear(enemy) {
+    const live = context.throwables?.grenades, tune = match.config.throwables.dodge;
+    if (!live?.length || !tune) return null;
+    for (const grenade of live) {
+      if (grenade.kind !== "frag" || !match.roster.hostile(grenade.by, enemy.hunt.id)) continue;
+      const spot = grenade.resting || !grenade.aim ? grenade.pos : grenade.aim;
+      if (enemy.pos.distanceToSquared(spot) < tune.radius ** 2) return spot;
+    }
+    return null;
+  }
+  // Whatever the plan was, it runs clear: straight away from the frag, wherever the routes allow.
+  function dodge(enemy, spot) {
+    const tune = match.config.throwables.dodge;
+    const away = enemy.pos.clone().sub(spot).setY(0);
+    if (away.lengthSq() < 0.01) away.set(Math.sin(enemy.yaw), 0, Math.cos(enemy.yaw)).negate();
+    const destination = spot.clone().setY(enemy.pos.y).addScaledVector(away.normalize(), tune.clear);
+    return { plan: "dodge", destination, travelSpeed: tune.speed, hold: false, watch: null, interact: null };
+  }
+
   // The kit's grenades. A frag goes into a garrison squad bunched around its target, a flashbang
   // into any garrison fight at short range (the point man also flashes other hunters), never with
   // a friend near where it lands.
@@ -80,12 +101,44 @@ export function createHunterBots(context) {
     }
   }
 
+  // The Boss never runs out. Once a fight has gone on a moment it throws at whoever it is on: a
+  // frag onto their position to move them, a flashbang when they are close. Ducking out of sight
+  // does not stop it: for `memory` seconds it throws at where it last saw them. Never onto its guards.
+  function bossThrow(enemy, target, now) {
+    const tune = match.config.garrison.bossThrows, hunt = enemy.hunt;
+    if (!tune) return;
+    // The grenades are for people. A squad of bots cannot read a throw the way a player can, and
+    // in the sims a Boss that bombed them wiped both squads in most raids; so it throws only at a
+    // human it is fighting (their bot mates standing close still have to run from it).
+    const entry = target && match.roster.get(target === match.player ? "player" : target.hunt?.id);
+    const human = entry && (entry.kind === "player" || Boolean(entry.human)); // this page's player, or one on another page
+    if (human) hunt.seen = { pos: target.pos.clone(), at: now };
+    const seen = hunt.seen;
+    if (!seen || now - seen.at > tune.memory) return;
+    if (!hunt.fightAt || now - hunt.foughtAt > tune.memory + 2) hunt.fightAt = now;
+    hunt.foughtAt = now;
+    if (now - hunt.fightAt < tune.first || now < (hunt.throwAt || 0)) return;
+    const distance = enemy.pos.distanceTo(seen.pos);
+    const guards = match.roster.list.filter(entry => entry.kind === GARRISON && entry.body !== enemy && entry.body.alive);
+    const clear = radius => guards.every(entry => entry.body.pos.distanceToSquared(seen.pos) >= radius ** 2);
+    const ready = kind => now >= (hunt.thrown?.[kind] || 0) && distance >= tune[kind].range[0] &&
+      distance <= tune[kind].range[1] && clear(tune[kind].clear);
+    const kind = ready("frag") ? "frag" : ready("flashbang") ? "flashbang" : null;
+    if (!kind) return;
+    const from = enemy.pos.clone().add(new Vector3(0, 1.6, 0));
+    if (!context.throwables.toss({ kind, from, target: seen.pos.clone(), by: hunt.id })) return;
+    (hunt.thrown ??= {})[kind] = now + tune[kind].every;
+    hunt.throwAt = now + tune.gap;
+    enemy.throwT = 1; // the arm that throws (src/enemies/drone.js)
+  }
+
   function replan(enemy) {
     const hunt = enemy.hunt, now = match.rules.state.time;
     const team = teamsById.get(enemy.hunter?.team);
     if (team?.report?.until <= now) team.report = null;
     const target = chooseTarget(enemy, context, enemy.squadTarget);
     if (enemy.hunter && target && context.throwables && enemy.grenades) throwAt(enemy, target, now);
+    if (enemy.archetype === "boss" && context.throwables) bossThrow(enemy, target, now);
     // Rival hunters the team has seen, for picking a way up out of the bunker (hunt-plans.js).
     if (team && target && (target.hunter || target === context.player)) {
       const rival = target.hunter ? target.hunter.team !== team.id : match.roster.get("player")?.team !== team.id;
@@ -117,6 +170,8 @@ export function createHunterBots(context) {
       team.decidedAt = now;
     }
     Object.assign(hunt, team ? hunterPlan(enemy, team, team.state) : guardPlan(enemy));
+    const frag = enemy.hunter && fragNear(enemy);
+    if (frag) Object.assign(hunt, dodge(enemy, frag));
     const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
     const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
     const gates = match.sites?.gates; // nobody is sent past a shut gate (src/match/gates.js)
@@ -177,6 +232,18 @@ export function createHunterBots(context) {
   events.on("weapon:fire", shot => {
     if (match?.player && shot?.dir) match.shot = { origin: (shot.origin || match.player.eye).clone(),
       dir: shot.dir.clone(), time: match.rules.state.time };
+  });
+  // A frag in the air: the squad bots it will land on think again at once instead of on their beat.
+  events.on("throwable:thrown", ({ kind, by, aim }) => {
+    const tune = match?.config.throwables.dodge;
+    if (kind !== "frag" || !aim || !tune || !match.rules || match.rules.state.over) return;
+    const now = match.rules.state.time;
+    for (const { body } of units) {
+      const hunt = body.hunt;
+      if (!body.hunter || !body.alive || body.downed || body.remote || !match.roster.hostile(by, hunt.id)) continue;
+      if (body.pos.distanceToSquared(aim) >= tune.radius ** 2) continue;
+      hunt.thinkAt = Math.min(hunt.thinkAt, now + tune.react[0] + match.rng() * (tune.react[1] - tune.react[0]));
+    }
   });
   events.on("enemy:killed", ({ enemy, killerId, pos }) => {
     if (match && enemy.hunt?.match === match && enemy.squadRole === "leader") {

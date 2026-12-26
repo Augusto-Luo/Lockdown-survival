@@ -91,20 +91,9 @@
 .bh-map canvas { display: block; width: 100%; height: auto; }
 .bh-map kbd { position: absolute; right: 3px; top: 3px; }
 
-/* where you are: under the heading, the one lime line at the top of the screen */
-.bh-loc {
-  position: absolute;
-  left: 50%;
-  top: calc(64px + var(--sat));
-  width: max-content;
-  max-width: 40vw;
-  transform: translateX(-50%);
-  font: 700 11px/1.2 var(--ax-cjk);
-  letter-spacing: 0.1em;
-  color: var(--ax-accent);
-  text-align: center;
-  text-shadow: var(--axh-ink);
-}
+/* where you are: the one lime line at the top left, under the map */
+.bh-loc { font: 700 11px/1.3 var(--ax-cjk); letter-spacing: 0.08em; color: var(--ax-accent); text-shadow: var(--axh-ink); }
+.bh-loc:empty { display: none; }
 
 /* =====================================================================  contract  */
 .bh-contract { position: absolute; right: var(--gr); top: calc(14px + var(--sat)); display: grid; gap: 3px; width: min(300px, 30vw); }
@@ -157,8 +146,26 @@
   font: 700 13px/1 var(--ax-cjk);
   color: #fff;
 }
-.bh-mate-bar { grid-area: bar; position: relative; align-self: end; height: 5px; overflow: hidden; background: var(--axh-well); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.bh-mate-bars { grid-area: bar; align-self: end; display: grid; gap: 2px; }
+/* the same pair as your own: plates in the vest's colour over a white line of health */
+.bh-mate { --grade: var(--ax-soft); }
+.bh-mate[data-grade="1"] { --grade: #4fc3ff; }
+.bh-mate[data-grade="2"] { --grade: #a98bff; }
+.bh-mate[data-grade="3"] { --grade: #ffb020; }
+.bh-mate-armor {
+  position: relative;
+  height: 6px;
+  margin-right: -2px;
+  overflow: hidden;
+  background: rgba(11, 12, 13, 0.42);
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(16.667% - 2px), transparent calc(16.667% - 2px) 16.667%);
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(16.667% - 2px), transparent calc(16.667% - 2px) 16.667%);
+}
+.bh-mate-armor[hidden] { display: none; }
+.bh-mate-armor i { display: block; height: 100%; background: var(--grade); transform-origin: left; }
+.bh-mate-bar { position: relative; height: 3px; overflow: hidden; background: var(--axh-well); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
 .bh-mate-bar i { display: block; height: 100%; background: #fff; transform-origin: left; }
+.bh-mate[data-state="dead"] .bh-mate-armor i { background: none; }
 .bh-mate-id { grid-area: id; display: flex; align-items: baseline; gap: 8px; align-self: start; text-shadow: var(--axh-ink); }
 .bh-mate-id b { font: 700 12px/1 var(--ax-cjk); letter-spacing: 0.06em; color: #fff; }
 .bh-mate-id em { font: normal 400 11px/1 var(--ax-cjk); color: var(--ax-soft); font-variant-numeric: tabular-nums; }
@@ -174,38 +181,31 @@
 /* =====================================================================  compass, markers  */
 .hud .h-compass::before,
 .hud .h-compass::after { display: none; }
-/* a bare tape that fades at both ends; the heading and the place name hang under its centre */
-.hud .h-compass { top: calc(12px + var(--sat)); width: min(400px, 32vw); }
-.hud .h-tape-wrap {
-  background: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
-}
-.hud .h-tape { text-shadow: var(--axh-ink); }
-.hud .h-tape i { background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, 0.8); }
-.hud .h-tape i.mn { opacity: 0.5; }
-.hud .h-tape b.card { top: 3px; font: 900 13px/1 var(--ax-display); letter-spacing: 0; color: #fff; }
-.hud .h-tape b.ic { top: 4px; font: 400 10px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-text); }
-.hud .h-tape b.num { top: 4px; font: 400 10px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); }
-.hud .h-needle { top: 17px; width: 2px; height: 13px; margin-left: -1px; background: var(--ax-accent); box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.7); border: 0; }
+/* a plated tape with the bearing in a paper box at its right end */
+.hud .h-compass { width: min(330px, 30vw); }
+.hud .h-tape-wrap { background: var(--axh-plate); box-shadow: inset 0 -2px 0 var(--ax-line-2); -webkit-mask-image: none; mask-image: none; }
+.hud .h-tape i { background: var(--ax-text); box-shadow: none; }
+.hud .h-tape i.mn { opacity: 0.4; }
+.hud .h-tape b.card { top: 4px; font: 900 14px/1 var(--ax-display); letter-spacing: 0; color: #fff; }
+.hud .h-tape b.ic { top: 5px; font: 400 11px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-text); }
+.hud .h-tape b.num { top: 5px; font: 400 11px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); }
+.hud .h-needle { top: 0; width: 4px; height: 28px; margin-left: -2px; background: var(--ax-paper); box-shadow: none; border: solid var(--ax-ink); border-width: 0 1px; }
 .hud .h-heading {
-  left: 50%;
-  top: 36px;
-  display: block;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  background: none;
-  transform: translateX(-50%);
-  color: #fff;
+  top: 0;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  margin-left: 2px;
+  padding: 0 8px;
+  background: var(--ax-paper);
+  color: var(--ax-ink);
   font: 900 13px/1 var(--ax-display);
-  letter-spacing: 0.02em;
-  text-shadow: var(--axh-ink);
+  letter-spacing: 0;
 }
 
 /* nearby threats: the same coarse 18-degree sectors, as hard blocks */
 .hud .h-threats { top: 30px; color: var(--ax-danger); }
-.hud .h-threat { height: 4px; transition: none; }
+.hud .h-threat { height: 6px; transition: none; }
 .hud .h-threat.on { opacity: 1; }
 .hud .h-threat::before {
   inset: 0 1px;
@@ -223,7 +223,7 @@
 .hud .h-threat[data-edge="right"]::after { right: -9px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 
 /* objective markers: the glyph carries the colour, the words stay white on a plate */
-.hud .h-cmarks { top: 70px; }
+.hud .h-cmarks { top: 40px; }
 .hud .h-cm {
   left: 0;
   display: flex;
@@ -297,7 +297,7 @@
 .hud .h-fl.other em { font-size: 12px; color: var(--ax-text); }
 
 .bh-cast {
-  top: calc(128px + var(--sat));
+  top: calc(92px + var(--sat));
   align-items: stretch;
   gap: 0;
   padding: 0;
@@ -315,7 +315,7 @@
 .bh-cast[data-tone="hot"] .bh-cast-k { margin-right: 14px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); }
 
 .bh-gate {
-  top: calc(178px + var(--sat));
+  top: calc(142px + var(--sat));
   grid-template-columns: 204px auto;
   grid-template-areas: "k n" "bar n";
   align-items: center;
@@ -333,7 +333,7 @@
 
 /* one-shot call: a paper slab stamped in, red while you are down */
 .hud .h-warn {
-  top: max(24%, 244px);
+  top: max(21%, 206px);
   margin: 0;
   padding: 11px 20px 11px 22px;
   border: 0;
@@ -361,48 +361,69 @@
 .hud .h-charge.full i { background: var(--ax-accent); }
 .hud .h-charge.full::after { content: ""; position: absolute; inset: -3px -5px; border: solid var(--ax-accent); border-width: 0 2px; }
 
-/* =====================================================================  vitals  */
-/* bottom left, read upwards: number and pack, the health bar with its lost part hatched, a hair of armour */
-.hud .h-health { left: var(--gl); bottom: calc(14px + var(--sab)); width: 300px; height: auto; padding: 0; background: none; }
-.hud .h-hp-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 7px; height: auto; }
-.hud .h-hp-track { margin: 0; padding: 0; }
-.hud .h-hp-bar { gap: 2px; }
-.hud .h-hp-bar i { height: 13px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); transition: none; }
-.hud .h-hp-bar i.off { background: var(--axh-hatch), rgba(11, 12, 13, 0.3); box-shadow: inset 0 0 0 1px rgba(236, 236, 232, 0.3); }
-.hud .h-hp-n { order: 0; min-width: 0; font: 900 20px/0.8 var(--ax-display); letter-spacing: 0.01em; color: #fff; text-align: left; text-shadow: var(--axh-ink); }
-.hud .h-health.crit .h-hp-n { color: var(--ax-danger); }
-.hud .h-health.crit .h-hp-bar i:not(.off) { background: var(--ax-danger); }
-
-#raid-hud .r-armor {
-  left: var(--gl);
-  bottom: calc(64px + var(--sab));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 9px;
-  width: 300px;
-  height: auto;
-  padding: 0;
-  background: none;
+/* Takedown skull (src/ui/hud.js): eleven pixels square, under the crosshair. It snaps in from a
+   size up, holds, then flickers out; every change is a hard step, as on a segment display. */
+.hud .h-skull { position: absolute; left: 50%; top: calc(50% + 46px); width: 33px; height: 33px; margin-left: -16.5px; opacity: 0; color: var(--ax-paper); pointer-events: none; filter: drop-shadow(1px 1px 0 rgba(11, 12, 13, 0.9)) drop-shadow(-1px -1px 0 rgba(11, 12, 13, 0.9)); transform-origin: 50% 0; }
+.hud .h-skull svg { display: block; width: 100%; height: 100%; fill: currentColor; shape-rendering: crispEdges; }
+.hud .h-skull.on { opacity: 1; animation: axh-skull 0.75s steps(1) both; }
+.hud .h-skull.kill { color: var(--ax-danger); }
+.hud .h-skull.kill.on { animation: axh-skull-kill 1.05s steps(1) both; }
+.hud .h-skull.major { color: var(--ax-accent); width: 44px; height: 44px; margin-left: -22px; }
+@keyframes axh-skull {
+  0% { opacity: 1; transform: scale(1.67); }
+  8% { transform: scale(1.33); }
+  16% { transform: none; }
+  72% { opacity: 0; }
+  79% { opacity: 1; }
+  86% { opacity: 0; }
+  93% { opacity: 0.7; }
+  100% { opacity: 0; }
 }
-#raid-hud .r-armor-head { order: 2; margin: 0; }
-#raid-hud .r-armor .r-label { display: none; }
-#raid-hud .r-armor-head b { font: 700 10px/1 var(--ax-mono); letter-spacing: 0; color: var(--ax-soft); text-shadow: var(--axh-ink); }
-#raid-hud .r-armor .r-bar { height: 4px; border: 0; background: var(--axh-well); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); clip-path: none; }
-#raid-hud .r-armor .r-bar i { background: var(--ax-soft); transition: none; }
-#raid-hud .r-armor .r-bar span { display: none; }
-#raid-hud .r-armor.crit .r-bar i { background: var(--ax-danger); }
-#raid-hud .r-armor.crit .r-armor-head b { color: var(--ax-danger); }
+@keyframes axh-skull-kill {
+  0% { opacity: 1; transform: scale(2); }
+  5% { transform: scale(1.67); }
+  10% { transform: scale(1.33); }
+  15% { transform: translateY(3px); }
+  20% { transform: none; }
+  78% { opacity: 0; }
+  84% { opacity: 1; }
+  89% { opacity: 0; }
+  95% { opacity: 0.7; }
+  100% { opacity: 0; }
+}
 
-#raid-hud .r-pack {
+/* =====================================================================  vitals  */
+/* Bottom left, drawn by the raid layer (src/raid/overlay.js): the pack on a hair rule, armour as
+   the big segmented bar in its grade's colour, health as the white bar under it, then who you
+   are. The supply key 4 uses sits in a box at the right. The old health block is not shown. */
+#ui:has(#raid-hud) .hud .h-health { display: none; }
+#raid-hud .r-vitals {
+  --grade: var(--ax-soft);
+  position: absolute;
   left: var(--gl);
   bottom: calc(12px + var(--sab));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--axh-slot);
+  align-items: end;
+  column-gap: 12px;
+  width: 316px;
+}
+#raid-hud .r-vitals[data-grade="1"] { --grade: #4fc3ff; }
+#raid-hud .r-vitals[data-grade="2"] { --grade: #a98bff; }
+#raid-hud .r-vitals[data-grade="3"] { --grade: #ffb020; }
+#raid-hud .r-vit-main { display: grid; min-width: 0; }
+#raid-hud .r-pack {
+  position: static;
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-  width: 300px;
-  height: 18px;
   gap: 8px;
-  padding: 0;
+  width: auto;
+  height: 18px;
+  margin-bottom: 5px;
+  padding: 0 0 5px;
   border: 0;
+  box-shadow: inset 0 -1px 0 rgba(236, 236, 232, 0.32);
   background: none;
   color: var(--ax-text);
   text-shadow: var(--axh-ink);
@@ -413,6 +434,130 @@
 #raid-hud .r-load.level-2 { padding: 3px 5px; background: var(--ax-warn); font-weight: 700; color: var(--ax-ink); text-shadow: none; }
 #raid-hud .r-load.level-3 { padding: 3px 5px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); text-shadow: none; }
 #raid-hud .r-pack kbd { margin: 0; }
+/* eight plates; what is gone stays as a hatched socket */
+#raid-hud .r-armor {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  display: block;
+  width: auto;
+  height: 15px;
+  margin-right: -3px;
+  padding: 0;
+  background: var(--axh-hatch), rgba(11, 12, 13, 0.42);
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(12.5% - 3px), transparent calc(12.5% - 3px) 12.5%);
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(12.5% - 3px), transparent calc(12.5% - 3px) 12.5%);
+}
+#raid-hud .r-armor i { display: block; width: 0; height: 100%; background: var(--grade); }
+#raid-hud .r-vitals[data-grade="0"] .r-armor { opacity: 0.5; }
+#raid-hud .r-hp { position: relative; height: 6px; margin-top: 3px; background: rgba(11, 12, 13, 0.5); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+#raid-hud .r-hp i,
+#raid-hud .r-hp u { position: absolute; left: 0; top: 0; height: 100%; }
+#raid-hud .r-hp i { width: 100%; background: #fff; }
+#raid-hud .r-hp u { width: 0; background: var(--ax-danger); }
+#raid-hud .r-vitals.crit .r-hp i { background: var(--ax-danger); }
+#raid-hud .r-vitals.crit .r-hp u { background: #fff; }
+#raid-hud .r-vit-id { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; margin-top: 7px; text-shadow: var(--axh-ink); }
+#raid-hud .r-vit-tag { flex: none; padding: 3px 5px; background: var(--axh-own); font: 700 10px/1 var(--ax-cjk); letter-spacing: 0.04em; color: var(--ax-ink); text-shadow: none; }
+#raid-hud .r-vit-tag:empty { display: none; }
+#raid-hud .r-vit-name { min-width: 0; overflow: hidden; font: 700 12px/1.2 var(--ax-cjk); letter-spacing: 0.06em; color: #fff; text-overflow: ellipsis; white-space: nowrap; }
+#raid-hud .r-vit-nums { display: flex; align-items: baseline; gap: 6px; margin-left: auto; }
+#raid-hud .r-hp-n { font: 900 17px/1 var(--ax-display); letter-spacing: 0.01em; color: #fff; font-variant-numeric: tabular-nums; }
+#raid-hud .r-armor-n { font: normal 700 12px/1 var(--ax-mono); color: var(--grade); font-variant-numeric: tabular-nums; }
+#raid-hud .r-vitals.crit .r-hp-n { color: var(--ax-danger); }
+#raid-hud .r-vitals.broken .r-armor-n { color: var(--ax-danger); }
+
+/* the supply key 4 uses: icon, how many are left, the key under it */
+#raid-hud .r-quick {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--axh-slot);
+  height: var(--axh-slot);
+  margin-bottom: 25px;
+  background: var(--axh-veil);
+  box-shadow: inset 0 0 0 1px var(--axh-rule);
+}
+#raid-hud .r-quick-icon { display: grid; place-items: center; }
+#raid-hud .r-quick-icon svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter; }
+#raid-hud .r-quick-count { position: absolute; right: 4px; bottom: 3px; font: normal 900 13px/1 var(--ax-display); color: #fff; text-shadow: var(--axh-ink); }
+#raid-hud .r-quick .r-slot-key { position: absolute; left: 50%; top: calc(100% + 5px); width: max-content; transform: translateX(-50%); }
+#raid-hud .r-quick.empty { box-shadow: inset 0 0 0 1px rgba(236, 236, 232, 0.2); }
+#raid-hud .r-quick.empty .r-quick-icon { opacity: 0.3; }
+#raid-hud .r-quick.empty .r-quick-count { color: var(--ax-danger); }
+#raid-hud .r-quick.busy { background: var(--ax-paper); box-shadow: none; }
+#raid-hud .r-quick.busy svg { stroke: var(--ax-ink); }
+#raid-hud .r-quick.busy .r-quick-count { color: var(--ax-ink); text-shadow: none; }
+
+/* =====================================================================  supply wheel  */
+/* Held open on key 4, in the middle of the screen: four supplies around a hub, the mouse swings a
+   hand at one of them. The one pointed at inverts to paper; the one in use carries a lime corner. */
+#raid-hud .r-wheel { --r: 112px; position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 6; }
+#raid-hud .r-wheel[hidden] { display: none; }
+#raid-hud .r-wheel:not([hidden]) { animation: axh-wheel-in 0.12s var(--ax-ease) backwards; }
+@keyframes axh-wheel-in {
+  from { opacity: 0; transform: scale(0.94); }
+}
+#raid-hud .r-wheel-ring {
+  position: absolute;
+  left: calc(var(--r) * -1 - 62px);
+  top: calc(var(--r) * -1 - 62px);
+  width: calc(var(--r) * 2 + 124px);
+  height: calc(var(--r) * 2 + 124px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(11, 12, 13, 0.62) 0 56%, rgba(11, 12, 13, 0.3) 70%, transparent 71%);
+}
+#raid-hud .r-wheel-hand { position: absolute; left: -1px; top: 0; width: 2px; height: 0; transform-origin: 50% 0; }
+#raid-hud .r-wheel-hand i { position: absolute; left: 0; bottom: 0; width: 2px; height: var(--len, 0px); background: var(--ax-accent); }
+#raid-hud .r-wheel-hand i::after { content: ""; position: absolute; left: -4px; top: -5px; width: 10px; height: 10px; background: var(--ax-accent); box-shadow: 0 0 0 2px var(--ax-ink); }
+#raid-hud .r-wheel-item {
+  --x: 0;
+  --y: -1;
+  position: absolute;
+  left: calc(var(--x) * var(--r) - 46px);
+  top: calc(var(--y) * var(--r) - 46px);
+  display: grid;
+  grid-template-rows: 1fr auto;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  padding: 12px 6px 9px;
+  background: var(--axh-plate);
+  box-shadow: inset 0 0 0 1px var(--axh-rule);
+  color: #fff;
+  transition: background-color var(--ax-t-invert), color var(--ax-t-invert);
+}
+#raid-hud .r-wheel-item[style*="--a:1"] { --x: 1; --y: 0; }
+#raid-hud .r-wheel-item[style*="--a:2"] { --x: 0; --y: 1; }
+#raid-hud .r-wheel-item[style*="--a:3"] { --x: -1; --y: 0; }
+#raid-hud .r-wheel-icon svg { display: block; width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
+#raid-hud .r-wheel-item b { font: 700 12px/1.2 var(--ax-cjk); letter-spacing: 0.06em; }
+#raid-hud .r-wheel-item em { position: absolute; right: 7px; top: 6px; font: normal 900 14px/1 var(--ax-display); font-variant-numeric: tabular-nums; }
+#raid-hud .r-wheel-item.current::before { content: ""; position: absolute; left: 0; top: 0; border: solid transparent; border-width: 14px 14px 0 0; border-top-color: var(--ax-accent); }
+#raid-hud .r-wheel-item.hover { background: var(--ax-paper); box-shadow: none; color: var(--ax-ink); }
+#raid-hud .r-wheel-item.empty { box-shadow: inset 0 0 0 1px rgba(236, 236, 232, 0.18); color: var(--ax-muted); }
+#raid-hud .r-wheel-item.empty em { color: var(--ax-danger); }
+#raid-hud .r-wheel-item.empty.hover { background: #3a3d40; color: var(--ax-soft); }
+#raid-hud .r-wheel-core {
+  position: absolute;
+  left: -52px;
+  top: -52px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: var(--axh-plate);
+  box-shadow: inset 0 0 0 1px var(--axh-rule);
+  text-align: center;
+}
+#raid-hud .r-wheel-core b { font: 700 14px/1.2 var(--ax-cjk); letter-spacing: 0.04em; color: #fff; }
+#raid-hud .r-wheel.aim .r-wheel-core b { color: var(--ax-accent); }
+#raid-hud .r-wheel-core small { font: 400 10px/1.2 var(--ax-cjk); letter-spacing: 0.04em; color: var(--ax-soft); }
+#raid-hud .r-wheel-core kbd { padding: 1px 4px; border: 0; background: none; box-shadow: inset 0 0 0 1px var(--axh-rule); font: 700 10px/1.2 var(--ax-mono); color: var(--ax-text); }
+#ui:has(.r-wheel:not([hidden])) .hud :is(.h-cross, .h-hit, .h-charge, .h-skull) { visibility: hidden; }
 
 /* =====================================================================  weapon in hand  */
 /* bottom right, one line: slot, magazine, reserve, silhouette; a hair of rounds under it, the name last */
@@ -422,7 +567,7 @@
 .hud .h-ammo-n { font: 900 40px/0.8 var(--ax-display); letter-spacing: 0; color: #fff; text-shadow: var(--axh-ink); }
 .hud .h-ammo-r { padding: 0; font: 900 17px/0.8 var(--ax-display); letter-spacing: 0.02em; color: var(--ax-soft); }
 .hud .h-ammo-r::before { content: none; }
-.hud .h-gun-icon { display: block; width: 96px; height: 23px; fill: #fff; stroke: rgba(11, 12, 13, 0.7); stroke-width: 1.5; paint-order: stroke; opacity: 0.92; }
+.hud .h-gun-icon { display: block; width: 96px; height: 32px; fill: #fff; stroke: rgba(11, 12, 13, 0.7); stroke-width: 1.5; paint-order: stroke; opacity: 0.92; }
 .hud .h-pips { order: 2; height: 3px; margin: 8px 0 0; }
 .hud .h-pips i { height: 3px; background: #fff; }
 .hud .h-pips i.off { background: var(--axh-well); }
@@ -439,7 +584,7 @@
 .hud .h-ammo .h-cue.urgent { background: var(--ax-danger); color: var(--ax-ink); }
 
 /* =====================================================================  ability and supply squares  */
-/* One row of five across two layers: skill, second jump, grenade, bandage, armour kit. A square holds
+/* One row of three across two layers: skill, second jump, grenade. A square holds
    an icon, a count in its corner, a hair of recharge along its foot, and its key underneath. */
 #raid-hud .r-consumables,
 .bh-abil { position: absolute; left: 50%; bottom: calc(36px + var(--sab)); display: block; width: 0; height: var(--axh-slot); transform: none; }
@@ -447,7 +592,7 @@
 .bh-ab {
   --i: 0;
   position: absolute;
-  left: calc((var(--i) - 2.5) * var(--axh-pitch) + (var(--axh-pitch) - var(--axh-slot)) / 2);
+  left: calc((var(--i) - 1.5) * var(--axh-pitch) + (var(--axh-pitch) - var(--axh-slot)) / 2);
   top: 0;
   display: grid;
   place-items: center;
@@ -461,8 +606,6 @@
 }
 .bh-jump { --i: 1; }
 .bh-throw { --i: 2; }
-#raid-hud .r-slot:nth-child(2) { --i: 3; }
-#raid-hud .r-slot:nth-child(3) { --i: 4; }
 #raid-hud .r-slot svg,
 .bh-ab svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter; }
 #raid-hud .r-slot-key,
@@ -539,11 +682,9 @@
 #raid-hud .r-center .r-progress i,
 #raid-hud .r-center.use-medical .r-progress i,
 #raid-hud .r-center.use-armor .r-progress i { background: var(--ax-accent); }
-#raid-hud .r-center.use-throw .r-progress i { background: var(--ax-warn); }
 #raid-hud .r-center .r-progress::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 2px), #131415 calc(5% - 2px) 5%); }
-#raid-hud .r-center.throw-stagger .r-prompt { background: var(--ax-warn); color: var(--ax-ink); }
 #raid-hud .r-toast {
-  top: calc(max(24%, 244px) + 62px);
+  top: calc(max(21%, 206px) + 62px);
   padding: 8px 14px 8px 16px;
   border: 0;
   background: var(--axh-plate);
@@ -575,7 +716,8 @@
 /* =====================================================================  downed  */
 /* the red closes in behind the readouts, never over them */
 .hud { isolation: isolate; }
-.bh-down { background: none; }
+/* The card sits low: a downed player crawls for cover and needs the middle of the view. */
+.bh-down { place-items: end center; padding-bottom: 128px; background: none; }
 .hud:has(.bh-down:not([hidden]))::before {
   content: "";
   position: absolute;
@@ -587,15 +729,16 @@
 .bh-down-card {
   justify-items: stretch;
   gap: 0;
-  width: 340px;
+  width: 300px;
+  margin: 0;
   padding: 0;
   border: 0;
   background: #131415;
 }
 .bh-down-card .bh-k { padding: 9px 14px 8px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); }
 .bh-down-card b {
-  padding: 18px 0 14px;
-  font: 900 96px/0.74 var(--ax-display);
+  padding: 13px 0 10px;
+  font: 900 64px/0.74 var(--ax-display);
   letter-spacing: -0.02em;
   color: var(--ax-danger);
   text-align: center;
@@ -720,7 +863,7 @@
 #raid-hud .inv-kit-slot.active { border-color: var(--ax-line-2); box-shadow: inset 4px 0 0 var(--ax-accent); background: var(--ax-raised); }
 #raid-hud .inv-kit-slot.active .inv-kit-meta > i { display: block; position: absolute; top: 0; right: 0; padding: 4px 5px; background: var(--ax-accent); color: var(--ax-ink); letter-spacing: -0.06em; }
 #raid-hud .inv-kit-weapon { height: 38px; margin: 5px 0 3px; color: var(--ax-text); }
-#raid-hud .inv-kit-weapon svg { width: 96px; height: 34px; }
+#raid-hud .inv-kit-weapon svg { width: 108px; height: 36px; }
 #raid-hud .inv-kit-slot > b { margin-top: 4px; font: 700 14px/1.2 var(--ax-cjk); color: inherit; }
 #raid-hud .inv-kit-slot > small { margin-top: 5px; font: 400 11px/1.2 var(--ax-mono); letter-spacing: -0.02em; color: var(--ax-muted); }
 #raid-hud .inv-kit-slot.empty,
@@ -764,7 +907,7 @@
 #raid-hud .inv-cell-icon { grid-area: c; justify-self: center; width: 100%; height: 28px; }
 #raid-hud .inv-cell-icon svg { width: 28px; height: 25px; stroke-width: 1.8; }
 #raid-hud .inv-cell.kind-weapon .inv-cell-icon { width: 100%; height: 28px; }
-#raid-hud .inv-cell.kind-weapon .inv-cell-icon svg { width: 58px; height: 26px; }
+#raid-hud .inv-cell.kind-weapon .inv-cell-icon svg { width: 72px; height: 24px; }
 #raid-hud .inv-cell-name { grid-area: n; font: 700 12px/1.25 var(--ax-cjk); color: inherit; text-align: left; }
 #raid-hud .inv-cell-tag { grid-area: g; justify-self: start; font: 400 11px/1 var(--ax-mono); letter-spacing: -0.02em; color: var(--ax-muted); white-space: nowrap; }
 #raid-hud .inv-cell-kg { grid-area: w; justify-self: end; font: 400 11px/1 var(--ax-mono); letter-spacing: -0.05em; color: var(--ax-muted); white-space: nowrap; }
@@ -999,11 +1142,8 @@
 }
 .hud.on .h-health,
 .hud.on .h-ammo,
-#raid-hud.on .r-armor,
-#raid-hud.on .r-pack,
+#raid-hud.on .r-vitals,
 #raid-hud.on .r-slot { animation: ax-print-up 0.24s var(--ax-ease-shutter) backwards; }
-#raid-hud.on .r-slot:nth-child(2) { animation-delay: 40ms; }
-#raid-hud.on .r-slot:nth-child(3) { animation-delay: 80ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .hud *,

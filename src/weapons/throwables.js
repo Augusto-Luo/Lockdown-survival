@@ -66,6 +66,7 @@ export function createThrowables(context) {
     frag: new MeshBasicMaterial({ color: 0x3d4a2c }),
   };
   const live = [], flares = [];
+  let serial = 0;
   const forward = new Vector3();
   let blind = 0, blindTotal = 0;
 
@@ -79,11 +80,15 @@ export function createThrowables(context) {
     const mesh = new Mesh(kind === "frag" ? fragGeometry : canGeometry, materials[kind]);
     mesh.position.copy(from);
     root.add(mesh);
+    const vel = launchVelocity({ from, dir, target }, tune);
+    // Roughly where it comes down (flat ground a body's height below the hand, walls ignored):
+    // what a bot runs from while the grenade is still in the air (src/enemies/hunter-bots.js).
+    const aim = target ? target.clone() : from.clone().addScaledVector(vel, (vel.y + Math.sqrt(vel.y ** 2 + 2 * tune.gravity * 1.5)) / tune.gravity).setY(from.y - 1.5);
     live.push({
-      kind, by, mesh, fuse: tune[kind].fuse,
-      pos: from.clone(), vel: launchVelocity({ from, dir, target }, tune), bounces: 0, resting: false, spin: 9,
+      id: ++serial, kind, by, mesh, fuse: tune[kind].fuse, aim,
+      pos: from.clone(), vel, bounces: 0, resting: false, spin: 9,
     });
-    context.events.emit("throwable:thrown", { kind, by });
+    context.events.emit("throwable:thrown", { kind, by, from, aim });
     return true;
   }
 
@@ -100,8 +105,12 @@ export function createThrowables(context) {
     flare(origin, 0xffffff, 3.2, 0.22);
     const now = context.time?.t ?? 0;
     const [least, most] = tune.flashbang.botBlind;
+    // The garrison knows its own flashbangs are coming and looks away.
+    const roster = context.raid?.roster, own = roster?.get(grenade.by);
+    const garrison = own?.kind === "garrison";
     for (const enemy of context.enemies?.list || []) {
       if (!enemy.alive) continue;
+      if (garrison && roster.get(enemy.hunt?.id)?.kind === "garrison") continue;
       const head = aim.copy(enemy.pos).setY(enemy.pos.y + 1.5);
       const distance = head.distanceTo(origin);
       if (distance > tune.flashbang.radius || !clearTo(origin, head)) continue;
@@ -179,6 +188,8 @@ export function createThrowables(context) {
   return {
     toss, update, reset,
     get live() { return live.length; },
+    // the grenades in the air or on the ground right now: { id, kind, by, pos, aim, resting, fuse }
+    get grenades() { return live; },
     // 0..1: how white the player's screen should be right now (full, then a fade over the last second and a half).
     get blind() { return blind <= 0 ? 0 : Math.min(1, blind / Math.min(1.5, blindTotal)); },
     get blindSeconds() { return blind; },

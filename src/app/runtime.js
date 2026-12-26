@@ -59,6 +59,7 @@ async function startGame() {
       dt: 0,
       frame: 0,
       real: 0,
+      hold: 0, // seconds of hit-stop left
     },
     quality: chooseQuality(params.q || (params.shot ? "test" : "")),
   };
@@ -394,6 +395,13 @@ async function startGame() {
       systemTiming[h] = performance.now() - start;
     };
   updateSystem.err = {};
+  // Hit-stop: the player's takedown (src/raid/raid.js) holds the simulation for a few frames.
+  // Seconds of real time per kind, never more than `cap` in a row; `scale` is how slowly time runs.
+  const HIT_STOP = { down: 0.05, kill: 0.075, major: 0.12, cap: 0.14, scale: 0.04 };
+  context.events.on("player:takedown", ({ kind, major } = {}) => {
+    const seconds = major ? HIT_STOP.major : HIT_STOP[kind] || 0;
+    context.time.hold = Math.min(HIT_STOP.cap, Math.max(context.time.hold, seconds));
+  });
   const frame = () => {
       let h = performance.now(),
         f = (h - previousFrameTime) / 1e3;
@@ -406,7 +414,13 @@ async function startGame() {
         if (frameHistory.length > 600) frameHistory.shift();
       }
       let p = Math.min(f, 0.05);
-      (params.dt && (p = +params.dt),
+      params.dt && (p = +params.dt);
+      // hit-stop: the world all but stands still; the mouse still turns the view
+      if (context.time.hold > 0) {
+        context.time.hold = Math.max(0, context.time.hold - f);
+        p *= HIT_STOP.scale;
+      }
+      (
         (context.time.dt = p),
         (context.time.t += p),
         (context.time.real = h / 1e3),

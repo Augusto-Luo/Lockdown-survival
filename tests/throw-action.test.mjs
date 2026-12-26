@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { THROW_PHASE_NAMES, createThrowAction, throwTimeline } from "../src/weapons/throw-action.js";
+import { COCK_SHARE, throwPhaseTime, throwPose } from "../src/weapons/throw-view.js";
 
 const motion = BOUNTY.throwables.motion;
 
@@ -12,14 +13,14 @@ test("a throw has a wind-up, a stagger after release and a recovery before the g
   assert.ok(motion.stagger >= 0.15 && motion.recovery >= 0.3);
   assert.ok(Math.abs(flash.total - (flash.windup + flash.stagger + flash.recovery)) < 1e-9);
   assert.ok(frag.total >= 1 && frag.total <= 1.3, `frag throw lasts ${frag.total} s`);
-  // the legs slow the most in the stagger right after release
-  assert.ok(motion.move.stagger < motion.move.windup && motion.move.windup < motion.move.recovery && motion.move.recovery < 1);
+  // a throw costs the legs nothing: no speed scale, no sprint or jump lock
+  assert.equal(motion.move, undefined);
+  assert.equal(createThrowAction().motion, undefined);
   for (const phase of ["windup", "stagger", "recovery"]) assert.ok(THROW_PHASE_NAMES[phase]);
 });
 
 test("the grenade leaves the hand exactly once, at the end of the wind-up, and phases follow in order", () => {
   const action = createThrowAction();
-  assert.equal(action.motion, null);
   assert.ok(action.begin("frag"));
   assert.equal(action.begin("flashbang"), null, "one throw at a time");
   const timeline = throwTimeline("frag");
@@ -36,9 +37,6 @@ test("the grenade leaves the hand exactly once, at the end of the wind-up, and p
     }
     if (action.active) {
       if (seen.at(-1) !== action.phase) seen.push(action.phase);
-      assert.equal(action.motion.sprint, false);
-      assert.equal(action.motion.jump, false);
-      assert.equal(action.motion.speed, motion.move[action.phase]);
     }
     if (out.done) doneAt = t;
   }
@@ -66,4 +64,32 @@ test("a long frame can release and finish together; cancelling keeps an unthrown
   action.update(throwTimeline("frag").windup + 0.01);
   assert.equal(action.phase, "stagger");
   assert.equal(action.cancel(), null, "already thrown: nothing to give back");
+});
+
+test("the throwing arm comes up, whips forward to its furthest reach at release and drops away", () => {
+  const rest = throwPose("windup", 0), cocked = throwPose("windup", COCK_SHARE), release = throwPose("windup", 1);
+  const follow = throwPose("stagger", 1), away = throwPose("recovery", 1);
+  assert.ok(cocked.hand[1] > rest.hand[1] + 0.4, "the hand rises beside the head");
+  assert.ok(release.hand[2] < cocked.hand[2] - 0.2, "then travels forward");
+  assert.ok(follow.hand[1] < release.hand[1] - 0.2, "and follows through downwards");
+  assert.deepEqual(away.hand, rest.hand, "it ends where it started, out of view");
+  assert.deepEqual(away.view, [0, 0, 0], "the view is level again");
+  assert.ok(cocked.view[0] > 0 && release.view[0] < -0.03, "the view leans back, then snaps down with the throw");
+  // the whip accelerates into the release: its last tenth covers far more ground than its first
+  const travel = (from, to) => {
+    const a = throwPose("windup", from), b = throwPose("windup", to);
+    return Math.hypot(...a.hand.map((v, i) => v - b.hand[i]));
+  };
+  const tenth = (1 - COCK_SHARE) / 10;
+  assert.ok(travel(1 - tenth, 1) > travel(COCK_SHARE, COCK_SHARE + tenth) * 20);
+  assert.equal(throwPose("windup", 0.5).held, true, "the grenade is in the hand until release");
+  assert.equal(throwPose("stagger", 0).held, false);
+
+  const action = createThrowAction();
+  action.begin("frag");
+  action.update(throwTimeline("frag").windup / 2);
+  assert.ok(Math.abs(throwPhaseTime(action.current) - 0.5) < 1e-9);
+  action.update(throwTimeline("frag").windup / 2 + motion.stagger / 2);
+  assert.equal(action.phase, "stagger");
+  assert.ok(Math.abs(throwPhaseTime(action.current) - 0.5) < 1e-6);
 });

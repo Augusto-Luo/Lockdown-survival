@@ -1,6 +1,7 @@
 // The player's grenade throw as a timeline: wind-up, release, stagger, recovery. Pure: the raid
-// flow advances it every frame, tosses the grenade on the release frame and reads the phase to
-// lock the gun and slow the legs. Numbers in BOUNTY.throwables.motion.
+// flow advances it every frame, tosses the grenade on the release frame and keeps the gun down
+// until it ends; the arm that does it is drawn by throw-view.js. The legs are left alone: a throw
+// costs no speed and can be made at a sprint or in the air. Numbers in BOUNTY.throwables.motion.
 import { BOUNTY } from "../match/bounty-config.js";
 
 export const THROW_PHASES = ["windup", "stagger", "recovery"];
@@ -25,13 +26,8 @@ export function createThrowAction(motion = BOUNTY.throwables.motion) {
     get current() { return current; },
     get active() { return Boolean(current); },
     get phase() { return current?.phase || null; },
-    // 0..1 through the whole throw, for a HUD bar.
+    // 0..1 through the whole throw.
     get progress() { return current ? Math.min(1, current.t / current.timeline.total) : 0; },
-    // What the legs may do right now.
-    get motion() {
-      if (!current) return null;
-      return { speed: motion.move[current.phase] ?? 1, sprint: false, jump: false };
-    },
     begin(kind) {
       if (current || !kind) return null;
       const timeline = throwTimeline(kind, motion);
