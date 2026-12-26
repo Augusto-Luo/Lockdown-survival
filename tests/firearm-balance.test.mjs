@@ -74,9 +74,11 @@ test("near and far body TTK, weak hits, reloads and penetration keep distinct ro
   assert.ok(t("m77", "heavy") > 0.7 && t("m77", "heavy") < 1);
   assert.ok(t("m77", "boss") >= 1.8 && t("m77", "boss") <= 2.3);
   assert.ok(t("m77", "guard", 8, "weak") < t("m77", "guard") / 2);
+  // the double: one barrel up close, both at range, and a reload in the middle of anything bigger
   assert.equal(t("wstr", "raider"), 0);
-  assert.ok(t("wstr", "raider", 35) > 2);
-  assert.equal(t("wstr", "raider", 41), Infinity);
+  assert.ok(Math.abs(t("wstr", "raider", 35) - 60 / guns.wstr.rpm) < 1e-6);
+  assert.ok(t("wstr", "heavy", 35) > guns.wstr.reloadEmptyT);
+  assert.equal(t("wstr", "raider", guns.wstr.range + 1), Infinity);
   assert.equal(t("longshot", "raider", 75), 0);
   assert.ok(t("bully", "raider") < t("m77", "raider"));
   assert.ok(t("bully", "raider", 60) > t("m77", "raider", 60));

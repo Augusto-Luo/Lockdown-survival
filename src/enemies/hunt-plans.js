@@ -1,5 +1,6 @@
 import { Vector3 } from "../vendor/three-r180.js";
 import { groundPoint } from "./tactical-navigation.js";
+import { combatBound } from "./hunt-evasion.js";
 import { nearestTo } from "./hunt-navigation.js";
 import { behindGates } from "../match/gates.js";
 import { offSegment } from "../match/sites.js";
@@ -164,6 +165,13 @@ function combatMove(enemy, objective) {
   const role = match.config.archetypes[enemy.hunter.archetype], d = enemy.pos.distanceTo(target.pos);
   const elite = eliteBody(target);
   const engage = elite ? ELITE_ENGAGE[enemy.hunter.archetype] || role.engage : role.engage;
+  // Keep the muzzle on the threat while stepping across its aim. Under fire the
+  // shotgun closes diagonally and the marksman opens the gap instead.
+  if (!enemy.hunt.distant && !target.downed && (target.hunt?.target === enemy ||
+      match.rules.state.time < enemy.hunt.threatUntil || enemy.reloadLeft > 0)) {
+    const bound = combatBound(enemy, target, engage);
+    if (bound) return go(objective.plan, bound.pos, bound.speed);
+  }
   if (enemy.hunter.archetype === "sentinel") {
     if (d < role.retreatWithin || d < engage[0] || d > engage[1])
       return holdPost(enemy, objective.plan, target.pos, (engage[0] + engage[1]) / 2);
@@ -364,7 +372,9 @@ function forage(enemy, lead, goal) {
 
 export function hunterPlan(enemy, team, state) {
   const { match, companion, id } = enemy.hunt;
-  if (companion) return companionPlan(enemy, state);
+  // The player's own bots stay with the player, down or up. Once the player is dead they work the
+  // contract like any other team: the match goes on, and the player may be watching it.
+  if (companion && match.rules.statusOf("player") !== "dead") return companionPlan(enemy, state);
   const { plan, runner, down, reviver, carrier, key, view, item, ground, regroup } = state;
   const lead = runner?.id === id, sentinel = enemy.hunter.archetype === "sentinel";
   // Losing to the surface garrison, a bot breaks off. Not the carrier (stopping costs more than
@@ -420,15 +430,50 @@ export function hunterPlan(enemy, team, state) {
   return combatMove(enemy, objective);
 }
 
+// The nearest spot within the squad's ground that the shooter cannot see, kept for the whole duck.
+function duck(enemy, threat) {
+  const hunt = enemy.hunt, { match, anchor, leash } = hunt;
+  if (hunt.duck?.until === hunt.duckUntil) return hunt.duck.pos;
+  const eye = point(threat.eye || threat.pos);
+  if (!threat.eye) eye.y += 1.4;
+  const squad = match.roster.list.filter(({ body }) => body !== enemy && body.alive && body.squadId === enemy.squadId)
+    .map(({ body }) => body.hunt?.duck?.pos || body.pos);
+  let best = null, score = Infinity;
+  for (const reach of [3, 5.5, 8]) {
+    for (let i = 0; i < 8; i++) {
+      const raw = new Vector3(enemy.pos.x + Math.cos(i * Math.PI / 4) * reach, enemy.pos.y, enemy.pos.z + Math.sin(i * Math.PI / 4) * reach);
+      const station = groundPoint(match.physics, enemy.pos, raw, 1.5);
+      if (!station || station.distanceToSquared(anchor) > leash ** 2) continue;
+      const head = station.clone();
+      head.y += 1.4;
+      if (match.physics.lineOfSight(eye, head)) continue;
+      const cost = station.distanceTo(enemy.pos) + crowding(station, squad);
+      if (cost < score) { best = station; score = cost; }
+    }
+    if (best) break;
+  }
+  hunt.duck = { pos: best, until: hunt.duckUntil };
+  return best;
+}
+
 export function guardPlan(enemy) {
   const hunt = enemy.hunt, { target, match, anchor, leash } = hunt;
   hunt.returning = enemy.pos.distanceToSquared(anchor) > (leash - 2) ** 2;
   if (hunt.returning) return go("return", anchor, 3);
   if (target) {
+    // Shot from beyond its watch (enemies.js `alarm`): out of the shooter's sight first.
+    if (match.rules.state.time < (hunt.duckUntil || 0)) {
+      const spot = duck(enemy, target);
+      if (spot) return go("guard", spot, 3);
+    }
     const flank = enemy.squadOrder === "flank" && enemy.squadGoal;
     const goal = flank || (enemy.pos.distanceToSquared(target.pos) > (enemy.fireRange * 0.85) ** 2 ? target.pos : null);
     return go("guard", goal && goal.distanceToSquared(anchor) < leash ** 2 ? goal : null, 2.2);
   }
+  // Still on alarm with the shooter out of view: back out to where the shot found it, facing that way.
+  const alarm = enemy.alarm;
+  if (alarm && match.rules.state.time >= (hunt.duckUntil || 0))
+    return go("guard", enemy.pos.distanceToSquared(alarm.post) > 1 ? alarm.post : null, 2.2, { watch: point(alarm.by.pos) });
   if (hunt.destination && enemy.pos.distanceToSquared(hunt.destination) > 1 && hunt.plan === "patrol") return go("patrol", hunt.destination, 0.95);
   if (match.rules.state.time < (hunt.nextPatrol || 0)) return go("patrol", null, 0);
   hunt.nextPatrol = match.rules.state.time + 6 + match.rng() * 6;

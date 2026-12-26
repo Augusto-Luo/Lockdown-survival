@@ -13,7 +13,7 @@ import {
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "../vendor/meshopt_decoder.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { castsNoShadowName } from "../campus-weather/material-kinds.js";
+import { castsNoShadowName, isGroundName } from "../campus-weather/material-kinds.js";
 import { sunReach } from "./sun-reach.js";
 import { carveGeometry } from "./map-cuts.js";
 import { decodeBallistic } from "./ballistic-data.js";
@@ -624,6 +624,69 @@ export function buildShadowProxies(root) {
   return proxies;
 }
 
+// The bunker and its shafts were built from the plain kit paints, and nothing told the renderer they
+// are indoors. Two things set them apart from the buildings above ground:
+//  - every building went through the material recipe (tools/map/recipe.py) and carries its panel
+//    detail map, 2 m panels with seams and rivets at 4 m a tile; the underground was flat colour.
+//    The same map goes on here, projected in the hall's own frame since these batches have no UVs
+//    for it, with the recipe's weather profile; the floor is also sealed (less rough).
+//  - the sealed hall was lit by the sky: its ambient light and its reflections came from the scene's
+//    environment. Its materials are marked `interior`, so the renderer gives them the probe it
+//    captures in the hall: the strip lights colour the room and show in the floor, the way the wet
+//    street shows the sky (the weather shader reads `hallLight`).
+// Batches share materials with the surface (the diet merged them), so the underground gets copies,
+// one set for the hall and one for the shafts, which stay under the sky. Lights are left alone.
+function finishBunker(root, textures, hallFrame, hallAcross) {
+  const detail = [...textures].find((texture) => texture.name === "panel_detail.png");
+  if (!hallFrame || !detail) return 0;
+  const copies = { hall: new Map(), shaft: new Map() };
+  const finish = (material, hall) => {
+    if (!material.isMeshStandardMaterial) return material;
+    if (material.emissiveIntensity > 1 && material.emissive.getHex() !== 0) return material;
+    const plain = !material.map;
+    const ground = isGroundName(material.name);
+    if (!plain && !hall) return material;
+    const set = hall ? copies.hall : copies.shaft;
+    let copy = set.get(material);
+    if (!copy) {
+      copy = material.clone();
+      copy.name = material.name; // the weather pass sorts materials by name
+      copy.userData = { ...material.userData };
+      if (plain) {
+        copy.userData.weatherProfile = "recipe";
+        copy.userData.panelDetail = {
+          map: detail,
+          axis: hallFrame.axis,
+          across: hallAcross,
+          tile: 4,
+          // the sealed floor: a broad sheen, never a mirror. One probe has no parallax, and a sharp
+          // reflection of it would put the lights in the wrong place.
+          gloss: ground ? 0.8 : 1,
+          rough: ground ? 0.5 : 0,
+        };
+      }
+      if (hall) {
+        copy.userData.interior = true;
+        copy.userData.keepEnvIntensity = true;
+        // [how much of the probe's colour the ambient light keeps, ambient gain, reflection gain,
+        // how much colour the reflection keeps]: one probe stands for the whole hall, so its
+        // ambient is mostly neutral, or a room far from the acid strips would still be lit acid.
+        copy.userData.hallLight = ground ? [0.35, 1, 0.38, 0.4] : [0.35, 1.5, 1, 1];
+      }
+      set.set(material, copy);
+    }
+    return copy;
+  };
+  root.traverse((object) => {
+    if (!object.isMesh || !/^play[hu]/.test(object.name)) return;
+    const hall = object.name.startsWith("playh");
+    object.material = Array.isArray(object.material)
+      ? object.material.map((material) => finish(material, hall))
+      : finish(object.material, hall);
+  });
+  return copies.hall.size + copies.shaft.size;
+}
+
 export function addCampusOriginalSolids(mapConfig) {
   const solids = [{
     id: "original-north-green-block",
@@ -783,6 +846,7 @@ export async function createCampusLevel(context) {
       } else if (!object.name.startsWith("playu")) surfaceMeshes.push(object);
     });
   stats.hallMeshes = hallMeshes.length;
+  stats.bunkerFinishes = finishBunker(root, textures, hallFrame, hallAcross);
   // Outside `root`: nothing that walks the level's meshes (weather materials, visibility) sees them.
   const shadowProxies = buildShadowProxies(root);
   context.scene.add(shadowProxies);

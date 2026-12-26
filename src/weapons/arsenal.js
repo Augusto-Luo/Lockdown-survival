@@ -33,6 +33,7 @@ export const ARSENAL = [
     reloadT: 2.1,
     reloadEmptyT: 2.72,
     adsTime: 0.2,
+    zoom: 1.55,
     moveScale: 0.98,
     adsMoveScale: 0.92,
     switchTime: 0.43,
@@ -78,6 +79,7 @@ export const ARSENAL = [
     reloadT: 3.05,
     reloadEmptyT: 3.85,
     adsTime: 0.38,
+    zoom: 3.2,
     moveScale: 0.84,
     adsMoveScale: 0.66,
     switchTime: 0.68,
@@ -102,7 +104,6 @@ export const ARSENAL = [
     boltParts: ["variant_charging_handle", "a_frame_default_bolt"],
     eject: [0.02, 0.3661, 0.0299],
     sightZ: 0.126,
-    zoom: 3.2,
     // Real eye relief behind the rear lens cap, not inside the optic housing.
     adsZ: -0.18,
   },
@@ -125,6 +126,7 @@ export const ARSENAL = [
     reloadT: 1.55,
     reloadEmptyT: 2.05,
     adsTime: 0.13,
+    zoom: 1.25,
     moveScale: 1.05,
     adsMoveScale: 1.1,
     switchTime: 0.32,
@@ -171,6 +173,7 @@ export const ARSENAL = [
     reloadT: 1.65,
     reloadEmptyT: 2.18,
     adsTime: 0.11,
+    zoom: 1.35,
     moveScale: 1.08,
     adsMoveScale: 1.16,
     switchTime: 0.25,
@@ -219,6 +222,7 @@ export const ARSENAL = [
     reloadT: 2.28,
     reloadEmptyT: 2.9,
     adsTime: 0.24,
+    zoom: 2,
     moveScale: 0.94,
     adsMoveScale: 0.86,
     switchTime: 0.48,
@@ -251,20 +255,28 @@ export const ARSENAL = [
     url: "/weapons/WSTR_Combat_Shotgun.glb",
     length: 0.85,
     auto: false,
-    boltAction: true,
+    // A break-action double: two barrels side by side, one shell in each and nothing to work
+    // between them, so the second follows the first as fast as the trigger. Then the barrels drop,
+    // the spent cases come out and fresh shells go in by hand (`reloadT` with one barrel fired,
+    // `reloadEmptyT` with both).
+    reloadStyle: "break",
+    breakParts: ["Barrel_low", "BarrelConnect_low", "TopCase_low", "InnerGrip_low", "FrontGrip_low", "FrontGripConnect_low", "ModConnect_low", "ModConnectTab_low"],
+    hinge: [0, 0.1219, 0.0897],
+    breakAngle: 0.56,
     pellets: 8,
-    rpm: 76,
-    damage: 19,
+    rpm: 190,
+    damage: 24,
     headshot: 1.25,
     penetration: 0.07,
-    falloff: { start: 8, end: 28, min: 0.22 },
-    magSize: 5,
-    reserve: 5,
-    ammoPerPack: 5,
-    range: 40,
-    reloadT: 2.75,
-    reloadEmptyT: 3.4,
+    falloff: { start: 14, end: 42, min: 0.35 },
+    magSize: 2,
+    reserve: 10,
+    ammoPerPack: 6,
+    range: 55,
+    reloadT: 1.9,
+    reloadEmptyT: 2.3,
     adsTime: 0.21,
+    zoom: 1.15,
     moveScale: 0.94,
     adsMoveScale: 0.91,
     switchTime: 0.49,
@@ -278,17 +290,18 @@ export const ARSENAL = [
     bloom: 0.58,
     spreadHip: 1.6,
     spreadAds: 2.0,
-    pelletCone: 0.024,
+    pelletCone: 0.018,
     pitch: 0.6,
     gain: 1.32,
     grip: [0, 0.36, -0.02],
     muzzle: [0, -0.5485, 0.1658],
     fore: [0, -0.16, 0.06],
-    mag: [0, 0.05, 0.08],
+    // `mag` is the breech, where the shells go in and the cases come out.
+    mag: [0, 0.15, 0.165],
     magParts: [],
     bolt: [0, -0.16, 0.0837],
-    boltParts: ["FrontGrip_low", "FrontGripConnect_low"],
-    eject: [0.03, 0.1, 0.16],
+    boltParts: [],
+    eject: [0, 0.17, 0.17],
     sightZ: 0.23,
     adsZ: -0.22,
     hipY: -0.1,
@@ -319,6 +332,7 @@ export const ARSENAL = [
     reloadT: 3.05,
     reloadEmptyT: 3.85,
     adsTime: 0.34,
+    zoom: 2.6,
     moveScale: 0.83,
     adsMoveScale: 0.7,
     switchTime: 0.64,
@@ -371,6 +385,7 @@ export const ARSENAL = [
     reloadT: 2.47,
     reloadEmptyT: 3.1,
     adsTime: 0.27,
+    zoom: 1.75,
     moveScale: 0.91,
     adsMoveScale: 0.8,
     switchTime: 0.54,
@@ -444,10 +459,32 @@ export function weaponUrl(def) {
   return new URL(`${import.meta.env?.BASE_URL || "./"}${def.url.replace(/^\//, "")}`, document.baseURI).href;
 }
 
+// Rigid GLBs can share geometry, textures and materials. Each lobby seat and the
+// first-person rig need their own hierarchy (magazine, bolt, live optic and pose).
+// Keep only the source scene, not the GLTF parser or the downloaded bytes.
+const weaponSources = new Map();
+
+export function hasWeaponSource(def) {
+  return weaponSources.has(weaponUrl(def));
+}
+
+function weaponSource(def) {
+  const url = weaponUrl(def);
+  if (!weaponSources.has(url)) {
+    const source = loadBuffer(url)
+      .then((bytes) => new GLTFLoader().parseAsync(bytes, ""))
+      .then((gltf) => gltf.scene)
+      .catch((error) => {
+        weaponSources.delete(url); // a later refresh / deployment can retry
+        throw error;
+      });
+    weaponSources.set(url, source);
+  }
+  return weaponSources.get(url);
+}
+
 async function loadGLB(def) {
-  // a download started ahead of time (src/app/preload.js) is picked up here
-  const gltf = await new GLTFLoader().parseAsync(await loadBuffer(weaponUrl(def)), "");
-  const scene = gltf.scene;
+  const scene = (await weaponSource(def)).clone(true);
   scene.rotation.y = Math.PI;
 
   const box = new Box3().setFromObject(scene);
@@ -479,6 +516,16 @@ async function loadGLB(def) {
   };
   const mag = detach(collect(def.magParts));
   const bolt = detach(collect(def.boltParts));
+  // A break-action's barrels (and what rides on them) swing about the hinge pin: a group there.
+  let breech = null;
+  if (def.breakParts?.length) {
+    breech = new Group();
+    breech.name = "breech";
+    breech.position.fromArray(anchor(def.hinge, scale));
+    inner.add(breech);
+    inner.updateMatrixWorld(true);
+    for (const mesh of collect(def.breakParts)) breech.attach(mesh);
+  }
   const scopeMaterial =
     def.scopeNode || def.id === "longshot" ? applyScopeGlass(outer, def.scopeNode) : null;
   let adsCenter = scopeMaterial?.userData.adsCenter || null;
@@ -503,15 +550,16 @@ async function loadGLB(def) {
       obj.frustumCulled = false;
     }
   });
-  return { group: outer, mag, bolt, scale, scopeMaterial, adsCenter };
+  return { group: outer, mag, bolt, breech, scale, scopeMaterial, adsCenter };
 }
 
-export async function buildWeaponModel(def) {
+export async function buildWeaponModel(def, { allowProxy = true } = {}) {
   let built = null;
-  if (typeof window !== "undefined" && typeof document !== "undefined") {
+  if (!allowProxy || (typeof window !== "undefined" && typeof document !== "undefined")) {
     try {
       built = await loadGLB(def);
     } catch (error) {
+      if (!allowProxy) throw error;
       console.warn(`[weapon] ${def.id}: GLB unavailable, using proxy (${error && error.message})`);
     }
   }
@@ -526,6 +574,7 @@ export async function buildWeaponModel(def) {
     root: built.group,
     mag: built.mag,
     bolt: built.bolt,
+    breech: built.breech || null,
     scopeMaterial: built.scopeMaterial || null,
     adsCenter: built.adsCenter || null,
     anchors: {

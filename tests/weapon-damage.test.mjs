@@ -26,7 +26,8 @@ test("only the shotgun, Longshot and a full ZEUS charge drop an unarmoured scav 
   const shotgun = ARSENAL.find((def) => def.id === "wstr");
   const raider = applyEnemyDifficulty({}, "raider");
   assert.ok(absorbEnemyDamage(raider, { amount: volleyDamage(shotgun), penetration: shotgun.penetration }).damage >= raider.hp);
-  assert.ok(volleyDamage(shotgun, 25) < scav.hp);
+  assert.ok(volleyDamage(shotgun, 25) >= scav.hp, "one barrel still does it at 25 m");
+  assert.ok(volleyDamage(shotgun, shotgun.falloff.end) < scav.hp);
 });
 
 test("the real combat path applies SMG falloff at the ray hit distance", () => {

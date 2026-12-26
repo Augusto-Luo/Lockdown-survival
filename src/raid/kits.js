@@ -17,10 +17,12 @@ export const KITS = [
     id: "breacher",
     name: "突破",
     code: "BREACHER",
-    primary: "wstr",
+    // The shotgun is a field find (two shells and a long reload are no gun to walk in with); the
+    // breacher goes in behind its plates with the heavy pistol, the quickest gun to bring up.
+    primary: "magnum",
     armor: "vest_2",
-    supplies: [{ id: "bandage", qty: 1 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }],
-    description: "T2 WSTR 霰弹枪、战术护甲、修甲包和两颗闪光弹。最耐打也最重，冲据点、守撤离点。",
+    supplies: [{ id: "bandage", qty: 1 }, { id: "ammo_pack", qty: 2 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }],
+    description: "T1 MAGNUM 重型手枪、战术护甲、两包弹药、修甲包和两颗闪光弹。最耐打，出枪最快，冲据点、守撤离点。",
   },
   {
     id: "recon",
@@ -34,7 +36,7 @@ export const KITS = [
 ];
 
 // A kit's primary goes in with this many times the reserve the gun carries by itself
-// (ARSENAL[*].reserve, one magazine's worth): two spare magazines. A gun found in the field still
+// (ARSENAL[*].reserve, one magazine's worth for the guns kits issue): two spare magazines. A gun found in the field still
 // comes with one.
 export const KIT_RESERVE = 2;
 

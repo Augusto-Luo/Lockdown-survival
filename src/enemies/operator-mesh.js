@@ -10,6 +10,7 @@
 // Operator coordinates: +X forward, +Y up, +Z anatomical right.
 import { MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Sphere, Vector3 } from "../vendor/three-r180.js";
 import { OPERATOR_SPECS, buildOperator } from "./bodies/operator-body.js";
+import { TEAM_COLORS, isHound } from "./bodies/operator-palette.js";
 import { ROBOT_SPECS, buildRobot } from "./bodies/robot-body.js";
 import { ShapeBuilder, tintTeam } from "./bodies/shape-builder.js";
 
@@ -30,7 +31,7 @@ export const HUNTER_STYLES = Object.freeze({ vanguard: "vanguard", sentinel: "se
 // any call that takes a team also takes a plain 0xRRGGBB number.
 // alpha and hounds are the two squads of a match (the lobby reads the same values, see
 // ui/squad-colours.js); bravo is the showcase's second colour.
-export const TEAM_COLORS = { alpha: 0x00d1e0, hounds: 0xff6a1a, bravo: 0xff6a1a };
+export { TEAM_COLORS };
 
 export function setTeamColor(teamId, hex) {
   TEAM_COLORS[teamId] = hex;
@@ -47,24 +48,25 @@ const bodyCache = new Map();
 // Geometry for a style, built once and cached. Operators carry team marks
 // (armbands, shoulder patches, helmet stripe, lit markers): `team` is a team id
 // from TEAM_COLORS or a 0xRRGGBB colour and defaults to the style's accent.
-// Variants of one style share every buffer except colour. Robots ignore it.
+// Within each uniform all tints share every buffer except colour. Robots ignore teams.
 export function buildOperatorGeometry(styleId = "raider", team = null) {
   const id = OPERATOR_STYLES[styleId] ? styleId : "raider";
   const style = OPERATOR_STYLES[id];
-  let base = bodyCache.get(id);
+  const outfit = style.family === "operator" && isHound(team) ? `${id}:hound` : id;
+  let base = bodyCache.get(outfit);
   if (!base) {
     const b = new ShapeBuilder(true);
     if (style.family === "robot") buildRobot(b, style.spec);
-    else buildOperator(b, style.spec);
+    else buildOperator(b, style.spec, team);
     base = b.build();
     // Fixed culling volume: covers every pose including a body lying on the ground.
     base.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.9);
     base.userData.style = id;
-    bodyCache.set(id, base);
+    bodyCache.set(outfit, base);
   }
   if (!base.userData.teamMask) return base;
   const hex = teamColor(team) ?? style.accent;
-  const key = `${id}|${hex}`;
+  const key = `${outfit}|${hex}`;
   let tinted = bodyCache.get(key);
   if (!tinted) {
     tinted = tintTeam(base, hex);
@@ -79,6 +81,7 @@ const RIFLE_SPECS = Object.freeze({
   m77: { length: 0.98, body: 0.34, guard: 0.26, barrel: 0.2, barrelR: 0.011, stock: 0.17, mag: 0.15, pump: 0 },
   bully: { length: 0.62, body: 0.26, guard: 0.12, barrel: 0.09, barrelR: 0.013, stock: 0.1, mag: 0.19, pump: 0 },
   wstr: { length: 0.92, body: 0.3, guard: 0.22, barrel: 0.24, barrelR: 0.019, stock: 0.16, mag: 0, pump: 1 },
+  magnum: { length: 0.45, body: 0.2, guard: 0.07, barrel: 0.1, barrelR: 0.016, stock: 0, mag: 0, pump: 0 },
 });
 const rifleCache = new Map();
 
@@ -87,7 +90,7 @@ export function buildRifleGeometry(weaponId = "m77") {
   if (rifleCache.has(id)) return rifleCache.get(id);
   const spec = RIFLE_SPECS[id];
   const b = new ShapeBuilder(false);
-  const metal = 0x20262c, dark = 0x101316, accent = 0xb4ff33;
+  const metal = 0x414b53, dark = 0x1a2026, grip = spec.pump ? 0x805133 : 0x2c353d;
   const y = 0.085;
   const bodyFront = -spec.body * 0.62;
   const guardFront = bodyFront - spec.guard;
@@ -95,11 +98,13 @@ export function buildRifleGeometry(weaponId = "m77") {
   b.box(0, y, bodyFront / 2 + spec.body * 0.19, 0.05, 0.085, spec.body, 0, metal);
   b.box(0, y - 0.005, bodyFront - spec.guard / 2, 0.044, 0.06, spec.guard, 0, dark);
   b.prism([0, y + 0.005, guardFront], [0, y + 0.005, muzzleZ], spec.barrelR, spec.barrelR, 5, 0, metal);
-  b.box(0, y - 0.012, spec.body * 0.38 + spec.stock / 2, 0.036, 0.075, spec.stock, 0, dark, 0, [1, 0.8]);
+  if (spec.stock) b.box(0, y - 0.012, spec.body * 0.38 + spec.stock / 2, 0.036, 0.075, spec.stock, 0, grip, 0, [1, 0.8]);
   b.box(0, -0.04, 0.012, 0.034, 0.11, 0.045, 0, dark);
-  b.box(0, y + 0.058, bodyFront / 2 + 0.03, 0.018, 0.026, spec.body * 0.5, 0, accent, 1.2);
+  b.box(0, y + 0.058, -0.039, 0.037, 0.035, 0.087, 0, dark);
+  b.box(0, y + 0.058, -0.072, 0.04, 0.022, 0.012, 0, 0xb4ff33, 0.65);
+  b.prism([0, y + 0.005, muzzleZ + 0.06], [0, y + 0.005, muzzleZ - 0.018], 0.024, 0.023, 5, 0, dark);
   if (spec.mag) b.box(0, y - 0.04 - spec.mag / 2, bodyFront + 0.07, 0.03, spec.mag, 0.058, 0, dark);
-  if (spec.pump) b.box(0, y - 0.04, bodyFront - spec.guard * 0.55, 0.052, 0.045, spec.guard * 0.6, 0, metal);
+  if (spec.pump) b.box(0, y - 0.04, bodyFront - spec.guard * 0.55, 0.052, 0.045, spec.guard * 0.6, 0, grip);
   const geometry = b.build();
   geometry.userData.anchors = {
     muzzle: [0, y + 0.005, muzzleZ - 0.02],
@@ -153,8 +158,10 @@ export function operatorDepthMaterial() {
   return (skinDepth ||= new MeshDepthMaterial({ depthPacking: RGBADepthPacking }));
 }
 
-// Builds every body style ahead of time (about 70 ms for the twelve of them), so that the first
-// fighter of a grade or class to wake up in a match does not build its mesh in the middle of a frame.
+// Prewarm both uniforms so a seat change never builds a body mid-match.
 export function prewarmBodies() {
-  for (const id of Object.keys(OPERATOR_STYLES)) buildOperatorGeometry(id);
+  for (const [id, style] of Object.entries(OPERATOR_STYLES)) {
+    buildOperatorGeometry(id, "alpha");
+    if (style.family === "operator") buildOperatorGeometry(id, "hounds");
+  }
 }

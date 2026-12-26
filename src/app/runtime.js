@@ -23,7 +23,7 @@ import { createEnemies } from "../enemies/enemies.js";
 import { createHUD } from "../ui/hud.js";
 import { createRaidFlow } from "../raid/raid.js";
 import { createFront } from "../raid/front.js";
-import { ARSENAL, weaponUrl } from "../weapons/arsenal.js";
+import { ARSENAL, hasWeaponSource, weaponUrl } from "../weapons/arsenal.js";
 import { hold, holdInTurn, onProgress, progressOf } from "./preload.js";
 import { campusFiles, createCampusLevel } from "../world/campus-level.js";
 import { createCampusPhysics } from "../world/campus-physics.js";
@@ -101,7 +101,7 @@ async function startGame() {
   // ---------------------------------------------------------------- the world, on demand
   // Everything a match needs and the entrance does not: the map, its physics and weather, effects,
   // the player, weapons, enemies, the HUD and the match itself. Built once, the first time a match
-  // deploys (src/raid/front.js), from files that began downloading in the lobby.
+  // deploys (src/raid/front.js). Only the guns on the lobby stage may already be in memory.
   // report(label, 0..1) is awaited between the pieces, so whoever shows it can draw a frame.
   let front = null,
     world = null;
@@ -117,7 +117,8 @@ async function startGame() {
       before = new Set(ui.children);
     // The network first. The gun is the one the weapon system starts with (context.loadout).
     const gun = ARSENAL.find((entry) => entry.id === context.loadout?.primary) || ARSENAL[0];
-    const files = [...campusFiles(), weaponUrl(gun)];
+    const files = campusFiles();
+    if (!hasWeaponSource(gun)) files.push(weaponUrl(gun));
     const stop = onProgress(() => report("接收战区数据", 0.45 * progressOf(files)));
     try {
       await report("接收战区数据", 0.45 * progressOf(files));
@@ -178,7 +179,7 @@ async function startGame() {
     context.game = flow;
     await report("战区就绪", 1);
     // The other guns, one at a time and quietly: one picked up in the field is then there at once.
-    holdInTurn(ARSENAL.filter((entry) => entry !== gun).map(weaponUrl));
+    holdInTurn(ARSENAL.filter((entry) => entry !== gun && !hasWeaponSource(entry)).map(weaponUrl));
     return flow;
   }
 

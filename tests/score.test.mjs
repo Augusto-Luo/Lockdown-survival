@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BOOT_CUE, MATCH_SCENES, SCENE_MIX, SCORE, SCORE_STEMS, sceneMix } from "../src/audio/score.js";
+import { BOOT_CUE, CHARGE, MATCH_SCENES, SCENE_MIX, SCORE, SCORE_STEMS, sceneMix } from "../src/audio/score.js";
 import { Go } from "../src/audio/library.js";
 import { ao } from "../src/audio/synthesis.js";
 
@@ -54,7 +54,7 @@ test("looting is silent, the chase builds, and a firefight adds rhythm only insi
 });
 
 test("every broadcast and result cue is registered, finite and short", () => {
-  for (const id of ["cue_info", "cue_own", "cue_hot", "cue_hunt", "cue_alarm", "cue_mate_down", "deploy_boot", "complete", "death", "objective"]) {
+  for (const id of ["cue_info", "cue_own", "cue_hot", "cue_hunt", "cue_alarm", "cue_mate_down", "deploy_launch", "deploy_boot", "complete", "death", "objective"]) {
     assert.equal(typeof Go[id]?.gen, "function", `${id} is not registered`);
     const [data] = render(id, 8000);
     assert.ok(data.length / 8000 < 6, `${id} is too long`);
@@ -86,4 +86,32 @@ test("the start-up phrase swells into its stab, breaks up on the way, and fits t
   for (let i = 0; i < size; i++) assert.equal(data[from + size + i], data[from + i]);
   // it ends in silence, not on a step
   assert.ok(rms(BOOT_CUE.seconds - 0.05, BOOT_CUE.seconds) < 0.01);
+});
+
+test("a launch silences the lobby's music and its own loop winds up over four bars", () => {
+  // the lobby's layers are all out: the launch has its own loop, which is not a mixer layer
+  assert.deepEqual(SCENE_MIX.launch, [0, 0, 0, 0, 0]);
+  assert.ok(!MATCH_SCENES.has("launch"));
+  assert.equal(Go.deploy_charge.loop, 1);
+  assert.ok(!Go.deploy_charge.music && !SCORE_STEMS.includes("deploy_charge"));
+  const sr = 16000, channels = render("deploy_charge", sr), seconds = SCORE.bar * CHARGE.bars;
+  assert.equal(channels.length, 2);
+  for (const data of channels) {
+    assert.equal(data.length, Math.round(seconds * sr));
+    assert.ok(data.every(Number.isFinite));
+    const rms = (from, to) => {
+      let sum = 0;
+      const a = Math.round(from * sr), b = Math.round(to * sr);
+      for (let i = a; i < b; i++) sum += data[i] * data[i];
+      return Math.sqrt(sum / (b - a));
+    };
+    // it builds: after the hit on the first beat has rung out, each bar is louder than the last
+    const bars = [0, 1, 2, 3].map((bar) => rms(bar * SCORE.bar + 0.8, (bar + 1) * SCORE.bar - 0.15));
+    assert.ok(bars[1] > bars[0] && bars[2] > bars[1] * 1.1 && bars[3] > bars[2] * 1.1, bars.map((v) => v.toFixed(3)).join(" < "));
+    // and holds its breath before the bar line, where the loop falls onto its first beat again
+    assert.ok(rms(seconds - 0.1, seconds - 0.02) < bars[3] * 0.6);
+    assert.ok(rms(0, 0.12) > bars[0], "the first beat is a hit");
+    // the seam: no step between the last sample and the first
+    assert.ok(Math.abs(data[data.length - 1] - data[0]) < 0.08);
+  }
 });

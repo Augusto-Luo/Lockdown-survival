@@ -19,7 +19,8 @@ import { mergeGeometries } from "../core/geometry.js";
 import { createDroneModel, createWalkerModel } from "./models.js";
 import { WALKER_TUNING, createWalker } from "./walker.js";
 import { DRONE_TUNING, createDrone } from "./drone.js";
-import { loadHumanShells } from "./human-shells.js";
+import { loadHumanShells, syncHumanLook } from "./human-shells.js";
+import { createRobotThreats } from "./bodies/robot-threats.js";
 import { showcaseBodies } from "./bodies/showcase.js";
 import { createSquadTactics } from "./squad-tactics.js";
 
@@ -343,6 +344,38 @@ async function createEnemies(context) {
         h.rally(T.pos, T.rallyRadius || ENEMY_TUNING.rallyRadius,
           Number.isFinite(T.evidenceAt) ? T.lastKnown : T.pos, T);
       },
+      // A squad on a short watch (BOUNTY.elites.reply) answers a hit from beyond it. Everyone in
+      // the squad learns where the shot came from and can see and shoot that far for a while; the
+      // first thing they do with it is get behind something (drone.js `strained`).
+      alarm(T, source) {
+        const tune = T.reply, match = T.hunt?.match;
+        if (!tune || !match || !source?.pos || !T.alive) return;
+        const now = match.rules.state.time;
+        for (const unit of t) {
+          if (!unit.alive || unit.passive || !unit.hunt || unit.reply !== tune || unit.squadId !== T.squadId) continue;
+          const distance = unit.pos.distanceTo(source.pos);
+          // `post`: where it stood when the shot came, to step back out to after the duck.
+          unit.alarm = { by: source, until: now + tune.time, end: now + tune.hold, post: unit.alarm?.post || unit.pos.clone() };
+          unit.sightRange = Math.max(unit.watch, Math.min(unit.pursuitRange, distance + tune.margin));
+          unit.fireRange = Math.max(unit.difficulty.fireRange, Math.min(unit.pursuitRange, distance + tune.margin / 2));
+          if (unit.hunt.target !== source) {
+            unit.lastKnown.copy(source.pos);
+            unit.lastEye.copy(source.eye || source.pos);
+            if (!source.eye) unit.lastEye.y += 1.25;
+            unit.evidenceAt = h.t;
+            unit.hunt.thinkAt = 0;
+            if (unit.mode === "patrol") {
+              unit.mode = "investigate";
+              unit.modeT = ENEMY_TUNING.investigateTime;
+            }
+          }
+          if (distance > unit.watch && now >= (unit.hunt.duckRest || 0)) {
+            unit.casualtyUntil = Math.max(unit.casualtyUntil, h.t + tune.duck);
+            unit.hunt.duckUntil = now + tune.duck;
+            unit.hunt.duckRest = now + tune.rest;
+          }
+        }
+      },
       fireBolt(T, D, C) {
         let G = null;
         for (let j = 0; j < g.length; j++)
@@ -377,7 +410,7 @@ async function createEnemies(context) {
     d = [],
     v = [],
     humanShells =
-      context.campus && !context.showcase && typeof document !== "undefined"
+      context.campus && !context.showcase
         ? await loadHumanShells().catch((error) => {
             console.warn(`[enemies] human shells unavailable: ${error?.message || error}`);
             return [];
@@ -391,6 +424,7 @@ async function createEnemies(context) {
     let D = createDrone(h, p, u, T, humanShells[T % Math.max(1, humanShells.length)] || null);
     (v.push(D), s.add(D.rig.group));
   }
+  let threats = null;
   const squadTactics = createSquadTactics(context, t, e);
   let g = [];
   for (let T = 0; T < ENEMY_TUNING.maxBolts; T++)
@@ -599,6 +633,7 @@ async function createEnemies(context) {
         for (let T of d) T.active && T._deactivate();
         for (let T of v) T.active && T._deactivate();
         ((t.length = 0), (n.length = 0), (h.tokens = 0));
+        threats?.clear();
         squadTactics.clear();
         h.pathBudget.clear();
         h.coverBudget.clear();
@@ -631,6 +666,18 @@ async function createEnemies(context) {
         h.coverBudget.beginFrame();
         squadTactics.update(T);
         for (let C = t.length - 1; C >= 0; C--) if (!t[C].hunt?.standby) t[C]._update(T);
+        threats?.clear();
+        if (humanShells.length && context.camera) {
+          threats ??= createRobotThreats(s, ENEMY_TUNING.poolHounds);
+          for (const enemy of t) {
+            const human = enemy.rig.human;
+            if (!human || !enemy.alive || enemy.absent || !enemy.rig.group.visible) continue;
+            // Distant rigs skip animation. Give them their new look even if
+            // the pooled body's previous role was on a different team.
+            if (enemy.hunt?.distant || enemy.hunt?.standby) syncHumanLook(human, enemy);
+            else if (!enemy.hunter && !enemy.passive) threats.add(human, context.camera, context.physics);
+          }
+        }
         (_(T), H(T));
       },
       debug: {

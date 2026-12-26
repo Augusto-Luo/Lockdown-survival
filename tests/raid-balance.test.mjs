@@ -159,20 +159,24 @@ test("exposed duels give an edge to the player but two attackers can exhaust a l
     assert.ok(role.pursuitRange > role.sightRange && role.pursuitRange <= 60);
     const solo = exposedExchange(gun, role, 12, 1, false);
     const ratio = solo.death / solo.firstKill;
-    assert.ok(ratio > 1.15 && ratio < 2.4, id);
+    // The heavy's gun is the double: both barrels settle one duel fast, and the reload after
+    // them is what loses the next.
+    const double = gun.reloadStyle === "break";
+    assert.ok(ratio > 1.15 && ratio < (double ? 3.8 : 2.4), id);
     assert.ok(exposedExchange(gun, role, 12, 1).hp > 0);
     const crossfire = exposedExchange(gun, role, 12, 2, false);
     assert.ok(crossfire.death < solo.death * 0.7 && crossfire.death < 1.1, id);
     const flank = exposedExchange(gun, role, 12, 2);
     assert.ok(flank.hp < 15, id);
-    if (flank.hp === 0) assert.ok(flank.death < solo.firstKill, id);
+    if (flank.hp === 0) assert.ok(flank.death < solo.firstKill + (double ? gun.reloadEmptyT : 0), id);
     t.diagnostic(`${id}: player ${solo.firstKill.toFixed(2)}s, bot ${solo.death.toFixed(2)}s, vs two: ${flank.hp.toFixed(1)} HP`);
   }
 });
 
 test("new weapon types carry one spare magazine and rifle pickups cover 30 to 60 metres", () => {
   for (const gun of ARSENAL) {
-    assert.equal(gun.reserve, gun.magSize);
+    // one spare magazine; the double, whose "magazine" is its two barrels, comes with five reloads
+    assert.equal(gun.reserve, gun.magSize * (gun.reloadStyle === "break" ? 5 : 1));
     assert.ok(gun.ammoPerPack > 0 && gun.ammoPerPack <= gun.reserve * 1.5);
     if (["m77", "b33", "twin_tap", "longshot", "zeus"].includes(gun.id)) {
       for (const distance of [30, 60]) assert.ok(timeToKill(gun, ENEMY_DIFFICULTY.raider, distance) < 0.8, gun.id);

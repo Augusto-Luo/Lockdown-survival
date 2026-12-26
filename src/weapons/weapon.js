@@ -13,7 +13,7 @@ import {
 import { vf, zc } from "../core/config.js";
 import { clamp, damp, lerp } from "../core/math.js";
 import { ARSENAL, buildWeaponModel } from "./arsenal.js";
-import { ELBOWS, aimLineArm, createLineArm } from "./linearms.js";
+import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linearms.js";
 import { createAimReticle } from "./reticle.js";
 import { weaponShotProfile } from "./damage.js";
 import { N_, Wv } from "./rig.js";
@@ -55,6 +55,10 @@ var RELOAD_POSES = {
   mag: nu,
   shells: { p: [-0.025, 0.075, -0.03], r: [0.3, 0.2, -1.02] },
   cylinder: { p: [-0.07, 0.06, 0.03], r: [0.72, 0.12, -0.5] },
+  // A break-action is swung across the body, muzzle to the left, so the barrels drop in profile
+  // and the open breech faces the eye and the loading hand. `fixed`: the pose is where the gun
+  // goes, with no shift toward RELOAD_FOCUS (the breech is nowhere near a magazine well).
+  break: { p: [-0.034, 0.083, 0.08], r: [-0.012, 0.526, -0.146], fixed: true },
 };
 var reloadStyle = (def) =>
   def.reloadStyle || (def.magParts && def.magParts.length ? "mag" : def.pellets ? "shells" : "cylinder");
@@ -63,8 +67,9 @@ var add3 = (p, x, y, z) => [p[0] + x, p[1] + y, p[2] + z];
 // weapon gets its own offset so bullpups and pistols present the work too.
 var RELOAD_FOCUS = [-0.03, -0.13, -0.46];
 function reloadShift(model) {
-  let rp = RELOAD_POSES[reloadStyle(model.def)] || nu,
-    well = new Vector3()
+  let rp = RELOAD_POSES[reloadStyle(model.def)] || nu;
+  if (rp.fixed) return [0, 0, 0];
+  let well = new Vector3()
       .fromArray(model.anchors.mag)
       .applyEuler(new Euler(rp.r[0], rp.r[1], rp.r[2], "YXZ")),
     shift = [];
@@ -84,7 +89,13 @@ function ma(i, e, t) {
   return i.x;
 }
 
+// Optical magnification scales projected height (the cotangent of half FOV).
+function zoomFov(fov, zoom) {
+  return zoom === 1 ? fov : Math.atan(Math.tan(fov * Math.PI / 360) / zoom) * 360 / Math.PI;
+}
+
 async function createWeapon(context) {
+  const initialFov = context.camera.fov;
   let e = new Group();
   e.name = "viewmodel-marathon";
   const armMatrix = new Matrix4(),
@@ -98,6 +109,10 @@ async function createWeapon(context) {
     if (!models.has(def.id)) models.set(def.id, await buildWeaponModel(def));
     return models.get(def.id);
   }
+  let scopeRT = null,
+    scopeCam = null,
+    scopeSlot = null;
+
   function ensureScope(slot) {
     if (!slot.model.scopeMaterial) return;
     if (!scopeRT) {
@@ -108,13 +123,14 @@ async function createWeapon(context) {
     scopeSlot = slot;
     slot.model.scopeMaterial.uniforms.uScene.value = scopeRT.texture;
   }
+  let arms = armKit();
   function createSlot(model) {
     let root = model.root;
     root.visible = false;
-    let armR = createLineArm("right");
+    let armR = createLineArm("right", arms);
     armR.position.set(0, -0.03, 0);
     root.add(armR);
-    let armL = createLineArm("left");
+    let armL = createLineArm("left", arms);
     armL.position.fromArray(model.anchors.fore);
     root.add(armL);
     aimLineArm(armR, armElbow.fromArray(ELBOWS.right).sub(armRest));
@@ -137,6 +153,7 @@ async function createWeapon(context) {
       flash,
       mag: model.mag,
       bolt: model.bolt,
+      breech: model.breech || null,
       ammo: model.def.magSize,
       reserve: model.def.reserve,
     };
@@ -150,10 +167,6 @@ async function createWeapon(context) {
   e.traverse((obj) => obj.layers.set(zc));
   context.camera.add(e);
   let reticle = createAimReticle(context);
-
-  let scopeRT = null,
-    scopeCam = null,
-    scopeSlot = null;
 
   // Render the optic after every world update, in the same frame as the eye.
   // The renderer deliberately disables autoClear, so renderWorld also clears
@@ -234,8 +247,6 @@ async function createWeapon(context) {
       inspect: -1,
       useT: 0,
       useActive: false,
-      baseFov: context.camera.fov,
-      zoomApplied: !1,
       kZ: pa(520, 30),
       kP: pa(380, 26),
       kY: pa(300, 22),
@@ -264,6 +275,7 @@ async function createWeapon(context) {
       reset: _e,
       setVisible(Me) {
         e.visible = !!Me;
+        if (!e.visible) cancelAim();
       },
       muzzleWorld: Re,
       reloadNow: Fe,
@@ -276,6 +288,13 @@ async function createWeapon(context) {
         if (i >= 0) Qe(i);
         else if (ARSENAL.some((d) => d.id === Me)) this.equip(Me);
       },
+      setArmKit(kit) {
+        arms = kit;
+        for (const s of slots) {
+          dressLineArm(s.armL, kit);
+          dressLineArm(s.armR, kit);
+        }
+      },
       async setPrimary(Me) {
         const def = ARSENAL.find((d) => d.id === Me) || ARSENAL[0];
         const model = await ensureModel(def);
@@ -284,6 +303,8 @@ async function createWeapon(context) {
           slot = createSlot(model);
           slots.push(slot);
         }
+        cancelAim();
+        k.switch = null;
         k.primary = def.id;
         k.carry = [def.id, null];
         k.slot = 0;
@@ -301,6 +322,7 @@ async function createWeapon(context) {
         let i = k.carry.indexOf(Me);
         if (i >= 0) return Qe(i);
         let empty = k.carry.indexOf(null);
+        if (empty < 0) cancelAim();
         k.carry[empty >= 0 ? empty : k.slot] = Me;
         Qe(empty >= 0 ? empty : k.slot);
       },
@@ -314,6 +336,7 @@ async function createWeapon(context) {
           const def = ARSENAL.find((d) => d.id === id);
           if (!slots.some((s) => s.def.id === id)) slots.push(createSlot(await ensureModel(def)));
         }
+        cancelAim();
         k.carry = [...Me];
         k.primary = k.carry[0];
         k.slot = k.carry[active] ? active : 0;
@@ -387,6 +410,7 @@ async function createWeapon(context) {
                   : "idle",
     },
     ads: { get: () => k.adsE },
+    zoom: { get: () => lerp(1, cur().def.zoom, k.adsE) },
     // A charge weapon's coil, 0..1 (1 = ready to let go); null for every other gun.
     charge: { get: () => (cur().def.charge ? k.charge : null) },
     spread: { get: () => Math.max(cur().def.pelletCone || 0, k.spreadS * lerp(cur().def.spreadHip, cur().def.spreadAds, k.adsE)) },
@@ -413,7 +437,26 @@ async function createWeapon(context) {
     context.events.emit("weapon:charge", { weapon: null, level: 0, phase: "end" });
   }
 
+  function applyZoom() {
+    if (context.params?.fov) return; // Explicit showcase camera override.
+    const base = context.player?.baseFov ?? initialFov;
+    const hip = context.player?.hipFov ?? base;
+    const target = zoomFov(lerp(hip, base, k.adsE), ve.zoom);
+    if (context.camera.fov !== target) {
+      context.camera.fov = target;
+      context.camera.updateProjectionMatrix();
+    }
+  }
+
+  function cancelAim() {
+    if (!k.adsLin && !k.adsE) return;
+    k.adsLin = k.adsE = 0;
+    applyZoom();
+    reticle.setVisible(false);
+  }
+
   function _e() {
+    cancelAim();
     dropCharge();
     k.carry = [k.primary, null];
     for (let s of slots) {
@@ -461,11 +504,6 @@ async function createWeapon(context) {
     resetSpreadState(spreadState);
     for (let Me of ["kZ", "kP", "kY", "kR", "swY", "swP", "jY", "jP", "bump"])
       ((k[Me].x = 0), (k[Me].v = 0));
-    if (k.zoomApplied) {
-      ((context.camera.fov = k.baseFov),
-        context.camera.updateProjectionMatrix(),
-        (k.zoomApplied = !1));
-    }
     reticle.setVisible(!1);
   }
 
@@ -533,6 +571,7 @@ async function createWeapon(context) {
         t: 0,
         T: (empty ? s.def.reloadEmptyT : s.def.reloadT) * (context.raid?.handling ?? 1),
         empty,
+        shells: Math.min(s.def.magSize - s.ammo, s.reserve),
         f: {},
         slot: k.slot,
       }),
@@ -555,7 +594,22 @@ async function createWeapon(context) {
       // Belt pouch: below the view, on the support-hand side.
       belt = add3(A.mag, -0.05, -0.44, 0.12),
       keys;
-    if (style === "shells") {
+    if (style === "break") {
+      // Thumb the latch and let the barrels drop (magout), then one trip to the belt per empty
+      // barrel, the last shell seated at magin; the snap shut is the "bolt" beat.
+      magout = T * 0.2;
+      magin = T * 0.72;
+      boltT = T * 0.86;
+      let trips = clamp(reload.shells || 1, 1, 2),
+        span = (magin - magout) / trips,
+        port = add3(A.mag, 0, 0.035, 0.035);
+      keys = [[0, A.fore], [magout, add3(A.fore, 0, -0.035, 0.03)]];
+      for (let i = 0; i < trips; i++) {
+        let t0 = magout + i * span;
+        keys.push([t0 + span * 0.42, belt], [t0 + span * 0.86, add3(port, i ? 0.022 : -0.022, 0.03, 0.03)], [t0 + span, port]);
+      }
+      keys.push([boltT - 0.08, add3(A.fore, 0, -0.05, 0.02)], [boltT, A.fore]);
+    } else if (style === "shells") {
       // Thumb shells into the port: short dips between belt and receiver.
       let dips = 3,
         span = (magin - magout) / dips,
@@ -590,7 +644,7 @@ async function createWeapon(context) {
         [magin, A.mag],
       ];
     }
-    if (reload.empty && style !== "cylinder")
+    if (reload.empty && style !== "cylinder" && style !== "break")
       keys.push(
         [magin + 0.14, add3(A.mag, 0, -0.02, 0.01)],
         [boltT - 0.15, A.bolt],
@@ -649,6 +703,7 @@ async function createWeapon(context) {
     (nn &&
       (nn.tracer && nn.tracer(We, Ne, def.tracer),
       nn.shell &&
+        def.reloadStyle !== "break" && // a break-action keeps its cases until it is opened
         (Pe(Te.fromArray(s.model.anchors.eject).applyMatrix4(s.root.matrix).toArray(), dt),
         xe
           .set(2 + ae() * 1.2, 1.2 + ae() * 0.8, 0.5 - ae() * 0.6)
@@ -689,7 +744,7 @@ async function createWeapon(context) {
     ((ho.uSeed.value = ae() * 100),
       (ho.uJet.value = 0.6 + ae() * 0.6),
       (s.flash.rotation.z = (ae() - 0.5) * 0.4));
-    let Rs = (0.8 + ae() * 0.5) * lerp(1, 0.62, k.adsE) * (def.boltAction ? 1.5 : 1);
+    let Rs = (0.8 + ae() * 0.5) * lerp(1, 0.62, k.adsE) * (def.boltAction || def.pellets ? 1.5 : 1);
     (s.flash.scale.set(Rs, Rs, Rs * (0.8 + ae() * 0.5)),
       (k.boltT = 0),
       def.boltAction && (k.boltSound = 0.32),
@@ -701,6 +756,7 @@ async function createWeapon(context) {
     let we = context.player,
       be = context.input;
     if (!we || !be || !we.alive) {
+      cancelAim();
       ((k.prevFire = !1), cur().flash.visible = !1);
       dropCharge();
       return;
@@ -717,6 +773,7 @@ async function createWeapon(context) {
       let sw = k.switch;
       sw.t += Me * 0.42 / sw.duration;
       if (!sw.swapped && sw.t >= 0.21) {
+        cancelAim();
         ((cur().root.visible = !1),
           (k.slot = sw.to),
           (cur().root.visible = !0),
@@ -745,13 +802,15 @@ async function createWeapon(context) {
 
     // ---- reload timeline ----
     let rack = 0,
-      boltView = 0;
+      boltView = 0,
+      breakOpen = 0;
     if (ce.reloadT != null && !k.reload) {
       let empty = ce.empty;
       k.reload = {
         t: 0,
         T: (empty ? def.reloadEmptyT : def.reloadT) * (context.raid?.handling ?? 1),
         empty,
+        shells: empty ? def.magSize : 1,
         f: {},
         slot: k.slot,
       };
@@ -767,15 +826,28 @@ async function createWeapon(context) {
               context.events.emit("weapon:reload", { phase: Tt, empty: Je.empty, weapon: def.id }),
               !0)
             : !1;
-      if (
-        (Vt("magout", timeline.magout) && (k.bump.v -= 0.25),
-        Vt("magin", timeline.magin))
-      ) {
+      let broke = timeline.style === "break";
+      if (Vt("magout", timeline.magout)) {
+        k.bump.v -= 0.25;
+        // The barrels drop and the spent cases come out over the hand.
+        if (broke && context.fx?.shell)
+          for (let i = 0, spent = def.magSize - s.ammo; i < spent; i++) {
+            Pe(Te.fromArray(s.model.anchors.eject).applyMatrix4(s.root.matrix).toArray(), dt);
+            xe.set((i ? 0.5 : -0.3) + ae() * 0.4, 1.1 + ae() * 0.5, 1.5 + ae() * 0.6).applyQuaternion(context.camera.quaternion);
+            we.vel && xe.add(we.vel);
+            context.fx.shell(dt, xe);
+          }
+      }
+      if (Vt("magin", timeline.magin)) {
         k.bump.v += 0.55;
         let Tt = Math.min(def.magSize - s.ammo, s.reserve);
         ((s.ammo += Tt), (s.reserve -= Tt), Je.empty || (k.boltLocked = !1));
       }
-      if (
+      if (broke) {
+        // Open by magout, shut with a snap on the "bolt" beat.
+        Vt("bolt", timeline.boltT) && ((k.boltLocked = !1), (k.bump.v += 0.45), (k.kP.v += 0.6));
+        breakOpen = Yo((Pt - (timeline.magout - 0.2)) / 0.2) * (1 - Yo((Pt - (timeline.boltT - 0.11)) / 0.11));
+      } else if (
         (Je.empty &&
           Vt("bolt", timeline.boltT) &&
           ((k.boltLocked = !1), (k.bump.v += 0.3), (k.kZ.v -= 0.5)),
@@ -783,10 +855,14 @@ async function createWeapon(context) {
       )
         rack = Yo((Pt - (timeline.boltT - 0.14)) / 0.14) * (1 - Yo((Pt - (timeline.boltT - 0.03)) / 0.03));
       // While racking, roll the weapon back so the charging handle is in view.
-      Je.empty && timeline.style !== "cylinder" &&
+      Je.empty && !broke && timeline.style !== "cylinder" &&
         (boltView = Yo((Pt - (timeline.boltT - 0.36)) / 0.22) * (1 - Yo((Pt - (timeline.boltT + 0.1)) / 0.2)));
       sampleKeys(timeline.keys, Pt, Yv);
       s.armL.position.fromArray(Yv);
+      // The anchor tracks the centre of the magazine. Rest the rigid mitt
+      // against its near side without changing the magazine's own path.
+      if (timeline.style === "mag")
+        s.armL.position.x -= 0.04 * Yo(Pt / timeline.magout) * (1 - Yo((Pt - timeline.magin) / 0.14));
       // The magazine travels with the hand between magout and magin, rocking
       // out of the well and straightening again as it is seated.
       if (timeline.style === "mag" && Pt >= timeline.magout && Pt < timeline.magin) {
@@ -897,27 +973,16 @@ async function createWeapon(context) {
     }
 
     k.useT = damp(k.useT, k.useActive ? 1 : 0, 14, Me);
-    let Os = !!be.ads && !k.useActive && !we.climbing && !k.reload && !k.switch && k.sprintT < 0.35;
+    let Os = e.visible && !we.downed && !!be.ads && !k.useActive && !we.climbing && !k.reload && !k.switch && k.sprintT < 0.35;
     let adsWas = k.adsLin;
-    ((k.adsLin = clamp(k.adsLin + (Os ? Me : -Me) / def.adsTime, 0, 1)),
+    // Finish lowering the old optic by the midpoint of a fast swap.
+    const aimTime = k.switch ? Math.min(def.adsTime, k.switch.duration / 2) : def.adsTime;
+    ((k.adsLin = clamp(k.adsLin + (Os ? Me : -Me) / aimTime, 0, 1)),
       // The stock seats into the shoulder with a small bump when fully aimed.
       adsWas < 1 && k.adsLin >= 1 && ((k.bump.v += 0.1), (k.kZ.v += 0.18)),
       (k.adsE = Yo(k.adsLin)),
       (k.spreadS = updateSpread(spreadState, we, k.bloom, k.adsE, Me)));
-    // Scope magnification: Longshot zooms the world camera, not the view model.
-    let zoom = def.zoom || 1;
-    if (k.adsE > 0.001 && zoom !== 1) {
-      let target = lerp(k.baseFov, k.baseFov / zoom, k.adsE);
-      if (context.camera.fov !== target) {
-        (context.camera.fov = target), context.camera.updateProjectionMatrix();
-      }
-      k.zoomApplied = !0;
-    } else if (k.zoomApplied) {
-      ((context.camera.fov = k.baseFov),
-        context.camera.updateProjectionMatrix(),
-        (k.zoomApplied = !1));
-    } else if (k.adsE <= 0.001 && context.camera.fov !== k.baseFov)
-      k.baseFov = context.camera.fov;
+    if (adsWas || k.adsE) applyZoom();
     let pn = we.speed || 0;
     (Oe ||
     !!be.ads ||
@@ -955,6 +1020,8 @@ async function createWeapon(context) {
     let boltTravel = Math.max(rack, cycle) * 0.085;
     k.boltLocked && (boltTravel = Math.max(boltTravel, 0.05));
     s.bolt.position.z = boltTravel;
+    // A break-action's barrels drop about the hinge (muzzle down) while it is open.
+    s.breech && (s.breech.rotation.x = -breakOpen * (def.breakAngle || 0.5));
     // On pump guns the support hand rides the fore-end as it cycles.
     !k.reload && def.pellets && (s.armL.position.z = s.model.anchors.fore[2] + boltTravel);
 
@@ -1151,9 +1218,9 @@ async function showcaseWeapon(context) {
       ((v = [n.x, n.y, n.z]),
         (g = [n.x + y[0] * 50, n.y + y[1] * 50, n.z + y[2] * 50]),
         (x = 74),
-        u === "ads" && ((p.ads = !0), (x = 52)),
+        u === "ads" && (p.ads = !0),
         u === "sprint" && ((d.sprinting = !0), (d.speed = 6)),
-        u === "fire" && ((e.debug.flash = !0), h.wads && ((p.ads = !0), (x = 52))),
+        u === "fire" && ((e.debug.flash = !0), h.wads && (p.ads = !0)),
         (u === "reload" || u === "empty") &&
           ((e.debug.reloadT = h.wt != null ? +h.wt : 0.62),
           (e.debug.empty = u === "empty")),
@@ -1167,7 +1234,7 @@ async function showcaseWeapon(context) {
       r &&
         r({
           cam: h.cam || [...v, ...g].join(","),
-          fov: h.fov || x,
+          fov: h.fov || zoomFov(x, e.zoom),
           exposure: h.exposure,
         }),
       { cam: v, target: g }

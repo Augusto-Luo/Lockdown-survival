@@ -108,7 +108,7 @@ test("bodies and weapons share one material and one draw call each", async () =>
 const RIFLE_TRIANGLES = 120;
 
 test("third-person weapons are tiny silhouettes with solver anchors", () => {
-  for (const id of ["m77", "bully", "wstr"]) {
+  for (const id of ["m77", "bully", "wstr", "magnum"]) {
     const geometry = buildRifleGeometry(id);
     assert.ok(geometry.attributes.position.count / 3 < RIFLE_TRIANGLES);
     const { muzzle, fore, mag, bolt } = geometry.userData.anchors;

@@ -30,7 +30,8 @@ test("kits only issue tier 1–2 guns and light or tactical vests; strong gear h
     assert.ok(["vest_1", "vest_2"].includes(kit.armor), kit.id);
     for (const entry of kit.supplies) assert.ok(!["weapon", "armor"].includes(ITEMS[entry.id].kind), `${kit.id} supplies are consumables`);
   }
-  assert.deepEqual(KITS.map((kit) => kit.primary).sort(), ["bully", "m77", "wstr"]);
+  // the shotgun (two shells, a long reload) is a field find, not a gun to walk in with
+  assert.deepEqual(KITS.map((kit) => kit.primary).sort(), ["bully", "m77", "magnum"]);
   // the room hands kits in by id; one that no longer exists is ignored
   const inventory = createInventory();
   inventory.setLoadout({ kit: "energy", character: "nobody" });
@@ -39,13 +40,13 @@ test("kits only issue tier 1–2 guns and light or tactical vests; strong gear h
   for (const [id, archetype] of Object.entries(BOUNTY.archetypes)) assert.ok(KITS.some((kit) => kit.id === archetype.kit), id);
 });
 
-test("breacher kit issues WSTR, tactical armour, the repair kit and two flashbangs", () => {
+test("breacher kit issues the Magnum, tactical armour, two ammo packs, the repair kit and two flashbangs", () => {
   const inventory = createInventory();
   inventory.selectKit("breacher");
   const loadout = inventory.startMatch();
-  assert.equal(loadout.primary, "wstr");
+  assert.equal(loadout.primary, "magnum");
   assert.equal(loadout.armor, "vest_2");
-  assert.deepEqual(loadout.supplies, [{ id: "bandage", qty: 1 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }]);
+  assert.deepEqual(loadout.supplies, [{ id: "bandage", qty: 1 }, { id: "ammo_pack", qty: 2 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }]);
 });
 
 test("the loadout and the tally live in memory only and a match settles once", () => {
@@ -72,6 +73,6 @@ test("a kit's primary starts with two spare magazines: twice the reserve of a gu
     assert.equal(def.reserve, def.magSize, `${kit.primary}: a field gun comes with one spare magazine`);
     return [kit.id, kitReserve(def.reserve)];
   }));
-  assert.deepEqual(start, { assault: 60, breacher: 10, recon: 64 });
+  assert.deepEqual(start, { assault: 60, breacher: 12, recon: 64 });
   assert.equal(kitReserve(undefined), 0);
 });

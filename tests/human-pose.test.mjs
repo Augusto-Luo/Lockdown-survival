@@ -45,7 +45,7 @@ test("the measured butt pad seats at the right shoulder, not the left pectoral",
 });
 
 test("support grips stay reachable without scaling the arms or changing aim direction", () => {
-  for (const [id, expected] of [["m77", 0.2], ["wstr", 0.2], ["bully", 0.12]]) {
+  for (const [id, expected] of [["m77", 0.2], ["wstr", 0.2], ["bully", 0.12], ["magnum", 0.08]]) {
     const solve = createGripSolver(new Group(), { def: { id }, anchors: { fore: [0, 0, -0.2] } });
     const pose = solve(1);
     close(pose.hands.L[0] - pose.hands.R[0], expected);

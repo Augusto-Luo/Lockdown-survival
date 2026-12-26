@@ -154,6 +154,7 @@ function createMenus(context, e) {
         </dl>
         <div class="mx-haul" data-f="dead-log"></div>
         <div class="mx-actions">
+          <button class="mx-btn mx-watch" data-act="spectate" data-f="dead-spectate" hidden><b>自由视角观战</b><span>FREE CAM · 对局仍在进行</span></button>
           <button class="mx-btn mx-primary" data-act="retry"><b>返回房间</b><span>ROOM →</span></button>
           <button class="mx-btn" data-act="title"><b>主菜单</b><span>TERMINAL</span></button>
         </div>
@@ -564,8 +565,10 @@ function createMenus(context, e) {
       // Both debriefs: { title, line, time, kills, accuracy, held, log: [{ text, tone }] }
       // draw: nobody won. It uses the defeat screen with its own labels; code replaces the line
       // under the sting (a match called off is not a time-out).
-      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "" }) {
+      // spectate: this player is out and the match goes on: the defeat screen offers the free camera.
+      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "", spectate = false }) {
         const k = won ? "won" : "dead";
+        c("dead-spectate").hidden = won || !spectate;
         if (!won && sting) c("dead-sting").textContent = sting;
         if (!won) {
           c("dead-code").textContent = code || (draw ? "TIME OUT // NO CONTRACT CLOSED" : "SIGNAL LOST // BOUNTY GONE");

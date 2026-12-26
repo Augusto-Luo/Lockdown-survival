@@ -12,6 +12,8 @@ export const SCORE_STEMS = ["music_pad", "music_arp", "music_bass", "music_drums
 export const SCENE_MIX = {
   title: [0.85, 0.7, 0, 0, 0],
   prep: [0.5, 0.25, 0.62, 0, 0],
+  // the room has launched: the lobby's music is out and the charge loop (chargeStem) has the floor
+  launch: [0, 0, 0, 0, 0],
   search: [0, 0, 0, 0, 0],
   hunt: [0.3, 0.42, 0.72, 0.3, 0.7],
   hunted: [0.26, 0.6, 0.9, 0.85, 0.85],
@@ -255,6 +257,110 @@ export function* pulseStem(sr, random) {
   }
   // tame the resonant peaks so the layer keeps its level after normalising
   return [Wo(left, 1.8), Wo(right, 1.8)];
+}
+
+// ---------------------------------------------------------------- the launch
+
+// Not a mixer layer: the loop that takes over from the lobby's music when the room launches and
+// runs under the count and the loading screen until the start-up phrase (bootCue) cuts in. Four
+// bars that wind up and never let go: a muted pedal on D in sixteenths whose filter opens bar by
+// bar (the flat second leaning on it), a heartbeat that doubles and then crowds the last bar, a
+// minor second held high, a figure that climbs and quickens, and a noise riser that stops dead a
+// breath before the bar line, where the loop falls back onto its first beat and starts again.
+export const CHARGE = Object.freeze({ bars: 4 });
+export function* chargeStem(sr, random) {
+  const seconds = SCORE.bar * CHARGE.bars, length = Math.round(seconds * sr);
+  const left = new Float32Array(length), right = new Float32Array(length);
+  // pan: -1 left .. 1 right
+  const lay = (src, time, gain, pan = 0) => {
+    Us(left, src, time, gain * Math.min(1, 1 - pan), sr);
+    Us(right, src, time, gain * Math.min(1, 1 + pan), sr);
+  };
+  const steps = 16 * CHARGE.bars;
+  for (let step = 0; step < steps; step++) {
+    if ((step & 15) === 15) { yield; continue; } // the breath before each bar
+    const k = step / (steps - 1), accent = step % 4 === 0 ? 1 : step % 4 === 2 ? 0.62 : 0.4;
+    const pedal = note(sr, hz(step % 8 === 6 ? 39 : 38), random, {
+      seconds: 0.07, attack: 0.002, decay: 0.07, sustain: 0.2, release: 0.09, detune: 0.01, voices: 2, square: 0.4,
+      cutoff: 140 + 520 * k * k, sweep: 420 + 2000 * k, sweepTime: 0.05, q: 2.2,
+    });
+    lay(pedal, step * STEP, 0.5 * accent * (0.65 + 0.35 * k), step & 1 ? 0.25 : -0.25);
+  }
+  // the heart: once a second, twice a second in the third bar, then crowding up to the bar line
+  const thump = (gain) => Se(Se(St(sr, 0.6), ei(sr, 0.36, 74, 38, 0.05, 0.15, 0.003), 0, gain, sr), ei(sr, 0.3, 62, 36, 0.05, 0.12, 0.003), 0.2, gain * 0.7, sr);
+  for (const [time, gain] of [[1, 0.5], [2, 0.55], [3, 0.6], [4, 0.66], [4.5, 0.5], [5, 0.7], [5.5, 0.55]]) lay(thump(gain), time, 1);
+  for (const [time, gain] of [[6, 0.6], [6.5, 0.64], [7, 0.68], [7.25, 0.7], [7.5, 0.74], [7.625, 0.76], [7.75, 0.8]])
+    lay(ei(sr, 0.22, 82, 40, 0.04, 0.09, 0.002), time, gain);
+  // where every pass lands: a low hit on the first beat
+  lay(ei(sr, 0.9, 128, 34, 0.08, 0.3, 0.002), 0, 0.95);
+  lay(Wo(note(sr, hz(26), random, {
+    seconds: 0.5, attack: 0.004, decay: 0.5, sustain: 0.4, release: 0.9, detune: 0.02, voices: 3, square: 0.5,
+    cutoff: 120, sweep: 700, sweepTime: 0.35, q: 2,
+  }), 2.6), 0, 0.42);
+  yield;
+  // a minor second held high, one note to each ear, and the octave under them for the second half
+  lay(swell(sr, random, 81, 3.4, 1500), 0.3, 0.12, -0.7);
+  lay(swell(sr, random, 82, 3.4, 1700), 4.2, 0.13, 0.7);
+  lay(swell(sr, random, 74, 3.2, 2200), 4.4, 0.12, 0);
+  yield;
+  // the climb: quarters, then eighths, then sixteenths that run out of room
+  const climb = [
+    ...[62, 65, 69, 65].map((n, i) => [2 + i * 0.5, n, 0.16]),
+    ...[62, 65, 69, 74, 69, 74, 77, 81].map((n, i) => [4 + i * 0.25, n, 0.19 + 0.012 * i]),
+    ...[62, 65, 69, 74, 77, 81, 86, 89, 86, 89, 93, 98, 93, 98].map((n, i) => [6 + i * 0.125, n, 0.2 + 0.014 * i]),
+  ];
+  climb.forEach(([time, n, gain], index) => lay(pluck(sr, random, n, 0.18, 2200 + 2600 * (time / seconds)), time, gain, index & 1 ? 0.5 : -0.5));
+  yield;
+  // the riser over the last two bars; it stops a breath short of the bar line
+  const from = Math.round(4 * sr), to = Math.round((seconds - 0.11) * sr);
+  let low = 0, band = 0, phase = 0;
+  for (let i = from; i < to; i++) {
+    const t = (i - from) / (to - from), f = 2 * Math.sin((Math.PI * Math.min(sr * 0.16, 260 + 5600 * t * t)) / sr);
+    low += f * band;
+    band += f * (random() * 2 - 1 - low - 0.35 * band);
+    phase += (40 + 70 * t * t) / sr;
+    const sample = (band * 0.5 + Math.sin(TAU * phase) * 0.55) * Math.pow(t, 1.7) * Math.min(1, (1 - t) * 60) * 0.34;
+    left[i] += sample;
+    right[i] += sample;
+  }
+  // under all of it, a drone on D with a whole number of turns in the loop, so the seam is silent
+  const drone = Math.round(hz(26) * seconds) / seconds;
+  for (let i = 0; i < length; i++) {
+    const t = i / sr, sample = Math.sin(TAU * drone * t) * (0.1 + 0.05 * Math.sin(TAU * t / SCORE.bar));
+    left[i] += sample;
+    right[i] += sample;
+  }
+  return [Wo(left, 1.5), Wo(right, 1.5)];
+}
+
+// The click that launches: the lobby's music is cut off by a falling tone and a low hit with a
+// dark fifth ringing under it. The charge loop comes up out of its tail.
+export function* launchCue(sr, random) {
+  const out = St(sr, 2.4);
+  const fall = St(sr, 0.7);
+  let phase = 0, low = 0, band = 0;
+  for (let i = 0; i < fall.length; i++) {
+    const t = i / sr, rate = (hz(74) * Math.pow(2, -t / 0.16)) / sr;
+    phase += rate;
+    if (phase >= 1) phase -= 1;
+    const f = 2 * Math.sin((Math.PI * Math.min(sr * 0.16, 300 + 3200 * Math.exp(-t / 0.2))) / sr);
+    low += f * band;
+    band += f * (2 * phase - 1 - blep(phase, rate) - low - 0.5 * band);
+    fall[i] = low * Math.exp(-t / 0.22) * Math.min(1, t * 400);
+  }
+  Se(out, fall, 0, 0.55, sr);
+  yield;
+  for (const n of [26, 38, 45, 50]) {
+    Se(out, note(sr, hz(n), random, {
+      seconds: 0.3, attack: 0.003, decay: 0.5, sustain: 0.5, release: 1.6, detune: 0.009, voices: 3, square: n < 40 ? 0.5 : 0.2,
+      cutoff: 220, sweep: 2600, sweepTime: 0.3, q: 1.5,
+    }), 0.05, n < 40 ? 0.5 : 0.3, sr);
+    yield;
+  }
+  Se(out, ei(sr, 1.1, 110, 32, 0.1, 0.42, 0.002), 0.05, 1, sr);
+  Se(out, at(sr, random, 0.06, 0.012, { hp: Math.min(4200, sr * 0.3) }), 0.05, 0.35, sr);
+  Se(out, at(sr, random, 0.04, 0.008, { hp: Math.min(5200, sr * 0.3) }), 0.17, 0.2, sr);
+  return Wo(out, 1.5);
 }
 
 // ---------------------------------------------------------------- one-shot cues

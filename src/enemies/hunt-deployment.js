@@ -107,13 +107,19 @@ export function deployHunt(context, match, teams, register) {
       enemy.sightRange = Math.min(enemy.sightRange, 40);
       enemy.pursuitRange = Math.min(enemy.pursuitRange, 45);
     }
+    if (options.squadId?.startsWith("elite-")) {
+      enemy.sightRange *= config.elites.watch;
+      enemy.reply = config.elites.reply; // src/enemies/enemies.js `alarm`
+    }
+    enemy.watch = enemy.sightRange;
     enemy.weaponId = enemy.difficulty.weapon;
     enemy.setWeapon?.(enemy.weaponId);
     register(roster.add({ id, team: GARRISON, kind: GARRISON, name: enemy.difficulty.label, archetype: profile, body: enemy }));
     Object.assign(enemy.hunt, { anchor, leash });
   }
 
-  function deploySquad(id, profiles, center) {
+  // `level`: the squad keeps within that many metres of the centre's height (a raised stronghold).
+  function deploySquad(id, profiles, center, level = Infinity) {
     if (!profiles.length) return;
     const nearby = field.filter(p => p.distanceToSquared(center) < 16 ** 2 && Math.abs(p.y - center.y) < 2);
     for (let turn = 0; turn < 12; turn++) {
@@ -123,14 +129,15 @@ export function deployHunt(context, match, teams, register) {
     }
     const options = { size: profiles.length, minPlayerDistance: 0 };
     const exact = placeSquad([center], center, rng, physics, options);
-    const formation = exact.length ? exact : placeSquad(nearby, center, rng, physics, { ...options, gatherAt: center });
+    const held = exact.length && exact.every(p => Math.abs(p.y - center.y) <= level);
+    const formation = held ? exact : placeSquad(level < Infinity ? [] : nearby, center, rng, physics, { ...options, gatherAt: center, gatherLevel: level });
     if (formation.length !== profiles.length) throw new Error(`No reachable formation around ${id}`);
     profiles.forEach((profile, i) => garrison(`${id}-${i}`, profile, formation[i], {
       squadId: id, squadRole: i ? "guard" : "leader", squadSlot: [0, -1, 1, 2][i],
     }, center, 30));
   }
   deploySquad("lair", config.garrison.bossSquad, lair);
-  for (const site of sites.elites) deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos));
+  for (const site of sites.elites) deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos), site.upper ? 1.2 : Infinity);
   const stations = field.filter(p => p.y > -2 && zoneAt(p.x, p.z, p.y)?.code !== "UG" &&
     sites.elites.every(site => horizontal(p, site.pos) >= 25) &&
     teams.every(t => horizontal(p, t.start.pos) >= config.garrison.patrolClearOfStart));

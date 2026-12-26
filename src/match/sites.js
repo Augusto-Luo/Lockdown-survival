@@ -72,24 +72,33 @@ export function clearDisc(safe, pos, radius = 2.6, samples = 12) {
 }
 
 // starts: [{ id, label, pos, ... }]. candidates: surface positions a squad can stand on ({ pos } or
-// a bare vector). hall: positions on the bunker floor ({ pos, room } or a bare vector). gates: [{ id, label, pos }] and shafts:
+// a bare vector). upper: raised floors an elite squad can hold (src/raid/spawning.js upperSquadPoints);
+// with any of them, one stronghold a match is put up there (config.elites.upper). hall: positions on the bunker floor ({ pos, room } or a bare vector). gates: [{ id, label, pos }] and shafts:
 // [{ id, door, inside }] (every way out of the bunker), passed through.
 // zoneOf(pos) -> zone code, labelOf(pos) -> place name. squadFits(pos) -> room for an elite squad,
 // lairFits(pos) -> room for the Boss squad. own: the team whose recent insertions are `recent`
 // (positions); it is put down somewhere else this time.
-export function chooseMatchSites({ starts, candidates, hall, gates, shafts = [], zoneOf, labelOf = () => "", lairFits = () => true, squadFits = lairFits, rng, config = BOUNTY, own = null, recent = [] }) {
+export function chooseMatchSites({ starts, candidates, upper = [], hall, gates, shafts = [], zoneOf, labelOf = () => "", lairFits = () => true, squadFits = lairFits, rng, config = BOUNTY, own = null, recent = [] }) {
   const surface = starts.filter((start) => zoneOf(start.pos) !== config.lairZone);
   const vector = (entry) => entry.pos || entry;
   const positions = candidates.map(vector);
   const { zones, keys, clearOfStart } = config.elites;
   const strongholds = new Map(zones.map((zone) => [zone, positions.filter((pos) => zoneOf(pos) === zone && squadFits(pos))]));
   const inZone = (zone, clear, chosen) => strongholds.get(zone).filter((pos) => chosen.every((start) => flat(start.pos, pos) >= clear));
+  // The raised floors, by the stronghold that can move up to them.
+  const rule = config.elites.upper;
+  const raised = rule ? upper.map(vector).filter((pos) => pos.y >= rule.minY) : [];
+  const lofts = new Map((rule?.areas || []).filter((area) => zones.includes(area.slot))
+    .map((area) => [area.slot, raised.filter((pos) => area.zones.includes(zoneOf(pos)))]));
+  const aloft = (slot, clear, chosen) => lofts.get(slot).filter((pos) => chosen.every((start) => flat(start.pos, pos) >= clear));
+  const anyAloft = (clear, chosen) => !raised.length || [...lofts.keys()].some((slot) => aloft(slot, clear, chosen).length);
   // Insertions that leave every elite zone a stronghold `clearOfStart` away from all squads: a
   // narrow zone (W1) can be crowded out by two squads on its edges, so draw again before settling.
   let chosen = [];
   for (let attempt = 0; attempt < 24; attempt++) {
     chosen = spreadStarts(surface, config.teams.length, config.teamStartDistance, rng, { avoid: own ? recent : [] });
-    if (chosen.length < config.teams.length || zones.every((zone) => inZone(zone, clearOfStart, chosen).length)) break;
+    if (chosen.length < config.teams.length ||
+        (zones.every((zone) => inZone(zone, clearOfStart, chosen).length) && anyAloft(clearOfStart, chosen))) break;
   }
   if (chosen.length < config.teams.length) throw new Error("sites: not enough insertion points");
   const order = config.teams.map((team) => team.id);
@@ -100,12 +109,22 @@ export function chooseMatchSites({ starts, candidates, hall, gates, shafts = [],
   const perks = shuffle(Object.keys(config.perks), rng);
   if (perks.length < zones.length) throw new Error("sites: fewer perks than elite strongholds");
   const keyed = new Set(shuffle(zones, rng).slice(0, keys));
+  // Which of them goes upstairs this match: one of the slots that has a raised floor clear of the
+  // insertions, each as likely as the next.
+  let loft = null;
+  for (let clear = clearOfStart; raised.length && !loft && clear >= 15; clear *= 0.75) {
+    const open = [...lofts.keys()].filter((slot) => aloft(slot, clear, chosen).length);
+    if (open.length) loft = { slot: pick(open, rng), clear };
+  }
   const elites = zones.map((zone, index) => {
-    let pool = inZone(zone, clearOfStart, chosen);
+    const high = loft?.slot === zone;
+    let pool = high ? aloft(zone, loft.clear, chosen) : inZone(zone, clearOfStart, chosen);
     for (let clear = clearOfStart * 0.75; !pool.length && clear >= 15; clear *= 0.75) pool = inZone(zone, clear, chosen);
     if (!pool.length) throw new Error(`sites: no room for an elite squad in ${zone}`);
-    const pos = pick(pool, rng);
-    return { id: `elite-${zone}`, zone, pos, label: labelOf(pos) || zone, perk: perks[index], key: keyed.has(zone) };
+    const pos = pick(pool, rng), place = labelOf(pos) || zoneOf(pos) || zone;
+    // `zone` is where it really stands: the slot's own zone, or the one its raised floor is in.
+    return { id: `elite-${zone}`, zone: (high && zoneOf(pos)) || zone, pos, label: high ? `${place} · 上层` : place,
+      upper: high, perk: perks[index], key: keyed.has(zone) };
   });
 
   // The Boss in one of the bunker rooms that can hold it, each room as likely as the next however

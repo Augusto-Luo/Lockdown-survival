@@ -49,7 +49,7 @@ import {
 import { COMBAT_SOUND_GENERATORS, COMBAT_SOUND_LIBRARY } from "./combat-sounds.js";
 import { Q8, eC } from "./music.js";
 import {
-  SCORE, alarmCue, arpStem, bassStem, bootCue, drumStem, hotCue, huntCue, infoCue, lostCue, mateDownCue, ownCue, padStem, pulseStem, wonCue,
+  SCORE, alarmCue, arpStem, bassStem, bootCue, chargeStem, drumStem, hotCue, huntCue, infoCue, launchCue, lostCue, mateDownCue, ownCue, padStem, pulseStem, wonCue,
 } from "./score.js";
 
 var ki = 44100;
@@ -630,6 +630,24 @@ var Go = {
     bus: "music",
     max: 1,
     pri: 9,
+  },
+  // The room launched: the cut-off for the lobby's music, and the loop that winds up under the
+  // count and the loading screen until deploy_boot (score.js, launchCue and chargeStem).
+  deploy_launch: {
+    gen: launchCue,
+    n: 1,
+    sr: Xn,
+    peak: 0.7,
+    bus: "music",
+    max: 1,
+    pri: 10,
+  },
+  deploy_charge: {
+    gen: chargeStem,
+    n: 1,
+    sr: SCORE.sr,
+    peak: 0.6,
+    loop: 1,
   },
   // The start-up phrase under the last second of the deployment sequence (score.js, bootCue).
   deploy_boot: {

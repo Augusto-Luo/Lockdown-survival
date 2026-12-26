@@ -229,7 +229,7 @@ test("setPrimary replaces the previous kit with exactly one weapon", async () =>
 });
 
 
-test("Longshot keeps its zoom after switching through a non-magnified optic", async () => {
+test("holding ADS across quick swaps restores hip projection before the next zoom", async () => {
   const camera = new PerspectiveCamera(74, 1, 0.1, 300);
   const context = {
     camera,
@@ -242,21 +242,22 @@ test("Longshot keeps its zoom after switching through a non-magnified optic", as
     combat: { playerShot: () => null },
   };
   const weapon = await createWeapon(context);
-  await weapon.setPrimary("longshot");
+  const hip = camera.projectionMatrix.elements[5];
+  await weapon.setLoadout(["longshot", "magnum"]);
   for (let frame = 0; frame < 30; frame++) weapon.update(1 / 60);
-  near(camera.fov, 74 / 3.2);
-
+  near(camera.projectionMatrix.elements[5] / hip, 3.2);
+  for (const [slot, zoom] of [[1, 1.35], [0, 3.2]]) {
+    weapon.select(slot);
+    for (let i = 0; i < 60 && weapon.slot !== slot; i++) weapon.update(1 / 60);
+    assert.equal(weapon.slot, slot);
+    near(camera.fov, 74);
+    for (let frame = 0; frame < 60; frame++) weapon.update(1 / 60);
+    near(camera.projectionMatrix.elements[5] / hip, zoom);
+  }
   await weapon.setPrimary("zeus");
-  for (let frame = 0; frame < 30; frame++) {
-    camera.fov = 52; // The player's ordinary ADS FOV, applied before weapons.
-    weapon.update(1 / 60);
-  }
-  near(camera.fov, 52);
-
-  await weapon.setPrimary("longshot");
-  for (let frame = 0; frame < 30; frame++) {
-    camera.fov = 52;
-    weapon.update(1 / 60);
-  }
-  near(camera.fov, 74 / 3.2);
+  near(camera.fov, 74);
+  for (let frame = 0; frame < 30; frame++) weapon.update(1 / 60);
+  near(camera.projectionMatrix.elements[5] / hip, 2.6);
+  weapon.reset();
+  near(camera.fov, 74);
 });

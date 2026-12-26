@@ -2,9 +2,8 @@
 // and its lobby, and the deployment sequence. None of it needs the map.
 //
 // The world (level, physics, weather, weapons, enemies, HUD and the match in src/raid/raid.js) is
-// built by `loadWorld` the first time a match deploys, under the sequence's flat colour. Its files
-// start downloading when the player walks into the lobby (src/app/preload.js), so by the time
-// everyone is ready the wait is the building, not the network.
+// built by `loadWorld` the first time a match deploys, under the sequence's flat colour.
+// The lobby only loads the weapons visible on its stage. Map downloads wait for deployment.
 //
 // Until then this object is `context.game`: state "title", nothing to update. Once the world is
 // there the match controller takes that place and reaches the screens through this one.
@@ -24,9 +23,7 @@ import { forgetPlayerSaves } from "../app/forget-saves.js";
 import { shutterSwap } from "../ui/shutter.js";
 import { createDeployIntro, DEPLOY } from "../ui/deploy-intro.js";
 import { squadColour, squadNumber } from "../ui/squad-colours.js";
-import { campusFiles, gateDoorCentres } from "../world/campus-level.js";
-import { ARSENAL, weaponUrl } from "../weapons/arsenal.js";
-import { hold, onProgress, progressOf } from "../app/preload.js";
+import { gateDoorCentres } from "../world/campus-level.js";
 
 // A frame reaches the screen before the next piece of the world is built, so the readout on the
 // sequence moves. With the page hidden no frame comes: the timer lets the build go on.
@@ -92,7 +89,6 @@ function createFront(context, { loadWorld }) {
       // The connection to the relay ended on its own: back to the entrance, with the reason.
       session.unclose = client.onClose((error) => logout(error || "与中继的连接断开了。"));
       menus.setAuth(client.room.players[client.id]);
-      fetchAhead();
       await cut(() => prep.open(), lobbyFaces());
       return { ok: true };
     } catch (error) {
@@ -126,7 +122,6 @@ function createFront(context, { loadWorld }) {
       return;
     }
     match?.onRoom?.(room, action); // a networked match hears who left it
-    fetchAhead(); // the kit may have changed, and with it the gun to fetch
     prep.refresh();
     if (stateOf() === "title" && menus.screen === "title") menus.setProfile(profile());
     // Everyone is ready: the deployment sequence counts down over the lobby. A ready taken back
@@ -172,22 +167,6 @@ function createFront(context, { loadWorld }) {
     menus.show("title");
   }
 
-  // ---------------------------------------------------------------- the match's files
-
-  // What a match needs off the network: the map and the gun of the kit this player picked.
-  function matchFiles() {
-    const kit = kitDef(session.room?.players[session.me]?.kit || inventory.state.loadout.kit);
-    const gun = ARSENAL.find((entry) => entry.id === kit.primary);
-    return [...campusFiles(), ...(gun ? [weaponUrl(gun)] : [])];
-  }
-  // Start them now, behind the lobby. Bytes only: nothing is parsed until the match deploys.
-  function fetchAhead() {
-    if (match) return;
-    for (const url of matchFiles()) hold(url);
-  }
-  // The lobby shows how far the download is.
-  onProgress(() => { if (!match) prep?.setData?.(progressOf(matchFiles())); });
-
   // ---------------------------------------------------------------- transitions
 
   // Screen changes around the lobby run behind the print-slab shutter, dressed in the colour and
@@ -200,6 +179,7 @@ function createFront(context, { loadWorld }) {
     still: () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
     onTick: (left) => events.emit(left ? "ui:hover" : "ui:click", {}),
     onAbort: () => session.send({ type: "setReady", ready: false }),
+    onCharge: (on) => events.emit("deploy:charge", { on }), // audio/audio.js: the launch music
   });
   // What the sequence's card says: the squad, the match, who is in it. The gates are drawn from
   // the map's constants, since the level itself may not be there yet.
@@ -254,8 +234,7 @@ function createFront(context, { loadWorld }) {
 
   // ---------------------------------------------------------------- deployment
 
-  // The world, built once. The gun the weapon system starts with is the kit's, so no other gun is
-  // fetched for a match that never uses it.
+  // The world, built once. Start with the same kit primary displayed in the lobby.
   async function world(setup, report) {
     context.loadout = { primary: kitDef(setup?.local?.kit || inventory.state.loadout.kit).primary };
     return loadWorld(report);
@@ -330,6 +309,7 @@ function createFront(context, { loadWorld }) {
     hostMode: relayUrl ? "relay" : hostGate.mode,
     logout: () => logout(),
     abandon: () => match?.abandon(),
+    spectate: () => match?.spectate(),
     profile: () => profile(),
   });
   const prep = createPrepUI(context, {
@@ -356,7 +336,7 @@ function createFront(context, { loadWorld }) {
     snapshot: () => ({
       state: "title",
       world: building ? "building" : "none",
-      data: +progressOf(matchFiles()).toFixed(3),
+      data: prep.weaponProgress,
       record: { ...inventory.state.record },
       room: session.room ? { phase: session.room.phase, match: session.room.match, me: session.me, humans: session.room.order.length } : null,
     }),

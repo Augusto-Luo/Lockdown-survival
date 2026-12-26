@@ -31,12 +31,12 @@ export const ENEMY_DIFFICULTY = Object.freeze({
     rangeMin: 12, rangeMax: 34, fireRange: 46, burst: 7, burstGap: 0.095, burstChain: 3, scale: 1.04,
   },
   elite: {
-    label: "精英", weapon: "m77", hp: 340, armor: 220, reduction: 0.42,
+    label: "精英", weapon: "m77", hp: 250, armor: 135, reduction: 0.42,
     sightRange: 55, pursuitRange: 82, hearRadius: 27, spread: 0.38, damage: 2.2,
     cooldown: 0.44, reaction: 0.25, telegraph: 0.51, speed: 1.05, pursuitSpeed: 1.32,
     aimSpeed: 0.48, loseSight: 6, searchTime: 9.5, rallyRadius: 19,
-    rangeMin: 12, rangeMax: 35, fireRange: 48, burst: 7, burstGap: 0.093, burstChain: 3, scale: 1.04,
-    shield: 180,
+    rangeMin: 12, rangeMax: 35, fireRange: 48, burst: 7, burstGap: 0.093, burstChain: 2, scale: 1.04,
+    shield: 140,
   },
   boss: {
     label: "Boss 队长", weapon: "m77", hp: 370, armor: 245, reduction: 0.54,

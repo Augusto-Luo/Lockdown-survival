@@ -1,6 +1,6 @@
 // Big files, fetched ahead of the moment they are needed and kept as bytes until a loader takes
-// them. Only the network part happens here: nothing is parsed or sent to the GPU, so a download
-// running behind the lobby costs it no frames.
+// them. Only the network part happens here. Loading a map or a weapon model
+// parses the bytes and prepares resources separately.
 //
 //   hold(url)        start the download now (once per url)
 //   loadBuffer(url)  the bytes: the held download when there is one, a plain fetch otherwise.

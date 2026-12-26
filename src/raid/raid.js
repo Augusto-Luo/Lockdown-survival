@@ -11,13 +11,14 @@ import { createArmorState, equipVest, absorbDamage, repairArmor } from "./armor.
 import { characterDef } from "./characters.js";
 import { kitDef, kitReserve } from "./kits.js";
 import { moveRaidItem } from "./equipment.js";
-import { formationFits, isSafeGroundPoint } from "./spawning.js";
+import { formationFits, isSafeGroundPoint, upperSquadPoints } from "./spawning.js";
 import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
 import { createUseAction } from "./use-action.js";
 import { createItemWheel, WHEEL_ITEMS } from "./item-wheel.js";
 import { sortItems } from "./item-stacks.js";
 import { loadEffects } from "./weight.js";
 import { createThrowAction } from "../weapons/throw-action.js";
+import { armKit } from "../weapons/linearms.js";
 import { createThrowView } from "../weapons/throw-view.js";
 import { createBountyProps } from "./bounty-props.js";
 import { BOUNTY } from "../match/bounty-config.js";
@@ -33,6 +34,8 @@ import { behindGates } from "../match/gates.js";
 import { canHit } from "../combat/combatants.js";
 import { createRandom } from "../core/random.js";
 import { createMatchLink } from "../net/match-link.js";
+import { createSpectator } from "./spectate.js";
+import { CAMPUS_ARENA } from "../world/campus-level.js";
 import { quitNote, seatId, subSeed } from "../net/sync.js";
 
 const TUNE = {
@@ -61,7 +64,7 @@ function createRaidFlow(context, front) {
   const raid = {
     time: 0, raidId: 0, state: "title", skillCd: 0, search: null, armor,
     rules: null, roster: null, sites: null, teams: [], config: BOUNTY,
-    downed: false, held: 0, log: [], markerKey: "", fate: null, deploying: false, staged: false,
+    downed: false, held: 0, log: [], markerKey: "", fate: null, deploying: false, staged: false, afterlife: false,
     // what our team's perks do to the player: read by player.js, weapon.js and the use timers
     perkSpeed: 0, handling: 1,
     throwKind: "flashbang", gateOurs: false,
@@ -165,7 +168,16 @@ function createRaidFlow(context, front) {
     },
     // A networked match is running through this page: the world keeps simulating whatever this
     // player's own screen shows (paused, dead, or the host back in the lobby). src/app/runtime.js
-    get simulating() { return Boolean(raid.net && raid.live); },
+    get simulating() { return Boolean(raid.afterlife || (raid.net && raid.live)); },
+    // Out of a match that goes on: the free camera, from the defeat screen (Esc comes back to it).
+    spectate() {
+      if (!raid.afterlife || flow.state !== "dead") return;
+      menus.show("none");
+      spectator.start();
+      input.setGameplay?.(true);
+      input.requestLock?.();
+      setState("spectating");
+    },
     // The room changed (src/raid/front.js). A match whose host has left the room is off for
     // everyone; the host hands the seat of a human who left to its AI.
     onRoom(room) {
@@ -180,6 +192,7 @@ function createRaidFlow(context, front) {
     },
     // This player is leaving the room for good.
     left() {
+      raid.afterlife = false;
       const net = raid.net;
       if (!net) return;
       raid.net = null;
@@ -437,6 +450,7 @@ function createRaidFlow(context, front) {
     return chooseMatchSites({
       starts,
       candidates,
+      upper: upperSquadPoints(physics, anchor, { minY: BOUNTY.elites.upper.minY, size: BOUNTY.garrison.eliteSquad.length }),
       hall: (level.hall || []).filter((point) => reachable(point.pos)),
       gates: level.gates || [],
       shafts: level.shafts || [],
@@ -563,6 +577,9 @@ function createRaidFlow(context, front) {
     const loadout = inventory.startMatch();
     const character = characterDef(loadout.character);
     raid.character = character;
+    const arms = armKit(setup.own, loadout.character);
+    context.weapon.setArmKit(arms);
+    throwArm.setArmKit(arms);
     Object.assign(raid, { time: 0, skillCd: 0, search: null, downed: false, held: 0, log: [], markerKey: "", fate: null, scene: null, protectUntil: BOUNTY.protectSeconds, perkSpeed: 0, handling: 1, gateOurs: false, load: null, motion: null });
     throwAction.cancel();
     throwArm.reset();
@@ -570,6 +587,9 @@ function createRaidFlow(context, front) {
     throwables.reset();
     raid.raidId++;
     // The player has to exist where the bots expect a body before the roster is built.
+    raid.afterlife = false;
+    spectator.stop();
+    player.detached = false;
     player.enabled = true;
     player.reset(level.playerStart);
     raid.setup = setup;
@@ -874,16 +894,16 @@ function createRaidFlow(context, front) {
     endMatch();
     hud.clearRadio();
     if (won) events.emit("extraction:reached", {});
-    menus.setDebrief(won, {
-      ...report,
-      time: raid.time,
-      kills,
-      accuracy: stats.shots ? stats.hits / stats.shots : null,
-      held: won ? raid.rules.state.bounties.filter((bounty) => bounty.state === "extracted").length : raid.held,
-      log: raid.log.slice(-8).map((entry) => ({ text: `${clock(entry.time)} ${entry.text}`, tone: entry.tone })),
-    });
+    // This player is dead and the others are still at it: the match runs on behind the debrief
+    // (background()) for as long as this page stays on it, and the debrief offers the free camera.
+    const goesOn = !won && !quit && !player.alive && !raid.rules.state.over;
+    debrief(won, report, goesOn);
     setState(won ? "won" : "dead");
     menus.show(won ? "won" : "dead");
+    if (goesOn) {
+      raid.afterlife = true;
+      return;
+    }
     const net = raid.net;
     if (!net) {
       // everyone goes back to the room, unready, for the next raid
@@ -897,6 +917,83 @@ function createRaidFlow(context, front) {
     }
     // The host's page goes on running the match behind the debrief: background().
   }
+
+  function debrief(won, report, spectate = false) {
+    const stats = context.combat.stats;
+    menus.setDebrief(won, {
+      ...report,
+      spectate,
+      time: raid.time,
+      kills: stats.kills,
+      accuracy: stats.shots ? stats.hits / stats.shots : null,
+      held: won ? raid.rules.state.bounties.filter((bounty) => bounty.state === "extracted").length : raid.held,
+      log: raid.log.slice(-8).map((entry) => ({ text: `${clock(entry.time)} ${entry.text}`, tone: entry.tone })),
+    });
+  }
+
+  // ---------------------------------------------------------------- after this player's death
+
+  // Back from the free camera to the defeat screen. The state changes without its event: the
+  // death was announced once already (the audio plays its cue on the way into "dead").
+  function stopSpectating() {
+    if (flow.state !== "spectating") return;
+    spectator.stop();
+    input.setGameplay?.(false);
+    input.exitLock?.();
+    flow.state = "dead";
+    menus.show("dead");
+  }
+
+  // This page stops following a match its player died in: by leaving the debrief, or because the
+  // match is over. What conclude() held back happens now.
+  function endAfterlife() {
+    if (!raid.afterlife) return;
+    raid.afterlife = false;
+    stopSpectating();
+    const net = raid.net;
+    if (!net) session.send({ type: "endMatch" }); // everyone goes back to the room
+    else if (raid.rules.state.over) closeNet();
+    else if (!net.host) {
+      raid.net = null;
+      raid.live = false;
+      net.end();
+    }
+    // (the host's page goes on refereeing behind the lobby: background())
+  }
+
+  // The match ended while this player watched (or sat on the debrief): the screen says how.
+  function afterlifeOver() {
+    const [won, report] = verdict(raid.rules.state.over);
+    endAfterlife();
+    debrief(won, report);
+    if (won) setState("won");
+    menus.show(won ? "won" : "dead");
+  }
+
+  // The units the free camera steps through: this player's squad first, then the others.
+  function watchTargets() {
+    const { roster, rules } = raid;
+    if (!roster || !rules) return [];
+    return roster.hunters
+      .filter((entry) => entry.id !== PLAYER && entry.body?.pos && rules.statusOf(entry.id) !== "dead")
+      .sort((a, b) => (b.team === OWN) - (a.team === OWN))
+      .map((entry) => ({ name: entry.name, team: teamName(entry.team), pos: entry.body.pos, yaw: entry.body.yaw }));
+  }
+  function watchStatus() {
+    const { roster, rules } = raid;
+    if (!roster || !rules) return "";
+    const squads = roster.teams.map((team) => {
+      const members = roster.members(team).filter((entry) => entry.kind !== "garrison");
+      return `${teamName(team)} ${members.filter((entry) => rules.statusOf(entry.id) !== "dead").length}/${members.length}`;
+    });
+    return `${squads.join(" · ")} · 剩余 ${clock(Math.max(0, rules.timeLeft()))}`;
+  }
+  const spectator = createSpectator(context, {
+    host: document.getElementById("ui") || document.body,
+    arena: CAMPUS_ARENA,
+    targets: watchTargets,
+    status: watchStatus,
+  });
 
   // A networked match is over for everybody: the host sends the room back to the lobby.
   function closeNet() {
@@ -914,22 +1011,25 @@ function createRaidFlow(context, front) {
     const running = raid.live;
     raid.rules.stop(reason);
     // Deploying or on screen, the next frame of update() ends it with the verdict; otherwise now.
-    if (running && !inMatch()) closeNet();
+    if (running && !inMatch()) raid.afterlife ? afterlifeOver() : closeNet();
   }
 
   // The host's page keeps a networked match running while its own player is out of it (dead, or
   // back in the lobby): the AI, the rules and the link go on, nothing of the player's does.
+  // The same loop carries any match this page's dead player still follows (raid.afterlife): a
+  // match without a link, and a guest's mirror of the host's. Somebody watching counts as somebody
+  // there: the host does not call the match off under its own spectator.
   function background(dt) {
-    const net = raid.net, rules = raid.rules;
+    const net = raid.live ? raid.net : null, rules = raid.rules;
     raid.time += dt;
     const intents = bots.update(dt) || {};
-    net.update(intents, false);
+    net?.update(intents, false);
     rules.update(dt, intents);
     props.update(dt, rules.state, rules.view(OWN));
     throwables.update(dt);
-    net.flush();
-    if (!rules.state.over && !net.anyoneLeft) rules.stop("deserted"); // nobody is playing it any more
-    if (rules.state.over) closeNet();
+    net?.flush();
+    if (net?.host && !rules.state.over && !net.anyoneLeft && !raid.afterlife) rules.stop("deserted"); // nobody is playing it any more
+    if (rules.state.over) raid.afterlife ? afterlifeOver() : closeNet();
   }
 
   // What the rules decided, in the player's terms.
@@ -1161,13 +1261,18 @@ function createRaidFlow(context, front) {
       closeContainer();
       return;
     }
+    if (flow.state === "spectating" && input.pressed("pause")) {
+      stopSpectating();
+      return;
+    }
     if (input.pressed && input.pressed("pause")) {
       flow.state === "playing" ? pause() : flow.state === "paused" && resume();
       return;
     }
     const net = raid.live ? raid.net : null;
     if (!inMatch()) {
-      if (net) background(dt);
+      if (net || raid.afterlife) background(dt);
+      spectator.update(dt);
       return;
     }
     const rules = raid.rules;
@@ -1323,6 +1428,8 @@ function createRaidFlow(context, front) {
     clearLoot();
   }
   function toTitle() {
+    endAfterlife();
+    player.detached = false;
     // A networked match this page hosts runs on behind the lobby until it is over (background()).
     if (!raid.net) teardown();
     bountyHud.reset();

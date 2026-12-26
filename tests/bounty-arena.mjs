@@ -15,16 +15,16 @@ import { createRoster } from "../src/match/teams.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { createBountyRules } from "../src/match/bounty-rules.js";
 import { createHunterBots } from "../src/enemies/hunter-bots.js";
-import { formationFits, isSafeGroundPoint } from "../src/raid/spawning.js";
+import { formationFits, isSafeGroundPoint, upperSquadPoints } from "../src/raid/spawning.js";
 import { chooseMatchSites, clearDisc } from "../src/match/sites.js";
 import { zoneAt, locationLabel } from "../src/world/region-query.js";
 import { createThrowables } from "../src/weapons/throwables.js";
 
 export const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 
-export async function arena(points = [], seed = 53) {
+export async function arena(points = [], seed = 53, campusBodies = false) {
   const context = {
-    params: { eseed: seed }, rng: createRandom(seed), events: createEventBus(), scene: new Scene(),
+    campus: campusBodies, params: { eseed: seed }, rng: createRandom(seed), events: createEventBus(), scene: new Scene(),
     mats: FALLBACKS.mats(), fx: FALLBACKS.fx(), audio: FALLBACKS.audio(), render: {},
     level: { enemySpawns: points.map(pos => ({ pos })), coverPoints: [] },
     physics: { groundHeight: () => 0, lineOfSight: () => true, raycast: () => null,
@@ -65,6 +65,7 @@ export function campusSetup(ctx, config = BOUNTY) {
     // As in a raid: only ground joined to the insertions (no roof islands for a way out).
     candidates: level.enemySpawns.filter(p => isSafeGroundPoint(physics, p.pos || p) &&
       (!physics.nav?.canReach || physics.nav.canReach(level.playerStarts[0].pos, p.pos || p))),
+    upper: upperSquadPoints(physics, level.playerStarts[0].pos, { minY: config.elites.upper?.minY, size: config.garrison.eliteSquad.length }),
     hall: level.hall, gates: level.gates, shafts: level.shafts,
     zoneOf: p => zoneAt(p.x, p.z, p.y)?.code,
     labelOf: p => locationLabel(p.x, p.z, p.y), rng, config,
@@ -107,7 +108,7 @@ export function startMatch(context, { teams, sites }, config = BOUNTY) {
   context.time = { t: 0 };
   context.raid = { roster };
   context.throwables ??= createThrowables(context);
-  const bots = createHunterBots(context);
+  const bots = context.bots ??= createHunterBots(context);
   const counts = bots.begin({ teams, sites, rules, roster, config, rng: context.rng });
   function step(dt = 0.05) {
     context.time.t = rules.state.time;

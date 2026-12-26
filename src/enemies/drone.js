@@ -20,6 +20,7 @@ var DRONE_TUNING = {
   shotDamage: 8,
   burst: 4,
   burstGap: 0.11,
+  bossBotTrackingTime: 0.096,
   telegraph: 0.38,
   cooldown: [1.1, 1.8],
   runSpeed: 4.5,
@@ -277,6 +278,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       get crouching() { return m.anim.crouch > 0.5; },
       dropTarget() {
         i.forget(m);
+        if (m.hunt?.tracked) m.hunt.tracked = null;
         m.coverPlan = null;
         m.modeSeen = "patrol";
       },
@@ -316,6 +318,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         }
         // A human, on this page or another: their hits stagger and provoke as the player's do.
         const byHuman = !attacker || Boolean(attacker.remote?.player);
+        if (m.reply) i.alarm(m, attacker || s.player);
         const multiplier = m.hunter ? 1 + match.rules.perkValue(m.hunter.id, "damageTaken") : 1;
         let adjusted = typeof T === "object" ? { ...T, amount: T.amount * multiplier } : T * multiplier;
         // A hit into the front of a standing shield is spent on it; only what breaks it goes on.
@@ -858,11 +861,20 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.sensor.copy(m.headPos);
     const bot = m.hunt;
     if (bot && (bot.distant || m.hunter || !D || bot.returning)) {
+      if (bot.tracked) bot.tracked = null;
       updateTravel(T);
       return;
     }
     i.think(m, T, 0.35);
     if (bot?.moving) finishTravel();
+    // Let a strafing bot outrun Boss aim during a burst. Start on target
+    // when acquiring a new sight line, then follow with a short delay.
+    if (bot && m.archetype === "boss" && D.hunter && !D.remote && m.los) {
+      const aim = bot.tracking ??= new Vector3();
+      if (bot.tracked !== D) aim.copy(D.pos);
+      else aim.lerp(D.pos, T / (Gt.bossBotTrackingTime + T));
+      bot.tracked = D;
+    } else if (bot?.tracked) bot.tracked = null;
     if (bot && m.hasGoal && !safeGoal(m, m.goal)) {
       m.hasGoal = false;
       m.path = null;
@@ -1267,7 +1279,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         ),
         m.loop.setPitch(0.8 + m.speed * 0.08)));
   }
-  function fireShot(T, baseDamage = Gt.shotDamage) {
+  function fireShot(T, baseDamage = Gt.shotDamage, spreadScale = 1) {
     let D = Math.cos(m.yaw + m.tyaw),
       C = Math.sin(m.yaw + m.tyaw);
     if (human) {
@@ -1282,8 +1294,19 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     }
     m.muzzle.copy(Io);
     if (!T || !i.inFireRange(m) || !visibleAimPoint(s.physics, m.sensor, m.muzzle, m.yaw + m.tyaw, T, Vf)) return false;
+    if (m.hunt?.tracked === T) {
+      Vf.x = m.hunt.tracking.x;
+      Vf.z = m.hunt.tracking.z;
+    }
     Po.copy(Vf).sub(m.muzzle).normalize();
-    const G = enemyShotSpread(m, T, m.muzzle.distanceTo(Vf), T === s.player ? i.playerSpeed : T.speed || 0, Gt);
+    // Close-range units track bot movement more tightly than their base spread.
+    if (m.hunt && !m.hunter && T.hunter && !T.remote) {
+      if (m.archetype === "heavy") spreadScale *= 0.58;
+      if (m.archetype === "scav") spreadScale *= 0.48;
+    }
+    // A reply to a far shot (enemies.js `alarm`) reaches past the squad's watch, and scatters.
+    if (m.reply && m.muzzle.distanceToSquared(Vf) > m.watch ** 2) spreadScale *= m.reply.spread;
+    const G = spreadScale * enemyShotSpread(m, T, m.muzzle.distanceTo(Vf), T === s.player ? i.playerSpeed : T.speed || 0, Gt);
     ((Po.x += (o() - 0.5) * 2 * G),
       (Po.y += (o() - 0.5) * 2 * G),
       (Po.z += (o() - 0.5) * 2 * G),

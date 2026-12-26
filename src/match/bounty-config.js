@@ -66,7 +66,22 @@ export const BOUNTY = {
 
   // Surface: one elite squad per zone (art book codes). `keys` of them carry a gate key; which ones
   // is never announced. A team learns a stronghold is already cleared only from `noticeRange`.
-  elites: { zones: ["N1", "W1", "E2"], keys: 2, clearOfStart: 60, noticeRange: 25 },
+  elites: {
+    zones: ["N1", "W1", "E2"], keys: 2, clearOfStart: 60, noticeRange: 25,
+    // One stronghold a match stands on a raised floor (`minY` metres up or more) instead of the
+    // street: in the array yard that is its gantries, roof ring and the relay tower beside it; on
+    // the east side the squad leaves E2 for the upper deck of the car park next door. `slot` is the
+    // stronghold that moves, `zones` where its raised floors are.
+    // An elite squad keeps a short watch: it notices at this share of its profile's sight range.
+    // Hit from beyond that, the whole squad learns where the shot came from. For `time` seconds
+    // after the last such hit (longer while it still has the shooter in view, `hold` at most) it
+    // sees and shoots that far (`margin` metres past the shooter, up to its pursuit range), goes
+    // to cover for `duck` seconds first (at most once every `rest`), and past its watch its
+    // rounds scatter `spread` times wider.
+    watch: 0.65,
+    reply: { time: 10, hold: 30, margin: 8, duck: 1.8, rest: 6, spread: 1.5 },
+    upper: { minY: 2.5, areas: [{ slot: "W1", zones: ["W1", "C1"] }, { slot: "E2", zones: ["E3"] }] },
+  },
   // Keys and perk chips lie where the elite fell. Nothing about them is broadcast.
   pickup: { seconds: 1, range: 2.4 },
   // A key goes into the terminal at any bunker door; every door opens `openSeconds` later, for

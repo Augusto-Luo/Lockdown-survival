@@ -34,7 +34,7 @@ import {
   prewarmBodies,
 } from "./operator-mesh.js";
 
-const LOADOUTS = ["m77", "bully", "wstr"];
+const LOADOUTS = ["m77", "bully", "wstr", "magnum"];
 const ARM_REACH = (UPPER_ARM + FOREARM) * 0.985;
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -48,22 +48,31 @@ const smooth = (edge0, edge1, x) => {
 let flashGeometry = null;
 let flashMaterial = null;
 
-function makeRifle(weaponId = "m77") {
-  const id = LOADOUTS.includes(weaponId) ? weaponId : "m77";
-  const geometry = buildRifleGeometry(id);
+// The stage starts unarmed and mounts a real, independently posed GLB once
+// available. The lightweight, single-mesh replicas remain for field actors.
+function makeRifle(id = "m77", model = null) {
   const rifle = new Group();
   rifle.name = "human-rifle";
-  const mesh = new Mesh(geometry, operatorMaterial("rigid"));
-  mesh.castShadow = true;
-  rifle.add(mesh);
   rifle.userData.weaponId = id;
-  const anchors = geometry.userData.anchors;
+  let anchors = {};
+  if (model) {
+    rifle.add(model.root);
+    anchors = model.anchors;
+  } else if (id) {
+    const geometry = buildRifleGeometry(id);
+    const mesh = new Mesh(geometry, operatorMaterial("rigid"));
+    mesh.castShadow = true;
+    rifle.add(mesh);
+    anchors = geometry.userData.anchors;
+  }
   // createGripSolver yaws the rifle so the view-model -Z barrel points down +X.
   rifle.userData.solveGrip = createGripSolver(rifle, { def: { id }, anchors });
   rifle.userData.aimBase = rifle.quaternion.clone();
-  const toOperator = (point) => new Vector3(...point).applyQuaternion(rifle.userData.aimBase);
+  const toOperator = (point = []) => new Vector3(...point).applyQuaternion(rifle.userData.aimBase);
+  rifle.userData.foreLocal = toOperator(anchors.fore);
   rifle.userData.magLocal = toOperator(anchors.mag);
   rifle.userData.boltLocal = toOperator(anchors.bolt);
+  if (!id || model) return rifle;
   flashGeometry ||= new BoxGeometry(0.07, 0.07, 0.12);
   flashMaterial ||= new MeshBasicMaterial({ color: 0xffd98a });
   const flash = new Mesh(flashGeometry, flashMaterial);
@@ -127,7 +136,7 @@ function createRigInstance(template) {
   skin.add(bones.root);
   skin.bind(new Skeleton(bones.list));
   body.add(skin);
-  const rifle = makeRifle();
+  const rifle = makeRifle(template.unarmed ? null : "m77");
   // The weapon mount follows aim, not the bladed shoulder chain.
   body.add(rifle);
   body.rotation.y = -Math.PI / 2;
@@ -161,7 +170,7 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     skeleton: instance.skin.skeleton,
     rifle: instance.rifle,
     solveGrip: instance.rifle.userData.solveGrip,
-    weaponId: "m77",
+    weaponId: instance.rifle.userData.weaponId,
     style: template.style,
     team: template.team ?? null,
     variant,
@@ -195,10 +204,12 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     deathFrom: null,
     lastReachError: 0,
   };
-  human.setWeapon = (weaponId) => {
-    if (human.weaponId === weaponId || !LOADOUTS.includes(weaponId)) return;
+  human.setWeapon = (weaponId, model = null) => {
+    if (weaponId !== null && !model && !LOADOUTS.includes(weaponId)) return;
+    if (human.weaponId === weaponId && !model) return;
+    const rifle = makeRifle(weaponId, model);
     human.rifle.parent?.remove(human.rifle);
-    human.rifle = makeRifle(weaponId);
+    human.rifle = rifle;
     human.solveGrip = human.rifle.userData.solveGrip;
     human.body.add(human.rifle);
     human.weaponId = weaponId;
@@ -321,14 +332,18 @@ function resetAfterRespawn(human, enemy) {
   human.bones.spine.rotation.set(0, 0, 0);
 }
 
-export function updateHumanShell(human, dt, enemy) {
-  if (!human) return;
+export function syncHumanLook(human, enemy) {
   // Look: an explicit `enemy.look = { style, team }` wins; a hunter wears its
   // operator look in its team's colour; the garrison wears its grade.
   const hunter = enemy.hunter;
   if (enemy.look) human.setStyle(enemy.look.style, enemy.look.team);
   else if (hunter) human.setStyle(OPERATOR_STYLES[hunter.character] ? hunter.character : HUNTER_STYLES[hunter.archetype] || "vanguard", hunter.team);
   else if (enemy.archetype) human.setStyle(enemy.archetype);
+}
+
+export function updateHumanShell(human, dt, enemy) {
+  if (!human) return;
+  syncHumanLook(human, enemy);
   const { bones } = human;
   const flash = human.rifle.userData.flash;
   if (!enemy.alive) {
@@ -444,10 +459,13 @@ export function updateHumanShell(human, dt, enemy) {
   const thrust = melee > 0 ? melee * 0.3 : melee * 0.13;
   const cosYaw = Math.cos(tyaw), sinYaw = Math.sin(tyaw);
   // Orbit the mount with the torso turn so the stock stays seated in the shoulder.
-  const ox = pose.mount[0] - REST.chest[0] + thrust - 0.05 * stagger - 0.04 * carry;
-  const oy = pose.mount[1] - REST.chest[1] - 0.05 * reloadW - 0.06 * carry + 0.04 * Math.abs(melee) +
+  // In the lobby the rifle rests across the chest. Raising it blends back to
+  // the normal shouldered pose, with both hands still following the same IK.
+  const portrait = anim.portrait ? lowReady : 0;
+  const ox = pose.mount[0] + portrait * 0.055 - REST.chest[0] + thrust - 0.05 * stagger - 0.04 * carry;
+  const oy = pose.mount[1] + portrait * 0.04 - REST.chest[1] - 0.05 * reloadW - 0.06 * carry + 0.04 * Math.abs(melee) +
     Math.cos(2 * TAU * phase) * 0.012 * moveW * (1 + run);
-  const oz = pose.mount[2] - REST.chest[2] + 0.04 * carry;
+  const oz = pose.mount[2] - portrait * 0.092 - REST.chest[2] + 0.04 * carry;
   vMount.set(vChest.x + ox * cosYaw + oz * sinYaw, vChest.y + oy, vChest.z - ox * sinYaw + oz * cosYaw);
   // Never ask an arm for more than its length: pull the weapon in first.
   vTmp.set(0, -0.04, 0.28).applyQuaternion(qChest).add(vChest);
@@ -456,7 +474,7 @@ export function updateHumanShell(human, dt, enemy) {
   human.rifle.position.copy(vMount);
   mountEuler.set(
     0.3 * reloadW + 0.22 * carry + Math.sin(TAU * phase) * 0.03 * moveW,
-    tyaw + 0.18 * carry * lowReady,
+    tyaw + 0.18 * carry * lowReady + portrait * 1.07,
     aimPitch - 0.4 * lowReady - 0.22 * carry + 0.34 * reloadW + 0.22 * stagger + 0.05 * seat,
   );
   qMount.setFromEuler(mountEuler);
@@ -466,8 +484,9 @@ export function updateHumanShell(human, dt, enemy) {
   // --- arms ---------------------------------------------------------------
   const hands = pose.hands;
   vGrip.copy(vMount);
-  vSupport.set(hands.L[0] - hands.R[0], hands.L[1] - hands.R[1], hands.L[2] - hands.R[2])
-    .applyQuaternion(qMount).add(vMount);
+  vSupport.set(hands.L[0] - hands.R[0], hands.L[1] - hands.R[1], hands.L[2] - hands.R[2]);
+  if (portrait) vSupport.lerp(human.rifle.userData.foreLocal, portrait);
+  vSupport.applyQuaternion(qMount).add(vMount);
   if (human.reloadW > 0.01) {
     // Support hand: handguard -> magazine -> belt pouch -> magazine -> bolt -> handguard.
     const r = human.reload;

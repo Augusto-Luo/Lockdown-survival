@@ -93,7 +93,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
   const part = (name) => root.querySelector(name);
   const top = part(".lb-top"), rail = part(".lb-rail"), aside = part(".lb-panel"), panelHead = part(".lb-panel-h"),
     panelBody = part(".lb-panel-b"), foot = part(".lb-foot"), pins = part(".lb-pins"), sides = root.querySelectorAll(".lb-side");
-  const stage = createSquadStage();
+  const stage = createSquadStage(setData);
   part(".lb-stage").prepend(stage.canvas);
   const plates = new Map(); // "squad:seat" -> pin element
   stage.bind(plates, pins);
@@ -217,7 +217,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
       : last ? (people.length === 1 ? `只有你一名真人 · 点下后 ${ROOM.countdownSeconds} 秒出击，Esc 可取消` : `其他真人都已准备 · 你点下后 ${ROOM.countdownSeconds} 秒出击`)
         : `真人 <b class="ax-led">${readyCount}/${people.length}</b> 已准备 · 全员准备后 ${ROOM.countdownSeconds} 秒出击`;
     foot.innerHTML = `
-      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${data >= 100 ? "ready" : "loading"}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${itemDef(kit.primary).name}` : ""}</em></div>
+      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${itemDef(kit.primary).name}` : ""}</em></div>
       <p class="lb-status${notice ? " warn" : ""}" role="status">${notice ? escape(notice) : status}</p>
       <button class="ax-btn ax-primary lb-ready${player.ready && !launching ? " is-ready" : ""}" data-act="ready" aria-pressed="${player.ready}"${launching ? " disabled" : ""}>
         <b>${label}</b><span>${sub}</span>
@@ -414,18 +414,22 @@ export function createPrepUI(context, { session, onBack, menus }) {
     renderFoot(state, player);
   }
 
-  // How much of the match's files (the map, the kit's gun) has arrived, in whole percent. They
-  // download behind the lobby; the match waits for whatever is still missing.
-  let data = 0;
-  const dataText = () => (data >= 100 ? "战区数据 就绪" : `战区数据 ${String(data).padStart(2, "0")}%`);
-  function setData(fraction) {
-    const next = Math.max(0, Math.min(100, Math.floor((fraction || 0) * 100 + 1e-6)));
-    if (next === data) return;
+  // Progress counts visible kit weapons, including GLB decoding and mounting.
+  let data = 0, weaponFailed = false;
+  const dataState = () => weaponFailed ? "failed" : data >= 100 ? "ready" : "loading";
+  function dataText() {
+    if (weaponFailed) return "武器模型 加载失败";
+    return data >= 100 ? "武器模型 就绪" : `武器模型 ${String(data).padStart(2, "0")}%`;
+  }
+  function setData(fraction, failed) {
+    const next = Math.round(fraction * 100);
+    if (next === data && weaponFailed === failed) return;
     data = next;
+    weaponFailed = failed;
     const node = foot.querySelector(".lb-data");
     if (!node) return;
     node.textContent = dataText();
-    node.dataset.state = data >= 100 ? "ready" : "loading";
+    node.dataset.state = dataState();
   }
 
   function say(text) {
@@ -585,7 +589,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     },
     // A line on the status row for a few seconds (a deployment that could not go ahead).
     say,
-    setData,
+    get weaponProgress() { return data / 100; },
   };
   return api;
 }

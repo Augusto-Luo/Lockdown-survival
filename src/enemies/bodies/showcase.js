@@ -10,6 +10,7 @@
 // The same controls are live on window.__bodies: pose(name), view(name or
 // degrees), spin(on), shot(distance, height, side) and list.
 import { AmbientLight, DirectionalLight, Vector3 } from "../../vendor/three-r180.js";
+import { createRobotThreats } from "./robot-threats.js";
 import { ENEMY_DIFFICULTY } from "../difficulty.js";
 import { createOperator, updateHumanShell } from "../human-shells.js";
 import { OPERATOR_STYLES } from "../operator-mesh.js";
@@ -62,6 +63,7 @@ export function showcaseBodies(context) {
     };
   });
 
+  const threats = createRobotThreats(context.scene, actors.length);
   const state = { yaw: 0, spin: !!params.spin, time: 0 };
   function setPose(name) {
     actors.forEach((actor, index) => {
@@ -83,6 +85,7 @@ export function showcaseBodies(context) {
   setView(params.view || "front");
 
   function update(dt) {
+    threats.clear();
     state.time += dt;
     if (state.spin) state.yaw += dt * 0.7;
     for (const actor of actors) {
@@ -100,6 +103,7 @@ export function showcaseBodies(context) {
       if (pose === "reload") enemy.anim.reload = ((actor.time * 0.45) % 1.2) / 1.2 < 0.84 ? (((actor.time * 0.45) % 1.2) / 1.2) / 0.84 : 0;
       if (pose === "melee") enemy.es = actor.time % 1.6 < 0.5 ? "wind" : actor.time % 1.6 < 0.9 ? "lunge" : null;
       updateHumanShell(human, dt, enemy);
+      if (enemy.alive) threats.add(human, context.camera);
     }
   }
 

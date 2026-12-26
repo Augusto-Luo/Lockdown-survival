@@ -780,7 +780,7 @@
 .lb-loadout span { font: 400 11px/1 var(--ax-cjk); letter-spacing: 0.1em; color: var(--ax-muted); }
 .lb-loadout b { font: 700 20px/1 var(--ax-cjk); letter-spacing: 0.04em; }
 .lb-loadout em { font-size: 12px; line-height: 1; color: var(--ax-soft); }
-/* the match's files arriving behind the lobby: a figure, then one word in the accent */
+/* Kit weapons mounted on the lobby stage. Highlight once all six are ready. */
 .lb-data { margin-left: 12px; font: 400 11px/1 var(--ax-mono); font-style: normal; letter-spacing: 0.08em; color: var(--ax-soft); font-variant-numeric: tabular-nums; }
 .lb-data[data-state="ready"] { color: var(--ax-accent); }
 .lb-status { justify-self: end; font-size: 13px; color: var(--ax-soft); text-align: right; }

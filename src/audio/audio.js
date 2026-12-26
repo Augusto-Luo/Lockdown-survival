@@ -145,6 +145,8 @@ var nC = [
   "music_bass",
   "music_drums",
   "music_pulse",
+  "deploy_launch",
+  "deploy_charge",
   "relay_cut",
   "objective",
   "cue_hunt",
@@ -698,6 +700,9 @@ function u_(i, e, t) {
   // a match the raid names the scene (music:scene) as bounties change hands.
   let scene = "title",
     lift = 1;
+  // The charge loop of a launch (deploy:charge), and the scene to go back to if it is called off.
+  let charge = null,
+    chargeFrom = "prep";
   function we(te) {
     return sceneMix(scene, te);
   }
@@ -1312,9 +1317,29 @@ function u_(i, e, t) {
     }),
     // The level is ready under the deployment sequence: the start-up phrase, timed so that its
     // stab lands as the controls go live (`lead` seconds from now).
-    ln("deploy:boot", (te) =>
-      ze("deploy_boot", { gain: 1, jitter: 0, delay: Math.max(0, (te?.lead ?? BOOT_CUE.hit) - BOOT_CUE.hit) }),
-    ),
+    ln("deploy:boot", (te) => {
+      const lead = te?.lead ?? BOOT_CUE.hit;
+      ze("deploy_boot", { gain: 1, jitter: 0, delay: Math.max(0, lead - BOOT_CUE.hit) });
+      // the charge loop gives way as the phrase climbs and is gone when its stab lands
+      charge && charge.stop(Math.max(0.3, lead));
+      charge = null;
+    }),
+    // The room launched (ui/deploy-intro.js): the lobby's music is cut off and the charge loop
+    // winds up under the count and the loading screen. Called off, the lobby's music comes back.
+    ln("deploy:charge", (te) => {
+      const on = Boolean(te && te.on);
+      if (on === Boolean(charge)) return;
+      if (on) {
+        chargeFrom = scene === "launch" ? chargeFrom : scene;
+        scene = "launch";
+        ze("deploy_launch", { gain: 1, jitter: 0 });
+        charge = Be("deploy_charge", { gain: 0.95, fade: 1.4, bus: "music", offset: 0 });
+      } else {
+        charge.stop(0.5);
+        charge = null;
+        if (scene === "launch") scene = chargeFrom;
+      }
+    }),
     ln("ui:click", () => ze("ui_click")),
     ln("ui:hover", () => ze("ui_hover")),
     ln("game:state", (te) => {
@@ -1338,6 +1363,11 @@ function u_(i, e, t) {
     }),
     ln("music:scene", (te) => {
       let he = te && te.scene;
+      // a launch keeps the floor: a menu scene named meanwhile is where a called-off launch returns
+      if (charge && SCENE_MIX[he] && !MATCH_SCENES.has(he)) {
+        chargeFrom = he;
+        return;
+      }
       // menu scenes only apply outside a match, match scenes only inside one
       if (SCENE_MIX[he] && (MATCH_SCENES.has(he) || he === "downed") === (ee === "playing" || ee === "paused")) scene = he;
     }),

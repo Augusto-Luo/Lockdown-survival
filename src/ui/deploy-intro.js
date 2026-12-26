@@ -547,13 +547,16 @@ function stillFrame(g, W, H, t, S) {
 // ---------------------------------------------------------------- the controller
 
 // host: the element the sequence covers (the UI root). onTick(secondsLeft) at every second of the
-// count; onAbort() when the player calls it off (Esc or the button).
-export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {}, still = () => false } = {}) {
+// count; onAbort() when the player calls it off (Esc or the button). onCharge(true) when a sequence
+// starts and onCharge(false) when it goes before the level was ready (called off, or the deployment
+// failed): the launch music, which ends by itself once the level is released.
+export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {}, onCharge = () => {}, still = () => false } = {}) {
   let run = null;
 
   function dispose() {
     if (!run) return;
     const { root, frame, timers, onKey, fit } = run;
+    if (!run.state.released) onCharge(false);
     cancelAnimationFrame(frame.id);
     for (const id of timers) clearTimeout(id);
     removeEventListener("keydown", onKey, true);
@@ -642,6 +645,7 @@ export function createDeployIntro({ host, onTick = () => {}, onAbort = () => {},
     document.activeElement?.blur?.(); // no button under the sequence keeps the keyboard
     if (from >= D.zero) button.hidden = true;
     frame.id = requestAnimationFrame(step);
+    onCharge(true);
     return api;
   }
 

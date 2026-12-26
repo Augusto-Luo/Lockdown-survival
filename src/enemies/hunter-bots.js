@@ -91,7 +91,7 @@ export function createHunterBots(context) {
       entry.body.pos.distanceToSquared(target.pos) < 5 ** 2).length >= 2;
     let kind = null;
     if (grenades.frag > 0 && bunched && distance >= 9 && distance <= 24 && clear(7)) kind = "frag";
-    else if (grenades.flashbang > 0 && distance >= 8 && distance <= 18 && clear(6) &&
+    else if (grenades.flashbang > 0 && distance >= 15 && distance <= 21 && clear(14) &&
       (garrison || enemy.hunter.archetype === "vanguard")) kind = "flashbang";
     if (!kind) return;
     const from = enemy.pos.clone().add(new Vector3(0, 1.4, 0));
@@ -147,11 +147,19 @@ export function createHunterBots(context) {
     if (target !== hunt.target) {
       enemy.dropTarget();
       hunt.target = target;
+      hunt.bound = null;
       hunt.rounds = 0;
       hunt.winding = false;
       hunt.shotAt = Math.max(hunt.shotAt, now + 0.4 + match.rng() * 0.4);
     }
-    hunt.distant = !needsDetail(context, enemy);
+    const distant = !needsDetail(context, enemy);
+    // A simulated off-screen volley includes several seconds spent out of
+    // sight. Once visible again, finish the reload or reacquire normally.
+    if (!distant && hunt.distant && enemy.hunter && hunt.offscreenVolley) {
+      hunt.shotAt = Math.min(hunt.shotAt, now + Math.max(0.8, enemy.reloadLeft));
+      hunt.offscreenVolley = false;
+    }
+    hunt.distant = distant;
     if (target) {
       enemy.lastKnown.copy(target.pos);
       enemy.lastEye.copy(target.eye || target.pos);
@@ -177,7 +185,7 @@ export function createHunterBots(context) {
     const gates = match.sites?.gates; // nobody is sent past a shut gate (src/match/gates.js)
     if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.companion && behindGates(gates, match.player?.pos))) ||
         (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
-    hunt.thinkAt = now + 0.45 + match.rng() * 0.25;
+    hunt.thinkAt = now + (target && enemy.hunter && !hunt.distant ? 0.21 + match.rng() * 0.1 : 0.45 + match.rng() * 0.25);
   }
 
   function update(dt) {
@@ -229,6 +237,16 @@ export function createHunterBots(context) {
     return intents;
   }
 
+  // The tell precedes the burst. Only react to a visible opponent, with a
+  // short delay. Replanning keeps revives, gates and frag avoidance in charge.
+  events.on("enemy:telegraph", ({ enemy }) => {
+    const bot = enemy?.hunt?.target, hunt = bot?.hunt;
+    if (!match || !bot?.hunter || bot.remote || !bot.alive || bot.downed ||
+        hunt.match !== match || hunt.target !== enemy || hunt.distant) return;
+    const now = match.rules.state.time;
+    hunt.threatUntil = now + 0.85;
+    hunt.thinkAt = Math.min(hunt.thinkAt, now + 0.12 + match.rng() * 0.09);
+  });
   events.on("weapon:fire", shot => {
     if (match?.player && shot?.dir) match.shot = { origin: (shot.origin || match.player.eye).clone(),
       dir: shot.dir.clone(), time: match.rules.state.time };

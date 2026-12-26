@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { arena, startMatch, v } from "./bounty-arena.mjs";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { GARRISON } from "../src/match/teams.js";
-import { chooseTarget, resolveDistantShot } from "../src/enemies/hunt-perception.js";
+import { combatBound } from "../src/enemies/hunt-evasion.js";
+import { chooseTarget, resolveDistantShot, updateVolley } from "../src/enemies/hunt-perception.js";
 import { advanceTravel } from "../src/enemies/hunt-navigation.js";
 import { hunterPlan, squadState } from "../src/enemies/hunt-plans.js";
 import { currentTarget } from "../src/combat/combatants.js";
@@ -39,7 +40,7 @@ test("spawn on the same component in distinct slots with the kit's gun and armou
     const d = m.body.pos.distanceTo(t.start.pos);
     assert.ok(d >= 2 && d <= 4);
     // Kits only issue tier 1–2 guns and at most a tactical vest (src/raid/kits.js).
-    const gear = { sentinel: ["m77", 40], vanguard: ["wstr", 65], vulture: ["bully", 40] };
+    const gear = { sentinel: ["m77", 40], vanguard: ["magnum", 65], vulture: ["bully", 40] };
     assert.deepEqual([m.body.weaponId, m.body.armorDurability], gear[m.archetype]);
     assert.equal(m.body.hunter.id, m.id);
     assert.deepEqual([m.body.rangeMin, m.body.rangeMax], BOUNTY.archetypes[m.archetype].engage);
@@ -202,7 +203,7 @@ test("camera-side hunters use the real muzzle, tracer and hit geometry against r
   run(20);
   assert.equal(body("alpha1").hunt.distant, false);
   assert.equal(patterns.get("m77"), 1); // the sentinel mate fires single tracers
-  assert.equal(patterns.get("wstr"), 8);
+  assert.equal(patterns.get("magnum"), 1); // and so does the vanguard's pistol
   assert.ok(wounds > 0);
 });
 
@@ -596,4 +597,136 @@ test("the scout leaves the Boss squad alone until a squadmate is in that fight",
   assert.equal(chooseTarget(body("hounds2"), context), null);
   body("hounds0").hunt.target = body("lair-0");
   assert.equal(chooseTarget(body("hounds2"), context), body("lair-0"));
+});
+
+test("under fire a companion strafes across the lane, even on path cooldown, and avoids the blocked side", async () => {
+  const { body, move, context, run } = await game({ eliteSquad: ["elite"] }, [teams[0]]);
+  move("player", -9, -12); move("alpha1", 200); move("alpha2", 0); move("elite-N1-0", 14);
+  const point = body("alpha2"), foe = body("elite-N1-0");
+  point.yaw = Math.PI / 2;
+  foe.hunt.anchor = foe.pos.clone();
+  foe.yaw = -Math.PI / 2;
+  context.physics.nav.clearLine = (_, goal) => goal.z > 0;
+  point.nextPath = 99;
+  run(0.8);
+  assert.equal(point.hunt.target, foe);
+  assert.ok(point.pos.z > 1, "moved sideways out of the first burst");
+  assert.ok(Math.sin(point.yaw) > 0.9, "still facing its attacker");
+  assert.equal(point.grenades.flashbang, 2, "avoids blinding itself at close range");
+});
+
+test("combat steps prefer a firing lane when healthy and shelter when reloading", async () => {
+  const { body, move, context } = await game({ patrols: 1 });
+  move("alpha2", 0); move("alpha1", 80); move("player", -20); move("patrol-0", 10);
+  const point = body("alpha2"), foe = body("patrol-0");
+  const step = () => combatBound(point, foe, [6, 14]);
+  context.physics.lineOfSight = from => from.z < 0;
+  const first = step();
+  assert.ok(first.pos.z < 0);
+  assert.equal(step(), first, "stays committed across successive sight samples");
+  point.hunt.bound = null;
+  point.reloadLeft = 1.3;
+  assert.ok(step().pos.z > 0);
+  point.hunt.bound = null;
+  context.physics.nav.clearLine = () => false;
+  assert.equal(step(), null, "no straight step through a wall");
+});
+
+test("distant rounds strike a raised frontal shield and still bypass it from behind", async () => {
+  const { body, move } = await game({ bossSquad: ["boss"] }, botTeams);
+  move("hounds1", 0, 12); move("lair-0", 0);
+  const shooter = body("hounds1"), boss = body("lair-0");
+  boss.yaw = 0;
+  boss.shield.up = true;
+  const shot = () => resolveDistantShot(shooter, boss, () => 0, 14);
+  assert.ok(shot());
+  assert.equal(boss.hp, boss.maxHp);
+  const charge = boss.shield.hp;
+  assert.ok(charge < boss.shield.max);
+  move("hounds1", 0, -12);
+  assert.ok(shot());
+  assert.equal(boss.shield.hp, charge);
+  assert.ok(boss.hp < boss.maxHp);
+});
+
+test("a detailed burst spends one cartridge per shot, a short magazine stops mid-burst", async () => {
+  const { body, move, context } = await game({ eliteSquad: ["elite"] });
+  move("alpha1", 0); move("elite-N1-0", 12);
+  const shooter = body("alpha1"), hunt = shooter.hunt;
+  Object.assign(hunt, { distant: false, target: body("elite-N1-0"), winding: true });
+  shooter.fireAt = () => true;
+  updateVolley(shooter, context, 0);
+  assert.equal(hunt.magRounds, 1);
+  assert.ok(hunt.rounds > 0);
+  hunt.magRounds = shooter.issuedWeapon.magSize - 1;
+  updateVolley(shooter, context, hunt.shotAt);
+  assert.equal(hunt.magRounds, 0);
+  assert.equal(hunt.rounds, 0);
+  assert.ok(shooter.reloadLeft > 0);
+});
+
+test("Boss aim trails a strafing bot, resets on lost contact and excludes human targets", async () => {
+  const { body, move, context, run } = await game({ bossSquad: ["boss"] }, [teams[0]]);
+  move("player", 128, -10); move("alpha1", 146); move("alpha2", 400); move("lair-0", 160);
+  const boss = body("lair-0"), bot = body("alpha1"), hunt = boss.hunt;
+  boss.yaw = -Math.PI / 2;
+  run(0.5);
+  assert.equal(hunt.tracked, bot);
+  const z = hunt.tracking.z;
+  move("alpha1", 146, z + 1);
+  context.enemies.update(0.05);
+  assert.ok(hunt.tracking.z > z && hunt.tracking.z < z + 1);
+  boss.dropTarget();
+  assert.equal(hunt.tracked, null);
+  hunt.target = body("player");
+  boss.los = true;
+  context.enemies.update(0.05);
+  assert.equal(hunt.tracked, null);
+});
+
+test("automatic gunners extend detailed bursts only against the Boss, respecting magazine size", async () => {
+  const { body, move, context } = await game({ bossSquad: ["boss"], eliteSquad: ["elite"] });
+  move("lair-0", 12); move("elite-N1-0", 12);
+  for (const [id, eliteRounds, bossRounds] of [["hounds1", 7, 11], ["hounds2", 10, 16]]) {
+    move(id, 0);
+    const shooter = body(id), hunt = shooter.hunt;
+    shooter.fireAt = () => true;
+    for (const [target, count] of [["elite-N1-0", eliteRounds], ["lair-0", bossRounds]]) {
+      Object.assign(hunt, { distant: false, target: body(target), winding: true, rounds: 0, shotAt: 0 });
+      updateVolley(shooter, context, 0);
+      assert.equal(hunt.rounds, count - 1);
+      if (target === "lair-0") assert.ok(hunt.shotAt >= 60 / shooter.issuedWeapon.rpm);
+      else assert.equal(hunt.shotAt, 0.09);
+    }
+    hunt.magRounds = shooter.issuedWeapon.magSize - 1;
+    updateVolley(shooter, context, hunt.shotAt);
+    assert.equal(hunt.rounds, 0);
+    assert.ok(shooter.reloadLeft > 0);
+  }
+});
+
+test("the Boss still throws at humans only and follows a frag with a delayed flash", async () => {
+  const { body, move, run, context, rules } = await game({ bossSquad: ["boss"] }, [teams[0]]);
+  move("player", 145);
+  move("alpha1", 400); move("alpha2", 405);
+  const boss = body("lair-0");
+  boss.pos.set(160, 0, 0);
+  boss.yaw = -Math.PI / 2;
+  const throws = [];
+  context.events.on("throwable:thrown", e => {
+    if (e.by === "lair-0") throws.push({ kind: e.kind, time: rules.state.time });
+  });
+  run(9);
+  assert.deepEqual(throws.map(e => e.kind), ["frag", "flashbang"]);
+  assert.ok(throws[0].time >= BOUNTY.garrison.bossThrows.first);
+  assert.ok(throws[1].time - throws[0].time >= BOUNTY.garrison.bossThrows.gap);
+
+  const botsOnly = await game({ bossSquad: ["boss"] }, botTeams);
+  botsOnly.move("hounds0", 146);
+  botsOnly.move("hounds1", 400); botsOnly.move("hounds2", 405);
+  botsOnly.context.events.on("throwable:thrown", e => {
+    if (e.by === "lair-0") throws.push(e);
+  });
+  botsOnly.run(9);
+  assert.equal(throws.length, 2);
 });

@@ -395,6 +395,12 @@ export function createWeather({
     // The colour is a vertex colour; the other two ride in the _pbr attribute and multiply the
     // material's own factors, which the diet set to one.
     const vertexPBR = !!material.userData.vertexPBR;
+    // The recipe's panel detail map laid on by position instead of UVs (the bunker:
+    // src/world/campus-level.js finishBunker). `axis`/`across`: the frame the panels line up with.
+    const panels = material.userData.panelDetail || null;
+    // A material of the sealed hall, lit by the hall's own probe and never wet:
+    // [ambient tint, ambient gain, reflection gain, reflection tint].
+    const hall = material.userData.hallLight || null;
     const oldCompile = material.onBeforeCompile;
     const oldCache = material.customProgramCacheKey?.bind(material);
     material.onBeforeCompile = (shader) => {
@@ -403,6 +409,14 @@ export function createWeather({
         shader.uniforms,
         common,
         isGround ? reflection.uniforms : {},
+        panels
+          ? {
+              cwPanelMap: { value: panels.map },
+              cwPanelFrame: { value: new THREE.Vector4(panels.axis[0], panels.axis[1], panels.across[0], panels.across[1]) },
+              cwPanelTune: { value: new THREE.Vector3(1 / panels.tile, panels.gloss, panels.rough || 0) },
+            }
+          : {},
+        hall ? { cwHall: { value: new THREE.Vector4(...hall) } } : {},
       );
       shader.vertexShader = shader.vertexShader.replace(
         "#include <common>",
@@ -427,6 +441,8 @@ export function createWeather({
         `#include <common>
         varying vec3 vCwWorld,vCwNormal;uniform float cwTime,cwWet,cwRain;uniform sampler2D cwField;uniform vec4 cwBounds;
         ${vertexPBR ? "varying vec2 vCwPbr;" : ""}
+        ${panels ? "uniform sampler2D cwPanelMap;uniform vec4 cwPanelFrame;uniform vec3 cwPanelTune;" : ""}
+        ${hall ? "uniform vec4 cwHall;" : ""}
         ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight;" : ""}
         ${noiseGLSL}`,
       );
@@ -437,10 +453,22 @@ export function createWeather({
         vec4 cwGround=texture2D(cwField,clamp(cwUV,0.,1.));
         float cwSurfaceExposure=mix(cwGround.b,1.,step(cwGround.a+.1,vCwWorld.y));
         float cwExposure=${isGround ? "cwSurfaceExposure" : "smoothstep(-.8,-.05,normalize(vCwNormal).y) * mix(.6,1.,smoothstep(.1,.7,normalize(vCwNormal).y)) * mix(1.,cwGround.b,1.-smoothstep(3.,6.,vCwWorld.y-cwGround.r))"};
-        float cwWetHere=cwWet*cwExposure;
+        float cwWetHere=${hall ? "0." : "cwWet*cwExposure"};
         float cwPool=cwPuddle(vCwWorld.xz)*cwWetHere;
         float cwGrain=cwNoise(vCwWorld.xz*42.);
         diffuseColor.rgb*=mix(1.,${isGround ? ".46" : recipePaint ? ".86" : ".72"},cwWetHere);
+        ${
+          panels
+            ? `
+          // floors and ceilings take the plan, walls take their run and the height
+          vec3 cwPanelN=normalize(vCwNormal);
+          vec2 cwPlan=vec2(dot(vCwWorld.xz,cwPanelFrame.xy),dot(vCwWorld.xz,cwPanelFrame.zw));
+          vec2 cwPanelUV=abs(cwPanelN.y)>.7?cwPlan:
+            vec2(abs(dot(cwPanelN.xz,cwPanelFrame.xy))>abs(dot(cwPanelN.xz,cwPanelFrame.zw))?cwPlan.y:cwPlan.x,vCwWorld.y);
+          diffuseColor.rgb*=texture2D(cwPanelMap,cwPanelUV*cwPanelTune.x).rgb;
+        `
+            : ""
+        }
         ${isGround ? "diffuseColor.rgb*=mix(.91,1.08,cwGrain);" : ""}
         ${
           paintedFacade
@@ -464,9 +492,21 @@ export function createWeather({
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
         ${vertexPBR ? "roughnessFactor*=vCwPbr.x;" : ""}
+        ${panels ? "roughnessFactor=max(roughnessFactor*cwPanelTune.y,cwPanelTune.z);" : ""}
         roughnessFactor=mix(roughnessFactor,${isGround ? ".24" : authoredCoating ? "max(.28,roughnessFactor*.82)" : recipePaint ? "max(.3,roughnessFactor*.8)" : ".47"},cwWetHere);
         ${isGround ? "roughnessFactor=mix(roughnessFactor,.065,cwPool);" : ""}`,
       );
+      if (hall)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <lights_fragment_maps>",
+          `#include <lights_fragment_maps>
+        #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
+          iblIrradiance=mix(vec3(dot(iblIrradiance,vec3(.2126,.7152,.0722)))*vec3(.96,1.,1.06),iblIrradiance,cwHall.x)*cwHall.y;
+        #endif
+        #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+          radiance=mix(vec3(dot(radiance,vec3(.2126,.7152,.0722)))*vec3(.96,1.,1.06),radiance,cwHall.w)*cwHall.z;
+        #endif`,
+        );
       if (vertexPBR)
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <metalnessmap_fragment>",
@@ -505,7 +545,7 @@ export function createWeather({
         );
     };
     material.customProgramCacheKey = () =>
-      `${oldCache?.() || ""}:campus-weather-v4:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}`;
+      `${oldCache?.() || ""}:campus-weather-v4:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}${panels ? ":panels" : ""}${hall ? ":hall" : ""}`;
     material.needsUpdate = true;
   }
   function applyMaterials(root) {

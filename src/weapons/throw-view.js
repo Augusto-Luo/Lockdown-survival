@@ -5,7 +5,7 @@
 import { CylinderGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from "../vendor/three-r180.js";
 import { zc } from "../core/config.js";
 import { damp } from "../core/math.js";
-import { aimLineArm, createLineArm } from "./linearms.js";
+import { aimLineArm, createLineArm, dressLineArm } from "./linearms.js";
 
 // Hand positions in camera space (x right, y up, -z ahead) and the view's lean at each: [pitch, yaw, roll].
 const KEYS = {
@@ -101,6 +101,9 @@ export function createThrowView(context) {
 
   return {
     root,
+    setArmKit(kit) {
+      dressLineArm(arm, kit);
+    },
     // current: the throw in progress (src/weapons/throw-action.js), or null.
     update(dt, current) {
       if (!current) {

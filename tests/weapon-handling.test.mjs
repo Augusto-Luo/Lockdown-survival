@@ -6,6 +6,8 @@ import { createEventBus } from "../src/core/events.js";
 import { createRandom } from "../src/core/random.js";
 import { ARSENAL } from "../src/weapons/arsenal.js";
 import { createAimReticle } from "../src/weapons/reticle.js";
+import { armKit } from "../src/weapons/linearms.js";
+import { createThrowView } from "../src/weapons/throw-view.js";
 import { createWeapon } from "../src/weapons/weapon.js";
 import { createPlayer } from "../src/player/player.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
@@ -257,16 +259,29 @@ test("automatic fire retains its timing at 30, 60 and 144 FPS across a full maga
   }
 });
 
-test("the real player moves at the held gun and operator speed, including during ADS", async () => {
+async function setupPlayer() {
   const { context } = setup();
   context.params = {};
   context.render = { post: {} };
-  context.input.move = { x: 0, y: 1 };
+  context.input.move = { x: 0, y: 0 };
   context.input.pressed = () => false;
   context.raid = { character: CHARACTERS.ghost };
   context.physics = createCampusPhysics(context, { groundY: 0, colliders: [] });
   context.player = createPlayer(context);
   context.weapon = await createWeapon(context);
+  // Same order as the game loop, so the camera sees the current ADS frame.
+  const tick = (frames = 1) => {
+    for (let i = 0; i < frames; i++) {
+      context.player.update(1 / 60);
+      context.weapon.update(1 / 60);
+    }
+  };
+  return { context, tick };
+}
+
+test("the real player moves at the held gun and operator speed, including during ADS", async () => {
+  const { context, tick } = await setupPlayer();
+  context.input.move.y = 1;
   for (const id of ["bully", "zeus"]) {
     const gun = ARSENAL.find((def) => def.id === id);
     await context.weapon.setPrimary(id);
@@ -274,14 +289,66 @@ test("the real player moves at the held gun and operator speed, including during
       context.player.reset();
       context.weapon.reset();
       context.input.ads = ads;
-      for (let i = 0; i < 60; i++) {
-        context.weapon.update(1 / 60);
-        context.player.update(1 / 60);
-      }
+      tick(60);
       const expected = (ads ? 2.4 * gun.adsMoveScale : 3.8 * gun.moveScale) * 1.06;
       assert.ok(Math.abs(context.player.speed - expected) < 0.001, id);
     }
   }
+});
+
+test("ADS magnifies world projection at each player's FOV and leaves the view model unchanged", async () => {
+  const { context, tick } = await setupPlayer();
+  const { player, weapon } = context;
+  const projection = () => context.camera.projectionMatrix.elements[5];
+  const expected = { wstr: 1.15, bully: 1.25, magnum: 1.35, m77: 1.55, b33: 1.75, twin_tap: 2, zeus: 2.6, longshot: 3.2 };
+  for (const gun of ARSENAL) {
+    await weapon.setPrimary(gun.id);
+    for (const base of [60, 74, 95]) {
+      player.setFov(base);
+      player.reset();
+      const hip = projection();
+      context.input.ads = true;
+      for (let i = 0; i < Math.ceil(gun.adsTime * 60) + 1; i++) {
+        const previous = projection();
+        tick();
+        assert.ok(projection() >= previous - 1e-10, gun.id);
+      }
+      const zoom = expected[gun.id];
+      assert.ok(Math.abs(projection() / hip - zoom) < 1e-10, gun.id);
+      assert.ok(Math.abs(player.lookScale * zoom - 1) < 1e-10, gun.id);
+      assert.equal(context.viewCamera.fov, 54);
+      context.input.ads = false;
+      tick(30);
+      assert.equal(context.camera.fov, base);
+      assert.equal(projection(), hip);
+    }
+  }
+});
+
+test("sprint FOV never becomes the zoom baseline and lowering the gun clears ADS", async () => {
+  const { context, tick } = await setupPlayer();
+  const { camera, input, weapon, player } = context;
+  await weapon.setPrimary("longshot");
+  player.reset();
+  const hip = camera.projectionMatrix.elements[5];
+  input.move.y = 1;
+  input.sprint = true;
+  tick(100);
+  assert.ok(camera.fov > player.baseFov);
+  input.ads = true;
+  tick(40);
+  assert.ok(Math.abs(camera.projectionMatrix.elements[5] / hip - 3.2) < 1e-10);
+  input.sprint = false;
+  weapon.setVisible(false);
+  tick(60);
+  assert.equal(weapon.ads, 0);
+  assert.equal(camera.fov, player.baseFov);
+  weapon.setVisible(true);
+  tick(30);
+  assert.equal(weapon.ads, 1);
+  player.alive = false;
+  tick();
+  assert.equal(camera.fov, player.baseFov);
 });
 
 test("ZEUS charges while the trigger is held, keeps the charge, and fires one slug on release", async () => {
@@ -340,4 +407,45 @@ test("ZEUS charges while the trigger is held, keeps the charge, and fires one sl
   // other guns report no coil at all
   await weapon.setPrimary("m77");
   assert.equal(weapon.charge, null);
+});
+
+test("squad arms follow redeployment, cached guns, new pickups and throws without extra meshes", async () => {
+  const { context } = setup();
+  const weapon = await createWeapon(context);
+  const throwing = createThrowView(context);
+  const wolf = armKit("alpha", "warden");
+  const hound = armKit("hounds", "warden");
+  assert.notDeepEqual(wolf.limb.attributes.position.array, hound.limb.attributes.position.array);
+  assert.notDeepEqual(wolf.limb.attributes.color.array, armKit("alpha", "ghost").limb.attributes.color.array);
+  assert.equal(armKit("alpha", "warden"), wolf);
+
+  function checkArms(kit) {
+    const arms = [throwing.root.getObjectByName("line-arm-left")];
+    for (const slot of weapon.root.children) {
+      for (const side of ["left", "right"]) {
+        const arm = slot.getObjectByName("line-arm-" + side);
+        assert.equal(arm.children.length, 2);
+        arms.push(arm);
+      }
+    }
+    for (const { userData: { hand, limb } } of arms) {
+      assert.equal(hand.geometry, kit.hand);
+      assert.equal(limb.geometry, kit.limb);
+      assert.equal(hand.material, limb.material);
+      assert.equal(hand.scale.z, 1, "the glove and its wrist detail never stretch");
+      assert.ok(limb.position.z < hand.geometry.boundingBox.max.z, "the sleeve meets the cuff");
+    }
+  }
+  checkArms(wolf);
+  weapon.setArmKit(hound);
+  throwing.setArmKit(hound);
+  await weapon.setLoadout(["m77", "bully"], 1);
+  weapon.update(1 / 60);
+  throwing.update(1 / 60, { kind: "frag", phase: "windup", t: 0.3, timeline: { windup: 0.5 } });
+  checkArms(hound);
+  weapon.reset();
+  throwing.reset();
+  weapon.setArmKit(wolf);
+  throwing.setArmKit(wolf);
+  checkArms(wolf);
 });

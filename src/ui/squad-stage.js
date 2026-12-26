@@ -4,9 +4,10 @@
 // under the figures with `bind()`.
 import {
   AmbientLight, CanvasTexture, CircleGeometry, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial,
-  PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Vector3, WebGLRenderer,
+  PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
+import { ARSENAL, buildWeaponModel } from "../weapons/arsenal.js";
 
 // Where each seat stands, per squad: [x, z]. Seat 0 leads from the middle, a step forward; it
 // stands a little inside the midpoint so that, seen in perspective, the three are evenly spaced.
@@ -20,6 +21,34 @@ const TURN_IN = 0.34; // an operator's root faces +Z, the camera; each squad ang
 const CAMERA = { fov: 25, height: 1.34, near: 8.4, lookY: 0.9 };
 const LINE = 8;
 const HALF_TAN = Math.tan((CAMERA.fov * Math.PI) / 360);
+
+// The lobby owns a second WebGL context. Upload the same GLB materials with
+// smaller image sources here, leaving full-size textures for first person.
+// Many parts and both squads share the same maps.
+const portraitMaterials = new WeakMap(), portraitImages = new WeakMap();
+function portraitMaterial(original) {
+  if (portraitMaterials.has(original)) return portraitMaterials.get(original);
+  const material = original.clone();
+  for (const [key, texture] of Object.entries(original)) {
+    if (!texture?.isTexture || !texture.image) continue;
+    const image = texture.image;
+    const scale = 512 / Math.max(image.width, image.height);
+    if (scale >= 1) continue;
+    if (!portraitImages.has(image)) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      portraitImages.set(image, new Source(canvas));
+    }
+    const copy = texture.clone();
+    copy.source = portraitImages.get(image);
+    copy.needsUpdate = true;
+    material[key] = copy;
+  }
+  portraitMaterials.set(original, material);
+  return material;
+}
 
 function dotFloor() {
   const size = 512, canvas = document.createElement("canvas");
@@ -36,7 +65,7 @@ function dotFloor() {
   return texture;
 }
 
-export function createSquadStage() {
+export function createSquadStage(onWeapons = () => {}) {
   const canvas = document.createElement("canvas");
   canvas.className = "lb-stage-canvas";
   canvas.setAttribute("aria-hidden", "true");
@@ -83,10 +112,44 @@ export function createSquadStage() {
     }
     scene.add(holder);
     return {
-      holder, ring, disc, mark, human: null, style: null, weapon: null, slot,
-      actor: { alive: true, mode: "idle", flare: 0, hp: 100, pos: new Vector3(x, 0, z), yaw: 0, tyaw: 0, tpitch: 0, hyaw: 0, hpitch: 0, archetype: slot.style },
+      holder, ring, disc, mark, human: null, style: null, weapon: null, request: 0, slot,
+      actor: { alive: true, anim: { portrait: true }, mode: "idle", flare: 0, hp: 100, pos: new Vector3(x, 0, z), yaw: 0, tyaw: 0, tpitch: 0, hyaw: 0, hpitch: 0, archetype: slot.style },
       salute: 0, phase: slot.team * 1.9 + slot.seat * 2.7,
     };
+  }
+
+  function reportWeapons() {
+    let ready = 0, failed = false;
+    for (const figure of figures.values()) {
+      if (figure.failed) failed = true;
+      if (figure.human.weaponId === figure.weapon) ready++;
+    }
+    onWeapons(ready / Math.max(1, figures.size), failed);
+  }
+
+  async function equip(figure, slot) {
+    // Remove the old gun immediately. A delayed response must never dress a
+    // replacement player with the previous occupant's kit.
+    figure.human.setWeapon(null);
+    figure.weapon = slot.weapon;
+    figure.failed = false;
+    const request = ++figure.request;
+    const current = () => figures.get(slot.key) === figure && figure.request === request;
+    try {
+      const def = ARSENAL.find((entry) => entry.id === slot.weapon);
+      if (!def) throw new Error(`Unknown kit primary: ${slot.weapon}`);
+      const model = await buildWeaponModel(def, { allowProxy: false });
+      if (!current()) return;
+      model.root.traverse((part) => {
+        if (part.isMesh) part.material = portraitMaterial(part.material);
+      });
+      figure.human.setWeapon(slot.weapon, model);
+    } catch (error) {
+      if (!current()) return;
+      figure.failed = true;
+      console.warn(`[lobby] ${slot.weapon} unavailable`, error);
+    }
+    reportWeapons();
   }
 
   // slots: [{ key, team: 0 | 1, seat: 0..2, style, weapon, color, ready, me, own }]
@@ -100,7 +163,7 @@ export function createSquadStage() {
         const team = new Color(slot.color).getHex();
         if (figure.human) figure.human.setStyle(slot.style, team);
         else {
-          figure.human = createOperator({ id: slot.key, style: slot.style, team }, slot.team * 3 + slot.seat);
+          figure.human = createOperator({ id: slot.key, style: slot.style, team, unarmed: true }, slot.team * 3 + slot.seat);
           figure.human.group.rotation.y = slot.team ? -TURN_IN : TURN_IN;
           figure.holder.add(figure.human.group);
         }
@@ -108,10 +171,7 @@ export function createSquadStage() {
         figure.tint = slot.color;
         figure.actor.archetype = slot.style;
       }
-      if (slot.weapon && figure.weapon !== slot.weapon) {
-        figure.human.setWeapon(slot.weapon);
-        figure.weapon = slot.weapon;
-      }
+      if (figure.weapon !== slot.weapon || figure.failed) equip(figure, slot);
       if (slot.ready && !figure.slot.ready && figure.seen) figure.salute = 1.1; // weapon up for a moment
       figure.seen = true;
       figure.slot = slot;
@@ -128,6 +188,7 @@ export function createSquadStage() {
       scene.remove(figure.holder);
       figures.delete(key);
     }
+    reportWeapons();
     const rims = scene.userData.rims;
     for (const team of [0, 1]) {
       const any = slots.find((slot) => slot.team === team);

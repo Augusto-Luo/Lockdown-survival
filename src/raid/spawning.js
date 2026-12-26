@@ -11,6 +11,49 @@ export function isSafeGroundPoint(physics, pos) {
   return !physics?.nav?.isWalkable || physics.nav.isWalkable(pos.x, pos.z, pos.y);
 }
 
+// Raised floors a squad can hold: of every level `minY` metres up or more, one spot per `cell`
+// metres that is joined to `anchor` and has `size` separate places to stand on that same level
+// within `reach` (a gantry is too narrow for a formation, so the squad strings out along it;
+// `level` keeps stairs and ramps out).
+// Read off the nav graph, since the ground field only samples the street.
+export function upperSquadPoints(physics, anchor, { minY = 2.5, cell = 3, size = 3, reach = 5, level = 0.45, apart = 1.7 } = {}) {
+  const nav = physics?.nav;
+  if (!nav?.nodes?.length) return [];
+  const bins = new Map(), binOf = (x, z) => `${Math.floor(x / reach)},${Math.floor(z / reach)}`;
+  const high = [];
+  for (const node of nav.nodes) {
+    if (node.y < minY) continue;
+    high.push(node);
+    const key = binOf(node.x, node.z);
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(node);
+  }
+  const seen = new Set(), points = [], spot = new Vector3();
+  for (const node of high) {
+    const key = `${Math.floor(node.x / cell)},${Math.floor(node.z / cell)},${Math.round(node.y)}`;
+    if (seen.has(key)) continue;
+    const pos = new Vector3(node.x, node.y, node.z);
+    if ((anchor && nav.canReach && !nav.canReach(anchor, pos)) || !isSafeGroundPoint(physics, pos)) continue;
+    const near = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+      for (const other of bins.get(binOf(node.x + dx * reach, node.z + dz * reach)) || [])
+        if (Math.abs(other.y - node.y) <= level && Math.hypot(other.x - node.x, other.z - node.z) <= reach) near.push(other);
+    near.sort((a, b) => Math.hypot(a.x - node.x, a.z - node.z) - Math.hypot(b.x - node.x, b.z - node.z));
+    const taken = [pos];
+    for (const other of near) {
+      if (taken.length === size) break;
+      spot.set(other.x, other.y, other.z);
+      if (taken.some((held) => held.distanceToSquared(spot) < apart ** 2) || !isSafeGroundPoint(physics, spot) ||
+          (nav.canReach && !nav.canReach(pos, spot))) continue;
+      taken.push(spot.clone());
+    }
+    if (taken.length < size) continue;
+    seen.add(key);
+    points.push({ pos });
+  }
+  return points;
+}
+
 export function chooseSpawnPoint(points, rng, physics) {
   const valid = (points || []).filter((point) => isSafeGroundPoint(physics, point.pos));
   if (!valid.length) return null;
@@ -63,9 +106,11 @@ export function placeSquad(candidates, playerPos, rng, physics, options = {}) {
   }
   // A lair on a stair can have no flat four-person footprint. Gather on the closest
   // distinct supports along that same navigable stair, including its landings.
+  // `gatherLevel`: only supports within that many metres of the anchor's height (a squad on a
+  // raised floor stays on it).
   if (options.gatherAt) {
-    const anchor = options.gatherAt;
-    const local = (physics?.nav?.nodes || []).filter(p => anchor.distanceToSquared(p) <= 24 ** 2)
+    const anchor = options.gatherAt, level = options.gatherLevel ?? Infinity;
+    const local = (physics?.nav?.nodes || []).filter(p => anchor.distanceToSquared(p) <= 24 ** 2 && Math.abs(p.y - anchor.y) <= level)
       .sort((a, b) => anchor.distanceToSquared(a) - anchor.distanceToSquared(b));
     const positions = [];
     for (const node of local) {

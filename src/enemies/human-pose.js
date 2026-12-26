@@ -101,11 +101,14 @@ export function createGripSolver(rifle, asset) {
   // Measure before attaching muzzle FX so a flash cannot move the stock anchor.
   const bounds = new Box3().setFromObject(rifle);
   const stock = measureStock(rifle, bounds);
+  // A pistol has no butt to seat: it is held out in both hands, its grip as far ahead of the
+  // shoulder as a rifle's.
+  if (asset?.def?.id === "magnum") stock.x -= 0.24;
   const fore = asset?.anchors?.fore
     ? new Vector3(...asset.anchors.fore).applyQuaternion(rifle.quaternion)
     : new Vector3(0.18, 0.02, 0);
   // A support hand holds the reachable handguard/receiver, never the muzzle.
-  const supportLimit = asset?.def?.id === "bully" ? 0.12 : 0.2;
+  const supportLimit = { bully: 0.12, magnum: 0.08 }[asset?.def?.id] ?? 0.2;
   const supported = clamp(fore.x, 0.07, supportLimit);
   if (fore.x > 1e-6) fore.y *= supported / fore.x;
   fore.x = supported;

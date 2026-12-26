@@ -52,8 +52,13 @@ export function createAimReticle(context) {
       varying vec2 vUv;
       void main() {
         vec2 p = vUv - 0.5;
-        float lineV = (1.0 - smoothstep(0.002, 0.005, abs(p.x))) * (1.0 - step(0.44, abs(p.y)));
-        float lineH = (1.0 - smoothstep(0.002, 0.005, abs(p.y))) * (1.0 - step(0.44, abs(p.x)));
+        // Even-sized viewports can put the centre between two pixels.
+        // Keep both strokes visible when the rendered sight is small.
+        vec2 pixel = fwidth(p);
+        vec2 width = max(vec2(0.0035), pixel * 0.72);
+        vec2 stroke = 1.0 - smoothstep(width - pixel * 0.5, width + pixel * 0.5, abs(p));
+        float lineV = stroke.x * (1.0 - step(0.44, abs(p.y)));
+        float lineH = stroke.y * (1.0 - step(0.44, abs(p.x)));
         float centre = 1.0 - smoothstep(0.010, 0.018, length(p));
         float mil = 0.0;
         for (int i = 1; i <= 3; i++) {

@@ -116,12 +116,15 @@ function createPlayer(context) {
       ads: 0,
       speed: 0,
       enabled: !0,
+      // Somebody else holds the camera (src/raid/spectate.js): nothing here moves it or the body.
+      detached: !1,
       invulnerable: !1,
       // Bleeding out on the ground: can look around, cannot move, jump or stand up.
       downed: !1,
       // Second jump: seconds until it is ready again (0 = ready), out of airJumpCooldown.
       airJumpLeft: 0,
       baseFov: PLAYER_DIMENSIONS.fov,
+      get hipFov() { return H; },
       hurtPulse: 0,
       lookScale: 1,
       lean: 0,
@@ -145,6 +148,8 @@ function createPlayer(context) {
           (C.health = C.maxHealth),
           (C.alive = !0),
           (C.onGround = !0),
+          (C.ads = O = 0),
+          (C.lookScale = 1),
           (C.sprinting = !1),
           (C.crouching = !1),
           (C.invulnerable = !1),
@@ -286,6 +291,12 @@ function createPlayer(context) {
     }
   }
   function N(F) {
+    if (C.detached) {
+      // the spectator's view carries none of the dead player's screen effects
+      let post = t();
+      ((post.damage = 0), (post.lowHealth = 0), (post.ads = 0));
+      return;
+    }
     let X = context.input,
       ne = context.weapon || {};
     if (
@@ -299,7 +310,8 @@ function createPlayer(context) {
     }
     let re = C.enabled;
     C.airJumpLeft > 0 && (C.airJumpLeft = Math.max(0, C.airJumpLeft - F));
-    ((C.lookScale = lerp(1, PLAYER_MOVEMENT.adsLook, C.ads)),
+    // Match angular sensitivity to the visible span around the crosshair.
+    ((C.lookScale = ne.zoom ? 1 / ne.zoom : lerp(1, PLAYER_MOVEMENT.adsLook, C.ads)),
       re &&
         ((C.yaw -= X.look.dx * C.lookScale),
         (C.pitch = clamp(
@@ -599,14 +611,18 @@ function createPlayer(context) {
       ),
       !context.params || !context.params.fov)
     ) {
-      let Z = lerp(
-        C.baseFov + (C.sprinting ? PLAYER_MOVEMENT.fovSprint : 0),
-        PLAYER_MOVEMENT.fovAds,
-        C.ads,
-      );
-      ((H = F > 0 ? damp(H, Z, C.ads > 0.02 && C.ads < 0.98 ? 30 : 7, F) : Z),
-        Math.abs(e.fov - H) > 0.01 &&
-          ((e.fov = H), e.updateProjectionMatrix()));
+      // Track hip/sprint separately. A real weapon applies magnification
+      // after its ADS animation advances, before the world and scope render.
+      const weapon = context.weapon;
+      let target = C.baseFov + (C.sprinting ? PLAYER_MOVEMENT.fovSprint : 0);
+      if (!weapon?.zoom) target = lerp(target, PLAYER_MOVEMENT.fovAds, C.ads);
+      H = F > 0 ? damp(H, target, 7, F) : target;
+      if (Math.abs(H - target) < 0.001) H = target;
+      if (F > 0 && weapon?.zoom && weapon.ads > 0) return;
+      if (e.fov !== H) {
+        e.fov = H;
+        e.updateProjectionMatrix();
+      }
     }
   }
   function ie(F) {

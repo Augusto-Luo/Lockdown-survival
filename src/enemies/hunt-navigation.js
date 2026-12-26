@@ -15,6 +15,26 @@ function trafficSpeed(enemy, speed) {
   return speed;
 }
 
+const ring = { x: 0, y: 0, z: 0 };
+function rejoin(nav, pos, goal) {
+  if (!nav.nearestPoint || !nav.canReach) return null;
+  let best = null, clear = false, near = Infinity;
+  for (const reach of [1.5, 3, 4.5, 6]) {
+    for (let i = 0; i < 8; i++) {
+      ring.x = pos.x + Math.cos(i * Math.PI / 4) * reach;
+      ring.y = pos.y;
+      ring.z = pos.z + Math.sin(i * Math.PI / 4) * reach;
+      const point = nav.nearestPoint(ring, 1);
+      if (!point || Math.abs(point.y - pos.y) > 1 || !nav.canReach(point, goal)) continue;
+      // An open walk to it beats a nearer one through a wall.
+      const open = !nav.clearLine || nav.clearLine(pos, point), d = point.distanceToSquared(pos);
+      if (open === clear ? d < near : open) { best = point.clone(); clear = open; near = d; }
+    }
+    if (best && clear) break;
+  }
+  return best;
+}
+
 // Walk a collision-checked polyline in 3D, consuming the whole movement step
 // even if several short stair nodes are crossed. Attack and travel requests
 // take turns in the same path budget.
@@ -27,6 +47,15 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
     return;
   }
   if (!speed) return;
+  // combatBound already checked the whole segment, including the floor and gates.
+  // Discard the previous route immediately, even if its A* cooldown is still running.
+  if (bot.bound && goal.equals(bot.bound.pos) && !goal.equals(bot.motion || enemy.pos)) {
+    enemy.path = [goal];
+    enemy.wp = 0;
+    bot.motion = goal;
+    bot.footing = null;
+    enemy.nextPath = now;
+  }
   const moved = !bot.motion || goal.distanceToSquared(bot.motion) > 2.25;
   // Keep walking the last valid route while a moving teammate waits for a new path slot.
   if ((!enemy.path || moved) && now >= enemy.nextPath && budget.take(enemy)) {
@@ -37,6 +66,13 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
     if (!route && bot.footing && bot.footing.distanceToSquared(enemy.pos) < 12 ** 2) {
       const back = nav.findPath(bot.footing, goal);
       if (back?.length) route = [bot.footing.clone(), ...back];
+    }
+    // Long smoothed legs leave that node far behind. Then step to the nearest spot around that the
+    // graph does join to the goal, a few metres at most.
+    if (!route) {
+      const door = rejoin(nav, enemy.pos, goal);
+      const on = door && nav.findPath(door, goal);
+      if (on?.length) route = [door, ...on];
     }
     const match = bot.match;
     // While the gates are shut nobody routes past them (src/match/gates.js), unless a companion

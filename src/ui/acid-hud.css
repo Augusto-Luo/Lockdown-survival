@@ -760,7 +760,8 @@
 .bh-big footer { gap: 8px 16px; background: var(--ax-deep); border-top: 1px solid var(--ax-line-2); font: 400 12px/1.2 var(--ax-cjk); letter-spacing: 0.02em; color: var(--ax-text); }
 
 /* =====================================================================  location card  */
-.loc-card { padding: 0; transition: opacity 0.14s; }
+/* a caption, never a target: faded out it still lies over the debrief's keys in a small window */
+.loc-card { padding: 0; transition: opacity 0.14s; pointer-events: none; }
 .loc-card i { display: none; }
 .loc-card b { width: max-content; padding: 12px 20px 13px 18px; background: var(--ax-paper); color: var(--ax-ink); font: 900 clamp(26px, 2.6vw, 42px)/1 var(--ax-cjk); letter-spacing: 0.1em; }
 .loc-card span { width: max-content; max-width: 100%; margin: 0; padding: 9px 18px 10px; background: var(--axh-plate); color: var(--ax-text); font: 400 12px/1.4 var(--ax-cjk); letter-spacing: 0.04em; }
@@ -1084,6 +1085,26 @@
 .mx-debrief .mx-chip.dim { color: var(--ax-muted); }
 .mx-debrief .mx-actions { gap: 6px; }
 .mx-debrief .mx-btn { min-height: 54px; min-width: 210px; }
+
+/* out of a match that goes on: the free camera's key on the defeat screen (signal violet, not the lime of the way out) */
+.mx-debrief .mx-btn.mx-watch { box-shadow: inset 4px 0 0 var(--ax-signal); }
+.mx-debrief .mx-btn.mx-watch span { color: var(--ax-signal); }
+.mx-debrief .mx-btn.mx-watch:is(:hover, :focus-visible) span { color: inherit; }
+.mx-debrief .mx-btn[hidden] { display: none; }
+
+/* =====================================================================  the spectator's bar (src/raid/spectate.js)  */
+.ax-watch { position: fixed; left: 50%; bottom: 26px; z-index: 30; display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; width: max-content; max-width: calc(100vw - 48px); transform: translateX(-50%); background: rgba(17, 18, 19, 0.88); box-shadow: 0 0 0 1px var(--ax-line-2); color: var(--ax-text); pointer-events: none; animation: ax-print-down 0.22s var(--ax-ease-shutter) backwards; }
+.ax-watch[hidden] { display: none; }
+.ax-watch > * { display: flex; align-items: center; padding: 9px 14px; white-space: nowrap; }
+.ax-watch-tag { gap: 10px; background: var(--ax-signal); color: #fff; font: 400 11px/1 var(--ax-mono); letter-spacing: 0.12em; }
+.ax-watch-tag i { font: 700 13px/1 var(--ax-cjk); font-style: normal; letter-spacing: 0.06em; }
+.ax-watch-keys { gap: 6px; font: 400 12px/1 var(--ax-cjk); color: var(--ax-soft); }
+.ax-watch-keys kbd { margin-left: 8px; padding: 3px 6px; box-shadow: inset 0 0 0 1px var(--ax-line-2); font: 400 11px/1 var(--ax-mono); color: var(--ax-text); }
+.ax-watch-keys kbd:first-child { margin-left: 0; }
+.ax-watch-who { border-left: 1px solid var(--ax-line-2); font: 700 13px/1 var(--ax-cjk); color: var(--ax-accent); }
+.ax-watch-who:empty { display: none; }
+.ax-watch-status { border-left: 1px solid var(--ax-line-2); font: 400 12px/1 var(--ax-cjk); font-variant-numeric: tabular-nums; color: var(--ax-text); }
+@media (prefers-reduced-motion: reduce) { .ax-watch { animation: none; } }
 
 /* the verdict: five slabs fall, hold the words, fall out of the bottom */
 .mx-sting i,
