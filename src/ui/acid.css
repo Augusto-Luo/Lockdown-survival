@@ -860,11 +860,13 @@
 }
 
 /* =====================================================================  title and the entrance  */
-/* The sector behind the entrance is the campus plate as ASCII (src/ui/ascii-map.js draws
-   public/ui/sector-map.jpg on one canvas), under a reading scrim on the text side. The map
-   itself is not loaded until a match deploys. */
+/* Behind the entrance are plates of the game as ASCII (src/ui/ascii-map.js draws the pictures in
+   public/ui on one canvas and brings them on in turn), under a reading scrim on the text side.
+   The map itself is not loaded until a match deploys. The footer names the plate that is up. */
 .ax-ascii { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; background: #0b0c0d; }
 .menu[data-screen="title"] .ax-ascii { display: block; }
+.mx-foot .mx-plate { margin-left: auto; font-family: var(--ax-mono); letter-spacing: 0.14em; color: var(--mx-lime); white-space: nowrap; }
+.mx-foot .mx-plate + .mx-barcode { margin-left: 0; }
 .menu[data-screen="title"] .m-veil {
   background:
     linear-gradient(90deg, #0b0c0d 0, rgba(11, 12, 13, 0.9) 34%, rgba(11, 12, 13, 0.3) 62%, rgba(11, 12, 13, 0.12) 100%),

@@ -1,6 +1,6 @@
 // DOM menus, persisted settings and controls panels.
 import { PLAYER_DIMENSIONS, QUALITY_PRESETS } from "../core/config.js";
-import { shutter } from "./shutter.js";
+import { decode, shutter } from "./shutter.js";
 import { createAsciiMap } from "./ascii-map.js";
 import { ROOM } from "../net/room.js";
 
@@ -119,7 +119,7 @@ function createMenus(context, e) {
           <div><dt>击杀</dt><dd data-f="p-kills">0</dd></div>
         </dl>
       </aside>
-      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 插钥 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><span class="mx-barcode" aria-hidden="true"></span></footer>
+      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 插钥 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><span class="mx-plate" aria-hidden="true"></span><span class="mx-barcode" aria-hidden="true"></span></footer>
     </section>
     <section class="m-screen mx-pause" data-s="paused" aria-label="已暂停">
       <div class="mx-pause-card">
@@ -203,9 +203,21 @@ function createMenus(context, e) {
     <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>夺钥 · 开闸 · 带出赏金 // 按 M 查看目标</span></div>
   `),
     t.appendChild(s));
-  // The sector map behind the entrance, as ASCII (src/ui/ascii-map.js): under the scrim, and
-  // only there while the title is the screen.
-  const sector = createAsciiMap({ src: `${import.meta.env?.BASE_URL || "./"}ui/sector-map.jpg` });
+  // The pictures behind the entrance, as ASCII (src/ui/ascii-map.js): under the scrim, and only
+  // there while the title is the screen. The garrison's Boss squad is the one the entrance
+  // resolves; the others print over it in turn, and the footer names the one that is up.
+  const plateBase = `${import.meta.env?.BASE_URL || "./"}ui/`;
+  const PLATES = [
+    { src: `${plateBase}plate-squad.jpg`, kind: "scene", label: "守军编制", gamma: 0.5, white: 0.3 },
+    { src: `${plateBase}plate-tower.jpg`, kind: "scene", label: "中继塔", gamma: 0.7, white: 0.06, fill: 0.75 },
+    // (the hall is white and evenly lit: it is drawn by its outlines, over a thin fill)
+    { src: `${plateBase}plate-hall.jpg`, kind: "scene", label: "地下掩体", gamma: 0.85, white: 0.03, edge: 0.1, fill: 0.32 },
+    { src: `${plateBase}sector-map.jpg`, kind: "plan", label: "战区总图" },
+  ];
+  const plateTag = s.querySelector(".mx-plate");
+  const plateText = (index) => `PLATE ${String(index + 1).padStart(2, "0")}/${String(PLATES.length).padStart(2, "0")} // ${PLATES[index].label}`;
+  plateTag.textContent = plateText(0);
+  const sector = createAsciiMap({ plates: PLATES, onPlate: (index) => decode(plateTag, plateText(index), 420) });
   s.prepend(sector.canvas);
   let o = (U) => s.querySelector(U),
     r = (U) => [...s.querySelectorAll(U)],

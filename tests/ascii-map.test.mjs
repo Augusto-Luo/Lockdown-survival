@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BURST, INK, REVEAL, createReveal } from "../src/ui/ascii-map.js";
+import { BURST, CAROUSEL, INK, REVEAL, createReveal } from "../src/ui/ascii-map.js";
 
 // A picture to reveal: every cell filled, so a blank cell can only come from the timing.
 function picture(cols, rows) {
@@ -71,4 +71,24 @@ test("a burst at rest touches only its rectangles and leaves the picture as it w
     assert.ok(touched > 0, `burst ${n} shows`);
     for (let j = 0; j < 44; j++) for (let i = 0; i < 120; i++) assert.equal(event.at(i, j, BURST.end), source.final[j * 120 + i]);
   }
+});
+
+test("a plate prints over the one that is there: the old picture until the head, the new one at the end", () => {
+  const cols = 120, rows = 44, next = picture(cols, rows);
+  const before = new Uint16Array(cols * rows).fill((INK.violet << 7) | 40);
+  const model = createReveal({ ...next, before, seed: 11 });
+  assert.equal(differing(frame(model, 0), before), 0, "nothing has changed at the start");
+  const early = frame(model, 0.5);
+  let kept = 0;
+  for (let j = 38; j < rows; j++) for (let i = 0; i < 30; i++) kept += early[j * cols + i] === before[j * cols + i] ? 1 : 0;
+  assert.equal(kept, 6 * 30, "the last rows of the first slab still show the old plate");
+  assert.ok(differing(early, before) > 0, "the top of it does not");
+  assert.equal(differing(frame(model, REVEAL.end), next.final), 0);
+  // and with nothing there before, a cell the head has not reached is empty, as on the way in
+  assert.equal(frame(createReveal({ ...next, seed: 11 }), 0.5)[(rows - 1) * cols], 0);
+});
+
+test("the plates take turns slowly enough to be looked at", () => {
+  assert.ok(BURST.every[0] + CAROUSEL.after[0] >= 10, "a plate stays for ten seconds at least");
+  assert.ok(CAROUSEL.after[0] > BURST.end, "the burst is over before the next plate starts");
 });

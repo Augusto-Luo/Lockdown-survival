@@ -134,6 +134,8 @@ async function leaveBoot({ audio = null, entrance = null, gate = !1 } = {}) {
   }
   mark("ready");
   entrance.arm();
+  // (window.__entrance.plates: the pictures behind the title, for a look from the console)
+  Object.defineProperty(entranceLog, "plates", { value: entrance.map, enumerable: !1, configurable: !0 });
   let audioContext = audio && !audio.silent && audio.ctx ? audio.ctx : null;
   // the score goes to the head of the synthesis queue: it is what the entrance opens with
   let score = audioContext && audio.scoreReady ? audio.scoreReady().then(() => mark("score")) : null;

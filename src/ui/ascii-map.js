@@ -1,14 +1,17 @@
-// The sector map behind the entrance, as ASCII: one canvas of small glyph cells (about 5.5 px
-// wide, 260 and more to a row) stamped from a glyph atlas. The source is the top-down plate of
-// the campus (public/ui/sector-map.jpg); what it becomes is decided once per size, in `analyse`.
+// The pictures behind the entrance, as ASCII: one canvas of small glyph cells (about 5.5 px wide,
+// 260 and more to a row) stamped from a glyph atlas. The sources are plates in public/ui: frames
+// of the game itself (the garrison's Boss squad, the relay tower, the bunker hall) and the
+// top-down plate of the campus. What a plate becomes is decided once per size, in `analyseScene`
+// for a rendered frame and in `analysePlan` for the map.
 //
 // What a cell shows is a function of the cell and the elapsed time alone (`createReveal`): the
-// map prints in four slabs from the top, each cell coming out of grey static, flashing as it
+// picture prints in four slabs from the top, each cell coming out of grey static, flashing as it
 // locks and settling from a coarse ramp to the full one, with a few glitches on the way (rows
 // tearing sideways, a slab splitting into violet and lime copies, a block of wrong glyphs that is
 // corrected last). Only cells whose glyph changed are stamped, so a frame costs what moved in
-// it, and once the map has settled nothing runs at all. At rest one thing happens: a short
-// glitch burst every several seconds, driven by a timer.
+// it, and once a picture has settled nothing runs at all. At rest two things happen, each on a
+// timer: a short glitch burst, and some seconds after it the next plate prints over the one that
+// is there, by the same reveal (`before`: what a cell shows until the head reaches it).
 //
 // The integer hash, the clumped ordering and the scramble alphabet are those of
 // src/zone-intro.js of marathon-like-deepseek-harness-skin; the tear is its `acid-term-tear`
@@ -37,7 +40,9 @@ export const REVEAL = Object.freeze({
   fix: 2.62, fixSweep: 0.3, fixFlash: 0.08, // the wrong block is corrected left to right
   end: 3.05,
 });
-export const BURST = Object.freeze({ end: 0.4, every: [7, 13] });
+export const BURST = Object.freeze({ end: 0.4, every: [6, 10] });
+// The next plate prints over this one so many seconds after the burst.
+export const CAROUSEL = Object.freeze({ after: [5, 8] });
 
 function hash(a, b = 0) {
   let h = Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x632be5ab, 0xc2b2ae35);
@@ -64,8 +69,9 @@ const SHUTTER = (() => {
 })();
 
 // The timing of the picture. `final` and `coarse` are a code per cell (ink << 7 | glyph, 0 for
-// an empty cell): the settled picture and its three-level version.
-export function createReveal({ cols, rows, final, coarse, seed = 7 }) {
+// an empty cell): the settled picture and its three-level version. `before`, when given, is the
+// picture already on the screen: a cell keeps it until the head gets there.
+export function createReveal({ cols, rows, final, coarse, before = null, seed = 7 }) {
   const R = REVEAL, cells = cols * rows;
   const rowTime = new Float32Array(rows), lag = new Float32Array(cells);
   for (let j = 0; j < rows; j++) rowTime[j] = R.head * SHUTTER.when((j + 0.5) / rows);
@@ -112,7 +118,7 @@ export function createReveal({ cols, rows, final, coarse, seed = 7 }) {
 
   function base(i, j, e) {
     const head = headAt(i, j);
-    if (e < head) return 0;
+    if (e < head) return before ? before[j * cols + i] : 0;
     if (e < head + R.headGlow) return code(INK.acid, HEAD);
     const at = j * cols + i, lock = head + lag[at];
     if (e < lock) {
@@ -238,8 +244,8 @@ function buildAtlas(font, cw, ch) {
   return atlas;
 }
 
-// The ground outside the campus is one flat grey: everything connected to a corner of the plate
-// in that grey is outside, and is left empty.
+// The ground outside the campus is one flat grey on the plan: everything connected to a corner of
+// the plate in that grey is outside, and is left empty.
 function outsideMask(image) {
   const w = 160, h = Math.round((w * image.naturalHeight) / image.naturalWidth);
   const canvas = document.createElement("canvas");
@@ -261,13 +267,17 @@ function outsideMask(image) {
   return { w, h, mask };
 }
 
-// Where the plate sits on the screen: four fifths of its height show, from the signal tower in
+// A rendered frame: below `black` a cell is nothing; `edge` is the step in light that is drawn as
+// a stroke; the brightest `white` of the cells are full white; `gamma` lifts the middle.
+const SCENE = { black: 0.03, edge: 0.3, gamma: 0.7, white: 0.15 };
+
+// Where the plan sits on the screen: four fifths of its height show, from the signal tower in
 // the north to the south block, and it is pushed against the right edge, clear of the title. On a
 // narrow window it is enlarged until it still spans most of the width.
 const VIEW = { tall: 1.26, wide: 0.74, top: 0.075, right: 0.94, fray: 0.2 };
 
-// The settled picture for a grid: a code per cell, and its coarse version.
-function analyse(image, outside, cols, rows, cw, ch, glyphFor) {
+// The settled picture of the plan for a grid: a code per cell, and its coarse version.
+function analysePlan(image, outside, cols, rows, cw, ch, glyphFor) {
   const iw = image.naturalWidth, ih = image.naturalHeight, W = cols * cw, H = rows * ch;
   const scale = Math.max((H * VIEW.tall) / ih, (W * VIEW.wide) / iw);
   // the plate's box on the screen, in cells
@@ -371,33 +381,162 @@ function analyse(image, outside, cols, rows, cw, ch, glyphFor) {
   return { final, coarse };
 }
 
+// A frame of the game: it covers the screen, cropped about `anchor` (0..1 each way). The plates
+// are cut out on black, so black is nothing; everything else is drawn the way the plan is and in
+// the same inks: a fill whose weight follows the light, the frame's own colours sorted into
+// lime, acid, violet and paper, a stroke along every edge, and one along the silhouette.
+function analyseScene(image, plate, cols, rows, cw, ch, glyphFor) {
+  const iw = image.naturalWidth, ih = image.naturalHeight, W = cols * cw, H = rows * ch;
+  const scale = Math.max(W / iw, H / ih) * (plate.zoom || 1), gamma = plate.gamma || SCENE.gamma, fill = plate.fill || 1;
+  const pw = (iw * scale) / cw, ph = (ih * scale) / ch, [ax, ay] = plate.anchor || [0.5, 0.5];
+  const px = (cols - pw) * ax, py = (rows - ph) * ay;
+  const aw = cols * 2, ah = rows * 2, canvas = document.createElement("canvas");
+  canvas.width = aw; canvas.height = ah;
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#000"; g.fillRect(0, 0, aw, ah);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(image, px * 2, py * 2, pw * 2, ph * 2);
+  const data = g.getImageData(0, 0, aw, ah).data;
+
+  const cells = cols * rows, lum = new Float32Array(cells), tint = new Float32Array(cells * 3);
+  const kind = new Uint8Array(cells), inks = new Uint8Array(cells), weight = new Float32Array(cells);
+  const final = new Uint16Array(cells), coarse = new Uint16Array(cells), levels = new Uint32Array(256);
+  let solid = 0;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      let r = 0, gr = 0, b = 0;
+      for (let dy = 0; dy < 2; dy++)
+        for (let dx = 0; dx < 2; dx++) {
+          const at = ((j * 2 + dy) * aw + i * 2 + dx) * 4;
+          r += data[at]; gr += data[at + 1]; b += data[at + 2];
+        }
+      const at = j * cols + i;
+      tint[at * 3] = r /= 1020; tint[at * 3 + 1] = gr /= 1020; tint[at * 3 + 2] = b /= 1020;
+      lum[at] = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+      if (lum[at] < SCENE.black) continue;
+      kind[at] = 1;
+      levels[Math.round(lum[at] * 255)]++;
+      solid++;
+    }
+  // the brightest part of what is there becomes full white: lamps and glowing visors are far
+  // above everything else in a frame, and must not set the scale alone
+  let white = 255;
+  for (let seen = 0; white > 1 && seen + levels[white] < solid * (plate.white || SCENE.white); white--) seen += levels[white];
+  // 1 without colour, 2 green and teal, 3 yellow, 4 blue to magenta, 5 red and orange
+  for (let at = 0; at < cells; at++) {
+    if (!kind[at]) { lum[at] = 0; continue; }
+    const r = tint[at * 3], gr = tint[at * 3 + 1], b = tint[at * 3 + 2];
+    // (a frame of the game is dim next to the plan: `gamma` under 1 lifts its middle)
+    const v = (lum[at] = Math.pow(clamp((lum[at] * 255) / white), gamma)), max = Math.max(r, gr, b), chroma = max - Math.min(r, gr, b);
+    let hue = 0;
+    if (chroma > 0.001) {
+      hue = max === r ? ((gr - b) / chroma) % 6 : max === gr ? (b - r) / chroma + 2 : (r - gr) / chroma + 4;
+      hue = (hue * 60 + 360) % 360;
+    }
+    if (chroma / max > 0.22 && chroma > 0.05) {
+      if (hue >= 40 && hue < 75) { kind[at] = 3; inks[at] = INK.acid; weight[at] = 0.5 + 0.4 * v; }
+      else if (hue >= 75 && hue < 195) { kind[at] = 2; inks[at] = v > 0.3 ? INK.lime : INK.ground; weight[at] = 0.3 + 0.5 * v; }
+      else if (hue >= 195 && hue < 345) { kind[at] = 4; inks[at] = v > 0.26 ? INK.violet : INK.dusk; weight[at] = 0.32 + 0.5 * v; }
+      else { kind[at] = 5; inks[at] = v > 0.4 ? INK.paper : INK.muted; weight[at] = 0.38 + 0.5 * v; }
+    } else {
+      inks[at] = v < 0.12 ? INK.deep : v < 0.26 ? INK.ground : v < 0.5 ? INK.muted : INK.paper;
+      // (`fill` under 1 thins what has no colour, lamps aside: a pale room becomes its outlines)
+      weight[at] = (0.05 + 0.62 * Math.pow(v, 1.15)) * (v > 0.9 ? 1 : fill);
+    }
+  }
+
+  const RANK = [0, 1, 3, 5, 4, 2]; // which of two neighbouring kinds an outline belongs to
+  const LIFT = { [INK.deep]: INK.lime, [INK.ground]: INK.lime, [INK.muted]: INK.paper, [INK.dusk]: INK.violet };
+  const aspect = ch / cw;
+  const at2 = (i, j) => clamp(j, 0, rows - 1) * cols + clamp(i, 0, cols - 1);
+  const EDGE = { v: glyphOf("|"), h: glyphOf("-"), up: glyphOf("/"), down: glyphOf("\\") };
+  const stroke = (gx, gy) => {
+    const angle = ((Math.atan2(gy, gx) * 180) / Math.PI + 360) % 180; // of the gradient; the edge is square to it
+    return angle < 22.5 || angle >= 157.5 ? EDGE.v : angle < 67.5 ? EDGE.up : angle < 112.5 ? EDGE.h : EDGE.down;
+  };
+  const sobel = (f, i, j) => [
+    (f(i + 1, j - 1) + 2 * f(i + 1, j) + f(i + 1, j + 1) - f(i - 1, j - 1) - 2 * f(i - 1, j) - f(i - 1, j + 1)) / 4,
+    (f(i - 1, j + 1) + 2 * f(i, j + 1) + f(i + 1, j + 1) - f(i - 1, j - 1) - 2 * f(i, j - 1) - f(i + 1, j - 1)) / (4 * aspect),
+  ];
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const at = j * cols + i, k = kind[at];
+      if (!k) {
+        // nothing there: the skin's ground grid, a cross every few cells
+        if (i % 12 === 6 && j % 6 === 3) final[at] = coarse[at] = code(INK.deep, glyphOf("+"));
+        continue;
+      }
+      const v = lum[at], w = weight[at];
+      // (a little grain, so a flat field is two neighbouring glyphs and not one)
+      let glyph = glyphFor(w < 0.06 ? 0 : w + (hash(i, j) - 0.5) * 0.07), ink = inks[at];
+      // the silhouette first, then an edge inside it (an empty neighbour counts as more of the same)
+      const [sx, sy] = sobel((x, y) => (kind[at2(x, y)] ? 1 : 0), i, j);
+      const [gx, gy] = sobel((x, y) => { const near = at2(x, y); return kind[near] ? lum[near] : v; }, i, j);
+      if (Math.hypot(sx, sy) > 0.2) {
+        glyph = stroke(sx, sy);
+        ink = k === 1 ? (v > 0.7 ? INK.acid : INK.lime) : LIFT[ink] ?? ink;
+      } else if (Math.hypot(gx, gy) > (plate.edge || SCENE.edge)) {
+        glyph = stroke(gx, gy);
+        let best = at;
+        for (const near of [at2(i - 1, j), at2(i + 1, j), at2(i, j - 1), at2(i, j + 1)])
+          if (kind[near] && (RANK[kind[near]] > RANK[kind[best]] || (kind[near] === kind[best] && lum[near] > lum[best]))) best = near;
+        // what has no colour is outlined in the accent where it is pale, in lime where it is not
+        ink = kind[best] === 1 ? (lum[best] > 0.7 ? INK.acid : INK.lime) : LIFT[inks[best]] ?? inks[best];
+      }
+      final[at] = code(ink, glyph);
+      coarse[at] = code(ink, glyphFor(w < 0.13 ? 0 : w < 0.5 ? 0.3 : 0.85));
+    }
+  return { final, coarse };
+}
+
 // ---------------------------------------------------------------- the canvas
 
 const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function createAsciiMap({ src, seed = 7 } = {}) {
+// `plates`: [{ src, kind: "scene" | "plan", anchor?, zoom?, gamma?, edge?, white?, fill?, ... }], shown in this order; the first
+// is the one the entrance resolves. `onPlate(index, plate)` is called as a plate starts to print
+// over the one before it.
+export function createAsciiMap({ plates = [], seed = 7, onPlate = null } = {}) {
   const canvas = document.createElement("canvas");
   canvas.className = "ax-ascii";
   canvas.setAttribute("aria-hidden", "true");
   const g = canvas.getContext("2d", { alpha: false });
-  let image = null, outside = null, failed = !g;
-  let grid = null; // { cols, rows, cw, ch, atlas, model, shown, key }
-  let visible = false, mode = "still"; // still | primed | reveal | burst
-  let frameId = 0, frameTimer = 0, idleTimer = 0, releaseTimer = 0, bursts = 0;
+  const sources = plates.map((plate) => ({ plate, image: null, outside: null, state: "idle", loading: null }));
+  let failed = !g || !sources.length;
+  let grid = null; // { cols, rows, cw, ch, atlas, glyphFor, pictures, model, shown, key }
+  let current = 0, target = -1; // the plate that is there, and the one printing over it
+  let visible = false, mode = "still"; // still | primed | reveal | burst | swap
+  let frameId = 0, frameTimer = 0, idleTimer = 0, releaseTimer = 0, bursts = 0, turns = 0, beat = 0;
   let clock = null; // the reveal's: { t0, skipAt, skipE, onUi, done }
+
+  // A plate's picture is fetched once; the ones after the first only when the first has settled.
+  function load(n) {
+    const source = sources[n];
+    if (source.state !== "idle") return source.loading;
+    source.state = "loading";
+    return (source.loading = new Promise((done) => {
+      const picture = new Image();
+      picture.onload = () => {
+        source.image = picture;
+        if (source.plate.kind === "plan") source.outside = outsideMask(picture);
+        source.state = "ready";
+        done(true);
+      };
+      picture.onerror = () => {
+        console.warn(`[ascii-map] the plate ${source.plate.src} did not load`);
+        source.state = "failed";
+        done(false);
+      };
+      picture.src = source.plate.src;
+    }));
+  }
 
   const ready = (async () => {
     if (failed) return false;
-    try {
-      const picture = new Image();
-      const loaded = new Promise((ok, no) => { picture.onload = ok; picture.onerror = () => no(new Error(`cannot load ${src}`)); });
-      picture.src = src;
-      // (the glyphs are drawn in the skin's mono face; without it, in the next one of the stack)
-      await Promise.all([loaded, Promise.race([document.fonts?.load?.(`12px ${MONO}`, "#=A0"), new Promise((go) => setTimeout(go, 1500))])]);
-      image = picture;
-      outside = outsideMask(picture);
-    } catch (error) {
-      console.warn("[ascii-map] the sector plate did not load; the entrance keeps a plain ground", error);
+    // (the glyphs are drawn in the skin's mono face; without it, in the next one of the stack)
+    const [ok] = await Promise.all([load(0), Promise.race([document.fonts?.load?.(`12px ${MONO}`, "#=A0"), new Promise((go) => setTimeout(go, 1500))])]);
+    if (!ok) {
+      console.warn("[ascii-map] the entrance keeps a plain ground");
       failed = true;
       return false;
     }
@@ -413,17 +552,27 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
     return { W, H, dpr, cw, ch, cols: Math.ceil((W * dpr) / cw), rows: Math.ceil((H * dpr) / ch), key: `${W}x${H}@${dpr}` };
   }
 
+  // The settled picture of plate `n` on the current grid, or null while its source is not here.
+  function picture(n) {
+    const source = sources[n];
+    if (source.state !== "ready") return null;
+    const { cols, rows, cw, ch, glyphFor } = grid;
+    return (grid.pictures[n] ||= source.plate.kind === "plan"
+      ? analysePlan(source.image, source.outside, cols, rows, cw, ch, glyphFor)
+      : analyseScene(source.image, source.plate, cols, rows, cw, ch, glyphFor));
+  }
+
   // (Re)build the grid for the current size. Returns false when there is nothing to draw with.
   function build() {
-    if (!image || failed) return false;
+    if (failed || sources[current].state !== "ready") return false;
     const next = size();
     if (grid?.key === next.key && canvas.width) return true;
     const { cw, ch, cols, rows, dpr } = next;
     const font = `${Math.round(ch * 0.82)}px ${MONO}`;
-    const { final, coarse } = analyse(image, outside, cols, rows, cw, ch, ramp(font, cw, ch));
     canvas.width = cols * cw; canvas.height = rows * ch;
     canvas.style.width = `${(cols * cw) / dpr}px`; canvas.style.height = `${(rows * ch) / dpr}px`;
-    grid = { ...next, atlas: buildAtlas(font, cw, ch), model: createReveal({ cols, rows, final, coarse, seed }), shown: new Uint16Array(cols * rows) };
+    grid = { ...next, atlas: buildAtlas(font, cw, ch), glyphFor: ramp(font, cw, ch), pictures: [], model: null, shown: new Uint16Array(cols * rows) };
+    grid.model = createReveal({ cols, rows, ...picture(current), seed });
     g.fillStyle = GROUND; g.fillRect(0, 0, canvas.width, canvas.height);
     return true;
   }
@@ -460,21 +609,29 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
   function halt() {
     cancelAnimationFrame(frameId); clearTimeout(frameTimer); clearTimeout(idleTimer);
   }
+  // A plate that is printing over becomes the picture at once (its model already ends on it).
+  function settleSwap() {
+    if (mode !== "swap") return false;
+    halt();
+    current = target; target = -1; mode = "still";
+    return true;
+  }
 
   // Make the canvas match the window. `settle` draws the finished picture when nothing is playing.
   function fit(settle) {
-    const had = grid?.key;
+    const had = grid?.key, swapping = settleSwap();
     if (!build()) return;
     if (mode === "reveal" || mode === "primed") { if (grid.key !== had) blank(); return; }
-    if (settle || grid.key !== had) { halt(); mode = "still"; paint(Infinity); rest(); }
+    if (settle || swapping || grid.key !== had) { halt(); mode = "still"; paint(Infinity); rest(); }
   }
 
-  // ---- at rest: one short burst every several seconds, and nothing in between
+  // ---- at rest: a short burst, some seconds later the next plate, and nothing in between
   function rest() {
     clearTimeout(idleTimer);
     if (!visible || mode !== "still" || calm()) return;
-    const [from, to] = BURST.every;
-    idleTimer = setTimeout(burst, (from + (to - from) * hash(seed, bursts)) * 1000);
+    for (let n = 1; n < sources.length; n++) load(n);
+    const [from, to] = beat ? CAROUSEL.after : BURST.every;
+    idleTimer = setTimeout(beat ? swap : burst, (from + (to - from) * hash(seed, bursts * 2 + beat)) * 1000);
   }
   function burst() {
     if (!visible || mode !== "still" || !grid || document.hidden || calm()) return rest();
@@ -491,7 +648,36 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
           }
       if (b < BURST.end) return next(step);
       mode = "still";
+      beat = 1;
       rest();
+    };
+    step();
+  }
+  // The next plate that has arrived prints over this one, by the reveal.
+  function swap() {
+    if (!visible || mode !== "still" || !grid || document.hidden || calm()) return rest();
+    beat = 0;
+    let pick = -1;
+    for (let k = 1; k < sources.length && pick < 0; k++) {
+      const n = (current + k) % sources.length;
+      if (sources[n].state === "ready") pick = n;
+    }
+    if (pick < 0) return rest();
+    const { cols, rows } = grid, t0 = performance.now();
+    grid.model = createReveal({ cols, rows, ...picture(pick), before: grid.shown.slice(), seed: seed + ++turns * 13 });
+    target = pick;
+    mode = "swap";
+    onPlate?.(pick, sources[pick].plate);
+    const step = () => {
+      if (mode !== "swap") return;
+      const e = (performance.now() - t0) / 1000;
+      if (e >= REVEAL.end) {
+        paint(Infinity);
+        settleSwap();
+        return rest();
+      }
+      paint(e);
+      next(step);
     };
     step();
   }
@@ -517,17 +703,20 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
     canvas,
     ready,
     get mode() { return mode; },
+    // the plate on the screen (the one printing over, while one is)
+    get plate() { return target >= 0 ? target : current; },
     get grid() { return grid && { cols: grid.cols, rows: grid.rows, cw: grid.cw / grid.dpr, ch: grid.ch / grid.dpr }; },
     // The entrance is on screen: the settled picture, unless a reveal is waiting or running.
     show() {
       visible = true;
       clearTimeout(releaseTimer);
-      fit(!canvas.width || mode === "still");
+      fit(!canvas.width || mode === "still" || mode === "swap");
     },
     // Another screen is up: nothing runs, and after a while the bitmap is given back.
     hide() {
       visible = false;
       if (clock) finish();
+      settleSwap();
       halt();
       mode = "still";
       clearTimeout(releaseTimer);
@@ -535,13 +724,15 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
     },
     // Empty, waiting for `play`.
     prime() {
+      settleSwap();
       halt();
       mode = "primed";
       if (build()) blank();
     },
-    // The reveal. `onUi` is called once, when the title may print in over the map; the promise
-    // resolves when the map has settled. Reduced motion, a hidden page or a missing plate: at once.
+    // The reveal. `onUi` is called once, when the title may print in over the picture; the promise
+    // resolves when it has settled. Reduced motion, a hidden page or a missing plate: at once.
     play(onUi) {
+      settleSwap();
       if (!build() || calm() || document.hidden) {
         mode = "still";
         if (grid && canvas.width) paint(Infinity);
@@ -551,6 +742,7 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
       }
       halt();
       blank();
+      grid.model = createReveal({ cols: grid.cols, rows: grid.rows, ...picture(current), seed });
       mode = "reveal";
       return new Promise((done) => {
         clock = { t0: performance.now(), skipAt: null, skipE: 0, onUi, done };
@@ -571,7 +763,15 @@ export function createAsciiMap({ src, seed = 7 } = {}) {
       clock.skipE = elapsed();
       clock.skipAt = performance.now();
     },
-    // A frame by time, for a test or a contact sheet: of the reveal, or `b` seconds into burst `n`.
+    // Bring the next plate on now instead of when its turn comes (a test, or a contact sheet).
+    advance() {
+      if (mode !== "still") return false;
+      clearTimeout(idleTimer);
+      swap();
+      return mode === "swap";
+    },
+    // A frame by time, for a test or a contact sheet: of the reveal (or of the plate printing
+    // over), or `b` seconds into burst `n`.
     frame(e) {
       if (build()) paint(e);
     },
