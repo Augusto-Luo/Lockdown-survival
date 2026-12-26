@@ -50,16 +50,36 @@ function portraitMaterial(original) {
   return material;
 }
 
-function dotFloor() {
+// One look for each mode of the room: the light the squads stand in and the floor under them.
+// bounty: a low warm sun from the side, long and golden. skirmish: hard cold light from straight
+// above, dark at eye level, the squads' own colours strong at their backs.
+const MOODS = {
+  bounty: { ambient: [0xcbb487, 1.05], key: [0xffdf9e, 3.1], at: [5.2, 2.5, 5.5], rim: 1.5, floor: "dots" },
+  skirmish: { ambient: [0x8f8cd6, 0.8], key: [0xe4e0ff, 4.2], at: [0.4, 8.5, 2.6], rim: 3.4, floor: "rings" },
+};
+
+function floorTexture(kind) {
   const size = 512, canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
-  const g = canvas.getContext("2d");
-  const fade = g.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size / 2);
-  fade.addColorStop(0, "rgba(237,239,231,0.34)");
-  fade.addColorStop(0.55, "rgba(237,239,231,0.14)");
-  fade.addColorStop(1, "rgba(237,239,231,0)");
-  g.fillStyle = fade;
-  for (let y = 8; y < size; y += 16) for (let x = 8; x < size; x += 16) g.fillRect(x - 1, y - 1, 2, 2);
+  const g = canvas.getContext("2d"), mid = size / 2;
+  const [r, gr, b] = kind === "dots" ? [255, 226, 150] : [178, 160, 255];
+  const tone = (alpha) => `rgba(${r},${gr},${b},${alpha})`;
+  const fade = g.createRadialGradient(mid, mid, size * 0.08, mid, mid, mid);
+  fade.addColorStop(0, tone(0.4));
+  fade.addColorStop(0.55, tone(0.17));
+  fade.addColorStop(1, tone(0));
+  g.fillStyle = g.strokeStyle = fade;
+  if (kind === "dots") for (let y = 8; y < size; y += 16) for (let x = 8; x < size; x += 16) g.fillRect(x - 1, y - 1, 2, 2);
+  else {
+    // a target: rings, broken at the diagonals, and the line between the two sides
+    g.lineWidth = 2;
+    for (let radius = 34; radius < mid; radius += 34) for (let part = 0; part < 4; part++) {
+      g.beginPath();
+      g.arc(mid, mid, radius, part * Math.PI / 2 + 0.12, (part + 1) * Math.PI / 2 - 0.12);
+      g.stroke();
+    }
+    g.fillRect(mid - 2, 0, 4, size);
+  }
   const texture = new CanvasTexture(canvas);
   texture.anisotropy = 4;
   return texture;
@@ -69,6 +89,11 @@ export function createSquadStage(onWeapons = () => {}) {
   const canvas = document.createElement("canvas");
   canvas.className = "lb-stage-canvas";
   canvas.setAttribute("aria-hidden", "true");
+  // slices of the last frame, put down a little off (glitch): a plain 2D canvas over the picture
+  const overlay = document.createElement("canvas");
+  overlay.className = "lb-stage-canvas";
+  overlay.setAttribute("aria-hidden", "true");
+  let slip = null;
   const figures = new Map(); // key -> figure
   const point = new Vector3();
   let renderer = null, scene, camera, running = false, frameId = 0, last = 0, time = 0, width = 0, height = 0;
@@ -77,25 +102,67 @@ export function createSquadStage(onWeapons = () => {}) {
   // reduced motion: the camera cuts instead of gliding and the "me" mark stays still
   const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   let pending = null;
+  let mood = "bounty", flash = 0;
 
   function init() {
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     scene = new Scene();
-    scene.add(new AmbientLight(0xb9c2b4, 1.25));
+    const ambient = new AmbientLight(0xffffff, 1);
+    scene.add(ambient);
     const key = new DirectionalLight(0xffffff, 2.6);
-    key.position.set(1.5, 6, 7);
     const left = new DirectionalLight(0xffffff, 1.5), right = new DirectionalLight(0xffffff, 1.5);
     left.position.set(-7, 2.4, -3);
     right.position.set(7, 2.4, -3);
     scene.add(key, left, right);
     scene.userData.rims = [left, right];
     camera = new PerspectiveCamera(CAMERA.fov, 1, 0.1, 80);
-    const floor = new Mesh(new PlaneGeometry(13, 13), new MeshBasicMaterial({ map: dotFloor(), transparent: true, depthWrite: false }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -0.002, -0.6);
-    scene.add(floor);
+    const floors = {};
+    for (const kind of ["dots", "rings"]) {
+      const floor = new Mesh(new PlaneGeometry(13, 13), new MeshBasicMaterial({ map: floorTexture(kind), transparent: true, depthWrite: false }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, -0.002, -0.6);
+      scene.add(floor);
+      floors[kind] = floor;
+    }
+    scene.userData.light = { ambient, key, floors };
+    lightTowards(1);
     if (pending) apply(pending);
+  }
+
+  // Move the light `k` (0..1) of the way to the mood's.
+  const tint = new Color(), spot = new Vector3();
+  function lightTowards(k) {
+    const to = MOODS[mood], { ambient, key, floors } = scene.userData.light;
+    const mix = (from, target) => from + (target - from) * k;
+    ambient.color.lerp(tint.set(to.ambient[0]), k);
+    ambient.intensity = mix(ambient.intensity, to.ambient[1]);
+    key.color.lerp(tint.set(to.key[0]), k);
+    key.intensity = mix(key.intensity, to.key[1] * (1 + flash * 1.6));
+    key.position.lerp(spot.set(...to.at), k);
+    for (const rim of scene.userData.rims) rim.intensity = mix(rim.intensity, to.rim * (1 + flash * 1.2));
+    for (const [kind, floor] of Object.entries(floors)) {
+      floor.material.opacity = mix(floor.material.opacity, kind === to.floor ? 1 : 0);
+      floor.visible = floor.material.opacity > 0.01;
+    }
+  }
+
+  // Bands of the frame just drawn, repeated a few pixels to the side for a moment.
+  function drawSlip() {
+    const g = overlay.getContext("2d");
+    if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
+      overlay.width = canvas.width;
+      overlay.height = canvas.height;
+    } else g.clearRect(0, 0, overlay.width, overlay.height);
+    if (slip.frames-- <= 0) {
+      slip = null;
+      overlay.width = overlay.height = 0;
+      return;
+    }
+    for (const band of slip.bands) {
+      const y = Math.round(band.y * canvas.height), h = Math.max(2, Math.round(band.h * canvas.height));
+      g.drawImage(canvas, 0, y, canvas.width, h, Math.round(band.dx * (slip.frames % 4 < 2 ? 1 : -0.6)), y, canvas.width, h);
+    }
   }
 
   function makeFigure(slot) {
@@ -252,7 +319,10 @@ export function createSquadStage(onWeapons = () => {}) {
       updateHumanShell(human, dt, actor);
       if (figure.mark.visible && !calm.matches) figure.mark.rotation.z = -t * 0.6;
     }
+    if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
+    lightTowards(calm.matches ? 1 : 1 - Math.exp(-dt * 10));
     renderer.render(scene, camera);
+    if (slip) drawSlip(); // in the task that drew the frame: its pixels are gone afterwards
     for (const [key, figure] of figures) {
       const p = figure.holder.position;
       place(plates.get(key), p.x, 0, p.z + 0.25);
@@ -261,6 +331,22 @@ export function createSquadStage(onWeapons = () => {}) {
 
   return {
     canvas,
+    overlay,
+    // "bounty" | "skirmish". now: no fade and no flash (the lobby opens in this look)
+    setMood(next, now = false) {
+      if (!MOODS[next]) return;
+      const changed = next !== mood;
+      mood = next;
+      if (now || calm.matches) {
+        flash = 0;
+        if (renderer) lightTowards(1);
+      } else if (changed) flash = 1;
+    },
+    // A slice of the picture slips for a few frames.
+    glitch() {
+      if (!running || calm.matches) return;
+      slip = { frames: 9, bands: Array.from({ length: 3 }, () => ({ y: 0.12 + Math.random() * 0.55, h: 0.012 + Math.random() * 0.035, dx: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 16) })) };
+    },
     set(slots) {
       pending = slots;
       if (renderer) apply(slots);

@@ -1,3 +1,4 @@
+import { createInterfaceClips, INTERFACE_CUES } from "./interface-clips.js";
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
 import { bindHitFeedback } from "./hit-feedback.js";
@@ -434,6 +435,12 @@ function u_(i, e, t) {
   for (let te = 0; te < 12; te++) ne("near", !1);
   for (let te = 0; te < 8; te++) ne("dry", !1);
   for (let te = 0; te < 3; te++) ne("music", !1);
+  const clips = t ? null : createInterfaceClips(e, H.dry, {
+    load: () => fetch(`${import.meta.env?.BASE_URL || "./"}audio/interface.ogg`).then((file) => {
+      if (!file.ok) throw new Error(`interface.ogg: ${file.status}`);
+      return file.arrayBuffer();
+    }),
+  });
   let re = {
       x: 0,
       y: 1.7,
@@ -1346,8 +1353,12 @@ function u_(i, e, t) {
         if (scene === "launch") scene = chargeFrom;
       }
     }),
-    ln("ui:click", () => ze("ui_click")),
-    ln("ui:hover", () => ze("ui_hover")),
+    // the interface's cues (src/ui/ui-cues.js sends one per action): the recorded cut, or the
+    // synthesised cue while the file is not in
+    ln("ui:cue", (te) => {
+      const cue = te && te.cue;
+      if (o() && INTERFACE_CUES[cue] && !clips?.play(cue)) ze(INTERFACE_CUES[cue].stand);
+    }),
     ln("game:state", (te) => {
       let he = ee;
       if (((ee = te.state || ee), ee === "playing" && he !== "paused")) {

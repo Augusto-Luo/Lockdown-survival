@@ -3,6 +3,7 @@ import { PLAYER_DIMENSIONS, QUALITY_PRESETS } from "../core/config.js";
 import { decode, shutter } from "./shutter.js";
 import { createAsciiMap } from "./ascii-map.js";
 import { ROOM } from "../net/room.js";
+import { uiCues, wireHover } from "./ui-cues.js";
 
 // Slab faces of a deployment when the caller names none.
 const DEPLOY_FACES = [
@@ -67,6 +68,21 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>冲刺 / 蹲伏</dt><dd><kbd>Shift</kbd> / <kbd>C</kbd> 或 <kbd>Ctrl</kbd></dd></div>
     <div><dt>暂停 / 释放鼠标</dt><dd><kbd>Esc</kbd> 或 <kbd>P</kbd></dd></div>
   </dl>`;
+
+var CONTROLS_NOTES_HTML = `        <p class="panel-note">罗盘上的红色光斑提示附近敌人大致方向，两侧箭头提醒侧后方来敌；小三角提示较高或较低的位置。</p>
+        <p class="panel-note">按 M 打开战区地图：红色三角是精英据点（旁边写着那里掉的特性），黄色方框是八道地堡闸门（东1–东4 在东侧地堡入口下一层楼梯的 -1 层平台，西1–西4 在西缘下沉台地的崖壁门口），一把密钥全开，红叉是地下的 Boss，绿色方框是本队的撤离点（在地面，离所有地堡出口都远），闪烁的菱形是赏金最近一次暴露的位置。靠近地上的密钥、芯片、赏金、闸门终端或倒地的队友时按住 F。带着赏金从任意一个地堡出口回到地面，走进本队撤离点会自动开始撤离，站满时间即获胜。</p>
+`;
+
+// The settings form, for as many places as show it (the entrance's panel, the lobby's popover):
+// one state, every copy in step (createMenus: `forms`). `k` keeps the ids of the copies apart.
+const settingsHTML = (k) => `        <div class="row"><label id="${k}l-q">画质</label><div class="seg" role="group" aria-labelledby="${k}l-q">${QUALITY_NAMES.map((U, i) => `<button data-q="${U}" aria-pressed="false">${["低", "中", "高", "极高"][i]}</button>`).join("")}</div></div>
+        <div class="row"><label for="${k}s-sens">鼠标灵敏度</label><div class="slider"><input id="${k}s-sens" type="range" min="0.2" max="3" step="0.05"><output data-o="sens"></output></div></div>
+        <div class="row"><label id="${k}l-inv">反转 Y 轴</label><button class="toggle" data-act="invert" aria-labelledby="${k}l-inv" aria-pressed="false"><i></i><span>关闭</span></button></div>
+        <div class="row"><label for="${k}s-vol">主音量</label><div class="slider"><input id="${k}s-vol" type="range" min="0" max="100" step="1"><output data-o="vol"></output></div></div>
+        <div class="row"><label for="${k}s-fov">视野范围</label><div class="slider"><input id="${k}s-fov" type="range" min="60" max="95" step="1"><output data-o="fov"></output></div></div>
+        <div class="row" data-row="fs"><label id="${k}l-fs">显示</label><button class="btn small" data-act="fullscreen" aria-labelledby="${k}l-fs ${k}fs-t"><span id="${k}fs-t">进入全屏</span></button></div>
+        <p class="panel-note" data-f="qnote"></p>
+`;
 
 var TOUCH_CONTROLS_HTML = "";
 
@@ -187,18 +203,9 @@ function createMenus(context, e) {
         <button class="tab" role="tab" data-tab="controls" aria-selected="false">操作</button>
       </div><button class="btn small" data-act="close-panel">关闭</button></header>
       <div class="panel-b" data-pane="settings">
-        <div class="row"><label id="l-q">画质</label><div class="seg" role="group" aria-labelledby="l-q">${QUALITY_NAMES.map((U, i) => `<button data-q="${U}" aria-pressed="false">${["低", "中", "高", "极高"][i]}</button>`).join("")}</div></div>
-        <div class="row"><label for="s-sens">鼠标灵敏度</label><div class="slider"><input id="s-sens" type="range" min="0.2" max="3" step="0.05"><output data-o="sens"></output></div></div>
-        <div class="row"><label id="l-inv">反转 Y 轴</label><button class="toggle" data-act="invert" aria-labelledby="l-inv" aria-pressed="false"><i></i><span>关闭</span></button></div>
-        <div class="row"><label for="s-vol">主音量</label><div class="slider"><input id="s-vol" type="range" min="0" max="100" step="1"><output data-o="vol"></output></div></div>
-        <div class="row"><label for="s-fov">视野范围</label><div class="slider"><input id="s-fov" type="range" min="60" max="95" step="1"><output data-o="fov"></output></div></div>
-        <div class="row" data-row="fs"><label id="l-fs">显示</label><button class="btn small" data-act="fullscreen" aria-labelledby="l-fs fs-t"><span id="fs-t">进入全屏</span></button></div>
-        <p class="panel-note" data-f="qnote"></p>
-      </div>
+${settingsHTML("")}      </div>
       <div class="panel-b" data-pane="controls" hidden><h3>桌面键鼠</h3>${KEYBOARD_CONTROLS_HTML}
-        <p class="panel-note">罗盘上的红色光斑提示附近敌人大致方向，两侧箭头提醒侧后方来敌；小三角提示较高或较低的位置。</p>
-        <p class="panel-note">按 M 打开战区地图：红色三角是精英据点（旁边写着那里掉的特性），黄色方框是八道地堡闸门（东1–东4 在东侧地堡入口下一层楼梯的 -1 层平台，西1–西4 在西缘下沉台地的崖壁门口），一把密钥全开，红叉是地下的 Boss，绿色方框是本队的撤离点（在地面，离所有地堡出口都远），闪烁的菱形是赏金最近一次暴露的位置。靠近地上的密钥、芯片、赏金、闸门终端或倒地的队友时按住 F。带着赏金从任意一个地堡出口回到地面，走进本队撤离点会自动开始撤离，站满时间即获胜。</p>
-      </div>
+${CONTROLS_NOTES_HTML}      </div>
     </div>
     <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>夺钥 · 开闸 · 带出赏金 // 按 M 查看目标</span></div>
   `),
@@ -225,9 +232,8 @@ function createMenus(context, e) {
     a = o(".panel"),
     l = o(".loc-card"),
     c = (U) => s.querySelector(`[data-f="${U}"]`),
-    u = o("#s-sens"),
-    h = o("#s-vol"),
-    f = o("#s-fov"),
+    forms = [], // every copy of the settings form
+    cues = uiCues(context),
     p = "none",
     d = null,
     fxRun = null,
@@ -298,43 +304,67 @@ function createMenus(context, e) {
       n.quality === "auto"
         ? context.quality && context.quality.name
         : n.quality;
-    for (let D of r(".seg button"))
-      D.setAttribute("aria-pressed", String(D.dataset.q === U));
-    ((u.value = n.sens),
-      (h.value = Math.round(n.volume * 100)),
-      (f.value = n.fov),
-      (o('[data-o="sens"]').textContent = n.sens.toFixed(2) + "\xD7"),
-      (o('[data-o="vol"]').textContent = Math.round(n.volume * 100) + "%"),
-      (o('[data-o="fov"]').textContent = Math.round(n.fov) + "\xB0"));
-    let T = o('[data-act="invert"]');
-    (T.setAttribute("aria-pressed", String(n.invertY)),
-      (T.querySelector("span").textContent = n.invertY ? "开启" : "关闭"),
-      (c("qnote").textContent =
+    for (let form of forms) {
+      let F = (q) => form.root.querySelector(q);
+      for (let D of form.root.querySelectorAll(".seg button"))
+        D.setAttribute("aria-pressed", String(D.dataset.q === U));
+      form.sens.value = n.sens;
+      form.vol.value = Math.round(n.volume * 100);
+      form.fov.value = n.fov;
+      F('[data-o="sens"]').textContent = n.sens.toFixed(2) + "\xD7";
+      F('[data-o="vol"]').textContent = Math.round(n.volume * 100) + "%";
+      F('[data-o="fov"]').textContent = Math.round(n.fov) + "\xB0";
+      let T = F('[data-act="invert"]');
+      T.setAttribute("aria-pressed", String(n.invertY));
+      T.querySelector("span").textContent = n.invertY ? "开启" : "关闭";
+      F('[data-f="qnote"]').textContent =
         n.quality === "auto"
           ? "已自动选择适合当前设备的画质。帧率不足时可降低画质。"
-          : "画质立即生效，阴影和反射需要片刻更新。"));
+          : "画质立即生效，阴影和反射需要片刻更新。";
+    }
   }
-  (u.addEventListener("input", () => {
-    ((n.sens = +u.value), v("sens"), g(), saveSettings(n));
-  }),
-    h.addEventListener("input", () => {
-      ((n.volume = +h.value / 100), v("volume"), g(), saveSettings(n));
-    }),
-    f.addEventListener("input", () => {
-      ((n.fov = +f.value), v("fov"), g(), saveSettings(n));
-    }));
-  let x = o('[data-row="fs"]'),
-    y = o("#fs-t"),
-    b = () =>
+  function bindForm(root) {
+    let form = {
+      root,
+      sens: root.querySelector('input[id$="s-sens"]'),
+      vol: root.querySelector('input[id$="s-vol"]'),
+      fov: root.querySelector('input[id$="s-fov"]'),
+      full: root.querySelector('[data-act="fullscreen"] span'),
+    };
+    form.sens.addEventListener("input", () => {
+      ((n.sens = +form.sens.value), v("sens"), g(), saveSettings(n));
+    });
+    form.vol.addEventListener("input", () => {
+      ((n.volume = +form.vol.value / 100), v("volume"), g(), saveSettings(n));
+    });
+    form.fov.addEventListener("input", () => {
+      ((n.fov = +form.fov.value), v("fov"), g(), saveSettings(n));
+    });
+    root.querySelector('[data-row="fs"]').hidden = !canFullscreen;
+    forms.push(form);
+  }
+  // A button of a settings form was pressed. True when it was one.
+  function formClick(T) {
+    if (T.dataset.q) ((n.quality = T.dataset.q), v("quality"));
+    else if (T.dataset.act === "invert") ((n.invertY = !n.invertY), v("invertY"));
+    else if (T.dataset.act === "fullscreen") return (M(), !0);
+    else return !1;
+    g();
+    saveSettings(n);
+    return !0;
+  }
+  let b = () =>
       document.fullscreenElement || document.webkitFullscreenElement || null,
     m = document.getElementById("app") || document.documentElement;
-  (m &&
-    (m.requestFullscreen || m.webkitRequestFullscreen) &&
-    document.fullscreenEnabled !== !1 &&
-    document.webkitFullscreenEnabled !== !1) ||
-    (x.hidden = !0);
+  let canFullscreen = Boolean(
+    m &&
+      (m.requestFullscreen || m.webkitRequestFullscreen) &&
+      document.fullscreenEnabled !== !1 &&
+      document.webkitFullscreenEnabled !== !1,
+  );
+  let fullText = (text) => forms.forEach((form) => (form.full.textContent = text));
   function _() {
-    y.textContent = "当前浏览器无法全屏";
+    fullText("当前浏览器无法全屏");
   }
   function M() {
     try {
@@ -351,8 +381,9 @@ function createMenus(context, e) {
     }
   }
   let E = () => {
-    y.textContent = b() ? "退出全屏" : "进入全屏";
+    fullText(b() ? "退出全屏" : "进入全屏");
   };
+  bindForm(o('[data-pane="settings"]'));
   (document.addEventListener("fullscreenchange", E),
     document.addEventListener("webkitfullscreenchange", E));
   function w(U) {
@@ -461,39 +492,25 @@ function createMenus(context, e) {
   (s.addEventListener("click", (U) => {
     let T = U.target.closest("button");
     if (!T || !s.contains(T)) return;
-    if ((context.events.emit("ui:click", {}), T.dataset.q)) {
-      ((n.quality = T.dataset.q), v("quality"), g(), saveSettings(n));
-      return;
-    }
+    cues.cue("click"); // what the click does may say more (src/ui/ui-cues.js: one sound)
+    if (formClick(T)) return;
     if (T.dataset.tab) {
       z(T.dataset.tab);
       return;
     }
     let D = T.dataset.act;
-    D === "settings"
-      ? w("settings")
-      : D === "controls"
-        ? w("controls")
-        : D === "close-panel"
-          ? S()
-          : D === "invert"
-            ? ((n.invertY = !n.invertY), v("invertY"), g(), saveSettings(n))
-            : D === "fullscreen"
-              ? M()
-              : D && e[D] && e[D](U);
+    D === "settings" || D === "controls"
+      ? (w(D), cues.cue("open"))
+      : D === "close-panel"
+        ? S() && cues.cue("close")
+        : D && e[D] && e[D](U);
   }),
-    s.addEventListener("mouseover", (U) => {
-      let T = U.target.closest("button");
-      T &&
-        U.relatedTarget &&
-        !T.contains(U.relatedTarget) &&
-        context.events.emit("ui:hover", {});
-    }),
+    wireHover(s, cues),
     s.addEventListener("keydown", (U) => {
       if (
         (U.code === "Escape" &&
           !a.hidden &&
-          (S(), U.stopPropagation(), U.preventDefault()),
+          (S() && cues.cue("close"), U.stopPropagation(), U.preventDefault()),
         U.code === "Tab" && !a.hidden)
       ) {
         let T = [...a.querySelectorAll("button, input")].filter(
@@ -638,6 +655,22 @@ function createMenus(context, e) {
         c(k + "-log").replaceChildren(...chips);
       },
       applySettings: v,
+      // The lobby shows the same settings and the same key list in its own popovers
+      // (src/ui/prep.js): `mount` fills an element with the form and keeps it in step.
+      lobby: {
+        mount(root) {
+          root.innerHTML = settingsHTML("lb-");
+          bindForm(root);
+          g();
+          E();
+        },
+        sync: g,
+        press: formClick,
+        get fullscreen() { return canFullscreen ? (b() ? "on" : "off") : ""; },
+        toggleFullscreen: M,
+        get volume() { return n.volume; },
+        logout: () => e.logout && e.logout(),
+      },
     };
   return (g(), q);
 }
@@ -650,5 +683,6 @@ export {
   DEFAULT_SETTINGS,
   QUALITY_NAMES,
   KEYBOARD_CONTROLS_HTML,
+  CONTROLS_NOTES_HTML,
   TOUCH_CONTROLS_HTML,
 };

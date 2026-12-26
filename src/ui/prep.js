@@ -1,6 +1,7 @@
-// The lobby. The group portrait of both squads (src/ui/squad-stage.js) is the screen; a rail on the
-// left opens one side panel at a time over it (room settings, operator, teams, weapon kit, brief)
-// and the portrait slides over instead of going away. The ready button is the only way into a
+// The lobby. The group portrait of both squads (src/ui/squad-stage.js) is the screen; the rail on
+// the left (src/ui/lobby-rail.js) opens one popover at a time over it: room settings, operator,
+// teams, weapon kit, brief, and the system's own (settings, controls, identity, the SYS drawer).
+// The portrait slides over instead of going away. The ready button is the only way into a
 // raid: it starts by itself once every human in the room is ready.
 //
 // Reads nothing but the room it is given and writes nothing but room actions through `send`:
@@ -18,26 +19,23 @@ import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.
 import { skirmishBrief } from "../match/skirmish-view.js";
 import { createSquadStage } from "./squad-stage.js";
 import { squadColour } from "./squad-colours.js";
+import { STRIPS, SYSTEM, railHTML, railIcon } from "./lobby-rail.js";
+import { createFlyout } from "./flyout.js";
+import { createLobbyIdle } from "./lobby-idle.js";
+import { createModeShift } from "./mode-shift.js";
+import { CONTROLS_NOTES_HTML, KEYBOARD_CONTROLS_HTML } from "./menus.js";
+import { patch } from "./patch.js";
+import { uiCues, wireHover } from "./ui-cues.js";
+import { wirePressFx } from "./press-fx.js";
 
-const ICON = {
-  lobby: '<path d="M3 20h18M5 20V9l7-5 7 5v11M10 20v-6h4v6"/>',
-  room: '<path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>',
-  operator: '<circle cx="12" cy="7" r="3.2"/><path d="M5 21v-3.5A4.5 4.5 0 0 1 9.5 13h5a4.5 4.5 0 0 1 4.5 4.5V21"/>',
-  teams: '<path d="M3 5h7v14H3zM14 5h7v14h-7zM12 3v18"/>',
-  kit: '<path d="M2 10h14l2-2h4v4h-3l-2 3h-5l-1 4H7l1-4H2z"/>',
-  brief: '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/>',
-  back: '<path d="M10 6l-6 6 6 6M4 12h16"/>',
-};
-const icon = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg>`;
-
-const NAV = [
-  { id: "room", name: "房间设置", code: "ROOM" },
-  { id: "operator", name: "角色选择", code: "OPERATOR" },
-  { id: "teams", name: "阵营管理", code: "TEAMS" },
-  { id: "kit", name: "武器配置", code: "KIT" },
-  { id: "brief", name: "任务简报", code: "BRIEF" },
+// Everything the rail can open. A strip's popover is headed in the strip's colour, the system's in paper.
+const LAYERS = [
+  ...STRIPS.map((entry, index) => ({ ...entry, chip: `0${index + 1}` })),
+  ...SYSTEM.map((entry) => ({ ...entry, chip: railIcon(entry.id), system: true })),
+  { id: "sys", name: "系统", code: "SYSTEM", chip: "SYS", system: true, cols: 1 },
 ];
-const PANEL_IDS = NAV.map((entry) => entry.id);
+const LAYER_IDS = LAYERS.map((entry) => entry.id);
+const GAP = 8; // px between a popover and what is around it
 
 const RUNNER_NOTES = {
   warden: { code: "WARDEN", role: "生存", skill: "立即恢复 34 点生命。" },
@@ -78,31 +76,58 @@ export function createPrepUI(context, { session, onBack, menus }) {
   root.hidden = true;
   root.dataset.panel = "none";
   root.innerHTML = `
-    <div class="lb-back">
-      <div class="lb-back-in">
-        <div class="lb-side a"><div class="lb-squad"></div><span class="lb-word" aria-hidden="true"></span></div>
-        <div class="lb-side b"><div class="lb-squad"></div><span class="lb-word" aria-hidden="true"></span></div>
-        <div class="lb-versus" aria-hidden="true"><b>3</b><i>VS</i><b>3</b></div>
+    <div class="lb-warp">
+      <div class="lb-back">
+        <div class="lb-back-in">
+          <div class="lb-looks" aria-hidden="true"><s class="bounty"></s><s class="skirmish"></s></div>
+          <div class="lb-side a"><div class="lb-squad"></div><span class="lb-word" aria-hidden="true"></span></div>
+          <div class="lb-side b"><div class="lb-squad"></div><span class="lb-word" aria-hidden="true"></span></div>
+          <div class="lb-versus" aria-hidden="true"><b>3</b><i>VS</i><b>3</b></div>
+        </div>
+        <pre class="lb-lane l1" aria-hidden="true"></pre><pre class="lb-lane l2" aria-hidden="true"></pre><pre class="lb-lane l3" aria-hidden="true"></pre>
+        <i class="ax-reg tr"></i><i class="ax-reg br"></i>
       </div>
-      <i class="ax-reg tr"></i><i class="ax-reg br"></i>
-    </div>
-    <div class="lb-stage"><div class="lb-pins"></div></div>
-    <header class="lb-top"></header>
-    <nav class="lb-rail" aria-label="大厅导航"></nav>
-    <aside class="lb-panel" aria-hidden="true"><header class="lb-panel-h"></header><div class="lb-panel-b"></div></aside>
-    <footer class="lb-foot"></footer>`;
+      <div class="lb-stage"><div class="lb-pins"></div></div>
+      <header class="lb-top"></header>
+      <s class="lb-edge top" aria-hidden="true"></s><s class="lb-edge foot" aria-hidden="true"></s><s class="lb-edge rail" aria-hidden="true"></s>
+      ${LAYERS.map((entry) => `<aside class="lb-fly${entry.system ? " system" : ""}" id="lb-fly-${entry.id}" data-for="${entry.id}" aria-label="${entry.name}"><div class="lb-fly-in">
+        <header class="lb-fly-h"><i>${entry.chip}</i><h2>${entry.name}</h2><span></span><button class="lb-close" data-nav="" aria-label="收起${entry.name}">×</button></header>
+        <div class="lb-fly-b"></div></div></aside>`).join("")}
+      <nav class="lb-rail" aria-label="大厅导航"></nav>
+      <footer class="lb-foot"></footer>
+    </div>`;
   document.getElementById("ui").appendChild(root);
   const part = (name) => root.querySelector(name);
-  const top = part(".lb-top"), rail = part(".lb-rail"), aside = part(".lb-panel"), panelHead = part(".lb-panel-h"),
-    panelBody = part(".lb-panel-b"), foot = part(".lb-foot"), pins = part(".lb-pins"), sides = root.querySelectorAll(".lb-side");
+  const top = part(".lb-top"), rail = part(".lb-rail"), foot = part(".lb-foot"), pins = part(".lb-pins"), sides = root.querySelectorAll(".lb-side");
   const stage = createSquadStage(setData);
-  part(".lb-stage").prepend(stage.canvas);
+  part(".lb-stage").prepend(stage.canvas, stage.overlay);
   const plates = new Map(); // "squad:seat" -> pin element
   stage.bind(plates, pins);
+  const cues = uiCues(context); // one sound for an action (src/ui/ui-cues.js)
+  wireHover(root, cues);
+  wirePressFx(root);
+
+  const layers = new Map(LAYERS.map((entry) => {
+    const element = part(`#lb-fly-${entry.id}`), body = element.querySelector(".lb-fly-b");
+    return [entry.id, { entry, element, body, code: element.querySelector(".lb-fly-h span"), fly: createFlyout(element, element.firstElementChild, { cols: entry.cols || 2 }) }];
+  }));
+  layers.get("settings").body.classList.add("panel", "lb-form");
+  menus.lobby.mount(layers.get("settings").body);
+  layers.get("controls").body.classList.add("panel", "lb-form");
+  layers.get("controls").body.innerHTML = KEYBOARD_CONTROLS_HTML + CONTROLS_NOTES_HTML;
+
+  const shift = createModeShift(root, part(".lb-warp"));
+  let look = null; // the mode the lobby is dressed for, or on its way to
+  let dressedFor = null; // whose lobby that was: another login starts over
+  let settled = false; // open, and the shutter over it is gone: a change of mode may play
+  const idle = createLobbyIdle(root, {
+    idle: () => open && !covered && !panel && !shift.playing,
+    glitch: () => stage.glitch(),
+  });
 
   let open = false;
   let covered = false; // the deployment sequence is over the lobby: no keys, no drawing
-  let panel = null; // which side panel shows, or null: the lobby alone
+  let panel = null; // which popover is open, or null: the lobby alone
   let placing = null; // admin: the player being moved to another seat
   let notice = "";
   let noticeTimer = 0;
@@ -134,7 +159,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
       const side = sides[team];
       side.style.setProperty("--squad", colour);
       side.lastElementChild.textContent = squad.callsign;
-      side.firstElementChild.innerHTML = `<b>${squad.name}</b>${own ? "<em>你的阵营</em>" : ""}<small>真人 ${people} · AI ${squad.seats.length - people}</small>`;
+      patch(side.firstElementChild, `<b>${squad.name}</b>${own ? "<em>你的阵营</em>" : ""}<small>真人 ${people} · AI ${squad.seats.length - people}</small>`);
 
       squad.seats.forEach((seat, index) => {
         const key = `${squad.id}:${index}`;
@@ -154,7 +179,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
           : '<em class="ai">AI</em>';
         const name = human ? escape(human.name) : BOUNTY.archetypes[seat.bot.archetype].name;
         const look = human ? CHARACTERS[human.character]?.name || "" : "AI 队员";
-        plate.innerHTML = `<span class="lb-plate-tags">${tags}</span><b>${name}</b><small>${look} · ${kit.name}包</small><i class="lb-led">${ready ? "READY" : "STANDBY"}</i>`;
+        patch(plate, `<span class="lb-plate-tags">${tags}</span><b>${name}</b><small>${look} · ${kit.name}包</small><i class="lb-led">${ready ? "READY" : "STANDBY"}</i>`);
         slots.push({
           key, team, seat: index, color: colour, ready, me: mine, own,
           style: lookOf(human ? human.character : seat.bot.archetype),
@@ -178,29 +203,53 @@ export function createPrepUI(context, { session, onBack, menus }) {
     const own = ownSquad(state);
     const slab = top.querySelector(".lb-slab");
     const changed = slab && own && slab.dataset.squad !== own.id;
-    top.innerHTML = `
+    patch(top, `
       <div class="lb-slab${changed ? " swap" : ""}" data-squad="${own ? own.id : ""}" style="--squad:${own ? colourOf(state, own) : "var(--ax-paper)"}">
         <b class="lb-slab-n ax-dots">${own ? own.callsign : "—"}</b>
         <div><em>YOUR SQUAD // 你的阵营</em><strong>${own ? own.name : "—"}</strong></div>
       </div>
       <dl class="lb-facts">
-        <div><dt>模式</dt><dd>${modeLabel(state)}</dd></div>
+        <div class="lb-fact-mode"><dt>模式</dt><dd>${modeLabel(state)}</dd></div>
         ${isSkirmish(state)
           ? `<div><dt>战场 · 赛制</dt><dd>${arenaDef(state.settings.arena).name} · ${SKIRMISH.ladder.length} 把武器 · 每级 ${state.settings.killsPerLevel} 杀</dd></div>`
           : `<div><dt>对局时长</dt><dd class="ax-led">${mmss(state.settings.matchMinutes * 60)}</dd></div>`}
         <div><dt>真人玩家</dt><dd class="ax-led">${people.length}<small> / ${ROOM.maxHumans}</small></dd></div>
         <div><dt>阵营</dt><dd>${state.settings.lockTeams ? "已锁定" : "自由换边"}</dd></div>
       </dl>
-      <div class="lb-me" data-role="${player.role}"><span>${admin ? "ADMIN // 管理员" : "PLAYER // 玩家"}</span><b>${escape(player.name)}</b><small>本次战绩 ${record.wins} 胜 / ${record.matches} 场</small></div>`;
+      <div class="lb-me" data-role="${player.role}"><span>${admin ? "ADMIN // 管理员" : "PLAYER // 玩家"}</span><b>${escape(player.name)}</b><small>本次战绩 ${record.wins} 胜 / ${record.matches} 场</small></div>`);
   }
 
-  function renderRail() {
-    rail.innerHTML = `
-      <div class="lb-brand"><b>LKDN</b><span>封锁区</span></div>
-      <button class="lb-nav${panel ? "" : " on"}" data-nav="lobby" ${panel ? "" : 'aria-current="page"'}><i>00</i>${icon("lobby")}<b>大厅</b></button>
-      ${NAV.map((entry, index) => `<button class="lb-nav${panel === entry.id ? " on" : ""}" data-nav="${entry.id}" aria-expanded="${panel === entry.id}" aria-controls="lb-panel" title="${entry.name}（${index + 1}）"><i>0${index + 1}</i>${icon(entry.id)}<b>${entry.name}</b></button>`).join("")}
-      <span class="lb-rail-gap"></span>
-      <button class="lb-nav lb-nav-back" data-act="back" title="回到主菜单（Esc）">${icon("back")}<b>主菜单</b></button>`;
+  // A strip's colour is what it is about: the room's mode, your squad, the other one, your gear.
+  const stripColours = (state) => {
+    const own = ownSquad(state), other = state.squads.find((squad) => squad !== own);
+    return {
+      room: "var(--lb-mode)",
+      operator: own ? colourOf(state, own) : "var(--ax-paper)",
+      teams: other ? colourOf(state, other) : "var(--ax-paper)",
+      kit: "var(--ax-accent)",
+      brief: "var(--ax-paper)",
+    };
+  };
+  function renderRail(state, player) {
+    const people = humans(state);
+    const at = seatOf(state, session.me);
+    const mode = MODES.find((entry) => entry.id === state.settings.mode) || MODES[0];
+    const colours = stripColours(state);
+    patch(rail, railHTML({
+      open: panel,
+      colours,
+      data: {
+        room: `${people.length}/${ROOM.maxHumans}`,
+        operator: at ? `P${at.seat + 1}` : "—",
+        teams: state.squads.map((squad) => squad.seats.filter((seat) => seat.player).length).join(":"),
+        kit: `K${KIT_IDS.indexOf(kitDef(player.kit).id) + 1}`,
+        brief: isSkirmish(state) ? `×${SKIRMISH.ladder.length}` : `${state.settings.matchMinutes}′`,
+      },
+      mode: { id: mode.id, name: mode.name, short: isSkirmish(state) ? "对抗" : "赏金" },
+      people,
+      seats: ROOM.maxHumans,
+    }));
+    for (const entry of STRIPS) layers.get(entry.id).element.style.setProperty("--c", colours[entry.id]);
   }
 
   function renderFoot(state, player) {
@@ -224,22 +273,22 @@ export function createPrepUI(context, { session, onBack, menus }) {
       : launching ? "全员已准备 · 正在出击"
       : last ? (people.length === 1 ? `只有你一名真人 · 点下后 ${ROOM.countdownSeconds} 秒出击，Esc 可取消` : `其他真人都已准备 · 你点下后 ${ROOM.countdownSeconds} 秒出击`)
         : `真人 <b class="ax-led">${readyCount}/${people.length}</b> 已准备 · 全员准备后 ${ROOM.countdownSeconds} 秒出击`;
-    foot.innerHTML = `
+    patch(foot, `
       <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${isSkirmish(state) ? `武器随等级发放 · 起手 ${itemDef(SKIRMISH.ladder[0]).name}` : itemDef(kit.primary).name}` : ""}</em></div>
       <p class="lb-status${notice ? " warn" : ""}" role="status">${notice ? escape(notice) : status}</p>
       <button class="ax-btn ax-primary lb-ready${player.ready && !launching ? " is-ready" : ""}" data-act="ready" aria-pressed="${player.ready}"${launching ? " disabled" : ""}>
         <b>${label}</b><span>${sub}</span>
-        <i class="lb-ready-seg" aria-hidden="true">${people.map((entry) => `<s${entry.ready ? ' class="on"' : ""}></s>`).join("")}</i></button>`;
+        <i class="lb-ready-seg" aria-hidden="true">${people.map((entry) => `<s${entry.ready ? ' class="on"' : ""}></s>`).join("")}</i></button>`);
   }
 
-  // ------------------------------------------------------------------ side panels
+  // ------------------------------------------------------------------ what the popovers hold
 
   function roomPanel(state, player) {
     const admin = player.role === "admin";
     const people = humans(state);
     const off = admin ? "" : " disabled";
     return `
-      ${admin ? "" : '<p class="lb-locked">房间设置由管理员调整，你可以在这里查看。要自己调整：回主菜单退出登录，再从“管理员入口”进入。</p>'}
+      ${admin ? "" : '<p class="lb-locked">房间设置由管理员调整，你可以在这里查看。要自己调整：在左栏“身份”里退出登录，再从“管理员入口”进入。</p>'}
       ${section("对局模式", "MODE", `
         <div class="lb-seg lb-seg-text" role="radiogroup" aria-label="对局模式">
           ${MODES.map((mode) => `<button role="radio" aria-checked="${mode.id === state.settings.mode}" data-mode="${mode.id}"${off}><b>${mode.name}</b><span>${mode.code}</span></button>`).join("")}
@@ -412,7 +461,42 @@ export function createPrepUI(context, { session, onBack, menus }) {
       <p class="lb-note">守军对两个阵营都开火。不存档：代号、干员和装备包只在这次打开页面时有效。</p>`;
   }
 
-  // The open panel covers this many pixels of the stage: the figures and the ground make room.
+  // Who you are here, and the two ways out: back to the title, or out of the room altogether.
+  function identityPanel(state, player) {
+    const own = ownSquad(state), at = seatOf(state, session.me);
+    const record = session.record || { wins: 0, matches: 0, kills: 0 };
+    return `
+      <div class="lb-id" style="--squad:${own ? colourOf(state, own) : "var(--ax-paper)"}"><span>CALLSIGN // 代号</span><b>${escape(player.name)}</b><em class="${player.role}">${player.role === "admin" ? "管理员" : "玩家"}</em></div>
+      <dl class="lb-dl">
+        <div><dt>阵营</dt><dd>${own ? `${own.name} · ${own.callsign} · ${at.seat + 1} 号位` : "—"}</dd></div>
+        <div><dt>配置</dt><dd>${(CHARACTERS[player.character] || CHARACTERS.warden).name} · ${kitDef(player.kit).name}包</dd></div>
+        <div><dt>本次战绩</dt><dd>${record.wins} 胜 / ${record.matches} 场 · 击杀 ${record.kills || 0}</dd></div>
+      </dl>
+      <p class="lb-note">不存档：代号、配置和战绩只在这次打开页面时有效。代号在进入时确定，要换代号就退出登录再进。</p>
+      <div class="lb-rows">
+        <button class="lb-row" data-act="back">${railIcon("back")}<b>回主菜单</b><small>保留代号和座位，准备状态会取消</small></button>
+        <button class="lb-row danger" data-act="logout">${railIcon("identity")}<b>退出登录</b><small>离开房间，座位交给 AI，战绩清零</small></button>
+      </div>`;
+  }
+
+  function sysPanel(state) {
+    const people = humans(state);
+    const full = menus.lobby.fullscreen;
+    return `
+      <dl class="lb-sysdata">
+        <div><dt>已准备</dt><dd>${people.filter((entry) => entry.ready).length}/${people.length}</dd></div>
+        <div><dt>房间人数</dt><dd>${people.length}/${ROOM.maxHumans}</dd></div>
+        <div><dt>武器模型</dt><dd>${weaponFailed ? "失败" : `${data}%`}</dd></div>
+        <div><dt>主音量</dt><dd>${Math.round(menus.lobby.volume * 100)}%</dd></div>
+      </dl>
+      <div class="lb-rows">
+        ${SYSTEM.map((entry) => `<button class="lb-row" data-nav="${entry.id}">${railIcon(entry.id)}<b>${entry.name}</b><small>${{ settings: "画质、灵敏度、音量、视野", controls: "键位和地图标记", identity: "代号、战绩、退出登录" }[entry.id]}</small></button>`).join("")}
+        ${full ? `<button class="lb-row" data-act="fullscreen">${railIcon("full")}<b>${full === "on" ? "退出全屏" : "进入全屏"}</b><small>${full === "on" ? "回到窗口" : "铺满整个屏幕"}</small></button>` : ""}
+        <button class="lb-row" data-act="back">${railIcon("back")}<b>回主菜单</b><small>保留代号和座位</small></button>
+      </div>`;
+  }
+
+  // An open popover covers this many pixels of the stage: the figures and the ground make room.
   function cover(pixels) {
     const width = pins.clientWidth || 1;
     root.style.setProperty("--inset", `${pixels}px`);
@@ -420,24 +504,65 @@ export function createPrepUI(context, { session, onBack, menus }) {
     stage.setInset(pixels);
   }
 
-  function renderPanel(state, player) {
-    const entry = NAV.find((item) => item.id === panel);
-    aside.setAttribute("aria-hidden", String(!entry));
-    root.dataset.panel = entry ? entry.id : "none";
-    cover(entry ? aside.offsetWidth : 0);
-    if (!entry) return;
-    const scroll = panelBody.dataset.for === entry.id ? panelBody.scrollTop : 0;
-    panelHead.innerHTML = `<span>0${NAV.indexOf(entry) + 1} // ${entry.code}</span><h2>${entry.name}</h2><button class="lb-close" data-nav="lobby" aria-label="收起面板">×</button>`;
-    panelBody.innerHTML = {
-      room: () => roomPanel(state, player),
-      operator: () => operatorPanel(player),
-      teams: () => teamsPanel(state, player),
-      kit: () => kitPanel(player, state),
-      brief: () => briefPanel(state),
-    }[entry.id]();
-    panelBody.dataset.for = entry.id;
-    panelBody.scrollTop = scroll;
-    markMore();
+  // A popover hangs from what opened it, and moves up as far as it must to fit.
+  function place(layer) {
+    const { element, entry } = layer;
+    const from = top.offsetHeight + GAP, to = root.clientHeight - foot.offsetHeight - GAP;
+    element.style.maxHeight = `${to - from}px`;
+    let y = 0;
+    for (let node = rail.querySelector(`[data-nav="${entry.id}"]`); node && node !== root; node = node.offsetParent) y += node.offsetTop;
+    element.style.top = `${Math.max(from, Math.min(y, to - element.offsetHeight))}px`;
+    markMore(layer);
+  }
+
+  const CONTENT = {
+    room: (state, player) => roomPanel(state, player),
+    operator: (state, player) => operatorPanel(player),
+    teams: (state, player) => teamsPanel(state, player),
+    kit: (state, player) => kitPanel(player, state),
+    brief: (state) => briefPanel(state),
+    identity: (state, player) => identityPanel(state, player),
+    sys: (state) => sysPanel(state),
+  };
+  const CAPTION = {
+    room: (state) => `ROOM // ${humans(state).length} 名真人`,
+    settings: () => "SETTINGS // 保存在本机",
+    controls: () => "CONTROLS // 键盘和鼠标",
+  };
+
+  function renderLayer(state, player) {
+    root.dataset.panel = panel || "none";
+    const layer = layers.get(panel);
+    if (layer) {
+      patch(layer.code, CAPTION[panel] ? CAPTION[panel](state) : layer.entry.code);
+      if (CONTENT[panel]) patch(layer.body, CONTENT[panel](state, player));
+      place(layer);
+    }
+    // (a wide one on a small screen may stand over the edge of the ground: six figures need the room)
+    cover(layer ? Math.min(layer.element.offsetWidth + GAP, pins.clientWidth * 0.3) : 0);
+  }
+
+  // The mode dresses the lobby: its colour, the light on the portrait and the ground behind it.
+  function dress(mode, now) {
+    root.dataset.look = mode;
+    stage.setMood(mode, now);
+  }
+  // Every page in the room sees the change in its own room state, so every player gets the shift.
+  function renderMode(state) {
+    const mode = state.settings.mode;
+    if (mode === look) return;
+    if (look === null || (!settled && dressedFor !== session.me)) {
+      look = mode;
+      dress(mode, true);
+    } else if (settled && !covered) {
+      look = mode;
+      const def = MODES.find((entry) => entry.id === mode) || MODES[0];
+      const line = mode === "skirmish"
+        ? `${arenaDef(state.settings.arena).name} · ${SKIRMISH.ladder.length} 把武器 · 每级 ${state.settings.killsPerLevel} 杀`
+        : `${mmss(state.settings.matchMinutes * 60)} · 夺钥开闸，带着赏金先撤出`;
+      cues.cue("mode");
+      shift.play({ ...def, line }, () => dress(mode));
+    }
   }
 
   function render() {
@@ -449,10 +574,11 @@ export function createPrepUI(context, { session, onBack, menus }) {
     const own = ownSquad(state);
     root.style.setProperty("--own", own ? colourOf(state, own) : "var(--ax-paper)");
     renderTop(state, player);
-    renderRail();
+    renderRail(state, player);
     renderPortrait(state);
-    renderPanel(state, player);
     renderFoot(state, player);
+    renderLayer(state, player);
+    renderMode(state);
   }
 
   // Progress counts visible kit weapons, including GLB decoding and mounting.
@@ -467,6 +593,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     if (next === data && weaponFailed === failed) return;
     data = next;
     weaponFailed = failed;
+    if (open && panel === "sys") render();
     const node = foot.querySelector(".lb-data");
     if (!node) return;
     node.textContent = dataText();
@@ -486,21 +613,27 @@ export function createPrepUI(context, { session, onBack, menus }) {
     return result;
   }
 
+  // Open a popover, or close the open one (its own name again, or none).
   function show(id) {
-    const to = PANEL_IDS.includes(id) && id !== panel ? id : null;
+    const from = panel;
+    const to = LAYER_IDS.includes(id) && id !== panel ? id : null;
     if (to !== "teams") placing = null;
-    // a fresh open plays the panel's entrance; switching panels only swaps what is inside
-    root.classList.toggle("lb-swap", Boolean(panel && to));
+    if (to === from) return;
     panel = to;
+    if (to === "settings") menus.lobby.sync();
+    if (to) layers.get(to).body.scrollTop = 0;
     render();
-    if (to) panelBody.querySelector("button:not([disabled])")?.focus({ preventScroll: true });
-    else rail.querySelector('[data-nav="lobby"]')?.focus({ preventScroll: true });
+    layers.get(from)?.fly.set(false);
+    layers.get(to)?.fly.set(true);
+    cues.state("lobby.layer", to, to ? "open" : "close");
+    if (to) layers.get(to).body.querySelector("button:not([disabled]), input")?.focus({ preventScroll: true });
+    else rail.querySelector(`[data-nav="${from}"]`)?.focus({ preventScroll: true });
   }
 
   root.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button || !root.contains(button) || button.disabled) return;
-    context.events.emit("ui:click", {});
+    cues.cue("click"); // what comes of it may say more
     const state = room(), player = me();
     if (!state || !player) return;
     const { nav, kit, runner, move, place, botType, botKit, minutes, kick, seat, act: what, mode, arena, kills } = button.dataset;
@@ -509,9 +642,15 @@ export function createPrepUI(context, { session, onBack, menus }) {
       const entry = state.squads.find((item) => item.id === squad)?.seats[Number(index)];
       return { squad, seat: Number(index), entry };
     };
-    if (nav) show(nav);
-    else if (kit) act({ type: "setLoadout", kit });
-    else if (runner) act({ type: "setLoadout", character: runner });
+    if (nav !== undefined) show(nav);
+    else if (menus.lobby.press(button)) return;
+    else if (kit) {
+      if (kit !== player.kit) cues.cue("pick");
+      act({ type: "setLoadout", kit });
+    } else if (runner) {
+      if (runner !== player.character) cues.cue("pick");
+      act({ type: "setLoadout", character: runner });
+    }
     else if (minutes) act({ type: "setSettings", matchMinutes: Number(minutes) });
     else if (mode) act({ type: "setSettings", mode });
     else if (arena) act({ type: "setSettings", arena });
@@ -538,21 +677,20 @@ export function createPrepUI(context, { session, onBack, menus }) {
       // a figure's caption: your own opens the operator, any other the teams
       const to = seatAt(seat).entry?.player === session.me ? "operator" : "teams";
       if (panel !== to) show(to);
-    } else if (what === "ready") act({ type: "setReady", ready: !player.ready });
-    else if (what === "back") api.close();
+    } else if (what === "ready") {
+      cues.cue(player.ready ? "unready" : "ready");
+      act({ type: "setReady", ready: !player.ready });
+    } else if (what === "back") api.close();
+    else if (what === "logout") menus.lobby.logout();
   });
-  root.addEventListener("mouseover", (event) => {
-    const button = event.target.closest("button");
-    if (button && event.relatedTarget && !button.contains(event.relatedTarget)) context.events.emit("ui:hover", {});
-  });
-  // On the window, not the lobby element: a re-render replaces the focused button and the focus
-  // falls to the body, from where a key would never reach the lobby.
+  // On the window, not the lobby element: the focus may be anywhere, or nowhere.
   window.addEventListener("keydown", (event) => {
     if (!open || root.hidden || covered) return;
-    if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+    if (event.target instanceof Element && !root.contains(event.target) && event.target.closest("input, textarea, select")) return;
     if (event.code === "Escape") {
       event.stopPropagation();
       event.preventDefault();
+      if (event.repeat) return;
       if (placing) {
         placing = null;
         render();
@@ -561,39 +699,48 @@ export function createPrepUI(context, { session, onBack, menus }) {
       return;
     }
     const digit = /^Digit([1-5])$/.exec(event.code);
-    if (digit && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (digit && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.stopPropagation();
       event.preventDefault();
-      show(NAV[Number(digit[1]) - 1].id);
+      show(STRIPS[Number(digit[1]) - 1].id);
     }
   }, true);
-  // The panel scrolls; a strip at its foot says so while there is more below.
-  function markMore() {
-    aside.classList.toggle("more", panelBody.scrollHeight - panelBody.scrollTop - panelBody.clientHeight > 8);
+  // A popover scrolls; a strip at its foot says so while there is more below.
+  function markMore({ element, body }) {
+    element.classList.toggle("more", body.scrollHeight - body.scrollTop - body.clientHeight > 8);
   }
-  panelBody.addEventListener("scroll", markMore, { passive: true });
-  window.addEventListener("resize", () => {
-    if (!open) return;
-    cover(panel ? aside.offsetWidth : 0);
-    markMore();
-  });
+  for (const layer of layers.values()) layer.body.addEventListener("scroll", () => markMore(layer), { passive: true });
+  window.addEventListener("resize", () => open && render());
+  document.addEventListener("fullscreenchange", () => open && render());
 
+  let settling = 0;
   const api = {
     get isOpen() { return open; },
     open(to = null) {
       if (!me()) return;
       open = true;
-      panel = PANEL_IDS.includes(to) ? to : null;
+      panel = LAYER_IDS.includes(to) ? to : null;
       placing = null;
+      settled = false;
+      if (dressedFor !== session.me) look = null;
       root.hidden = false;
-      root.classList.remove("lb-swap");
       root.classList.add("lb-enter", "lb-hold");
       setTimeout(() => root.classList.remove("lb-hold"), 150);
       setTimeout(() => root.classList.remove("lb-enter"), 1400);
       context.renderHold = true;
       context.events.emit("music:scene", { scene: "prep" });
       stage.start();
+      idle.start();
       render();
+      cues.forget("lobby.");
+      cues.state("lobby.layer", panel);
+      for (const [id, layer] of layers) layer.fly.set(id === panel, { now: true });
+      clearTimeout(settling);
+      settling = setTimeout(() => {
+        dressedFor = session.me;
+        settled = true;
+        if (open) render(); // the mode may have changed while the lobby was away
+      }, 600);
       menus && menus.show("none");
       context.input.setGameplay && context.input.setGameplay(false);
       setTimeout(() => {
@@ -605,10 +752,12 @@ export function createPrepUI(context, { session, onBack, menus }) {
     // The deployment sequence covers the lobby while it counts down: nothing is drawn under it,
     // and everything comes back if the count is called off.
     cover(on) {
+      const was = covered;
       covered = Boolean(on) && open;
       if (!open) return;
       if (on) stage.stop();
       else {
+        if (was) cues.cue("unready"); // called off, by whoever: Esc on the countdown says nothing itself
         stage.start();
         render();
       }
@@ -619,6 +768,13 @@ export function createPrepUI(context, { session, onBack, menus }) {
       covered = false;
       root.hidden = true;
       context.renderHold = false;
+      clearTimeout(settling);
+      settled = false;
+      if (shift.playing) {
+        shift.stop();
+        dress(look, true);
+      }
+      idle.stop();
       stage.stop();
     },
     // `onBack(hide)` leaves when and how the owner likes (behind a transition); it must call hide.
@@ -634,6 +790,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     // A line on the status row for a few seconds (a deployment that could not go ahead).
     say,
     get weaponProgress() { return data / 100; },
+    idle, // idle.play("data" | "edge" | "slip"): one of the idle effects, now
   };
   return api;
 }
