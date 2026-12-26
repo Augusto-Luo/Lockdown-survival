@@ -12,6 +12,7 @@ import {
   teamColor,
 } from "../src/enemies/operator-mesh.js";
 import { createOperator, loadHumanShells, updateHumanShell } from "../src/enemies/human-shells.js";
+import { SURFACE } from "../src/enemies/bodies/shape-builder.js";
 import { ENEMY_DIFFICULTY } from "../src/enemies/difficulty.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 
@@ -103,6 +104,33 @@ test("bodies and weapons share one material and one draw call each", async () =>
   assert.equal(meshes, 2, "one skinned body + one rifle (the muzzle flash is hidden)");
   assert.ok(a.skin.boundingSphere.radius > 1.5, "fixed culling bound instead of frustumCulled = false");
   assert.equal(a.skin.frustumCulled, true);
+});
+
+// The body material reads what each vertex is made of (shape-builder.js SURFACE). A colour nobody
+// named falls back to one flat roughness and metalness, the look the map's surfaces do not have.
+test("every vertex of every body and third-person weapon carries a named surface", () => {
+  const named = new Set(Object.values(SURFACE).map(([rough, metal]) => `${rough}/${metal}`));
+  const check = (name, geometry) => {
+    const surface = geometry.getAttribute("surface");
+    assert.ok(surface && surface.count === geometry.getAttribute("position").count, `${name} has the attribute`);
+    let plain = 0;
+    for (let i = 0; i < surface.count; i++) if (!named.has(`${+surface.getX(i).toFixed(2)}/${+surface.getY(i).toFixed(2)}`)) plain++;
+    assert.equal(plain, 0, `${name}: ${plain} of ${surface.count} vertices are of nothing in particular`);
+  };
+  for (const [id, style] of Object.entries(OPERATOR_STYLES)) {
+    if (style.family === "robot") check(id, buildOperatorGeometry(id));
+    else for (const team of ["alpha", "hounds"]) check(`${id} of ${team}`, buildOperatorGeometry(id, team));
+  }
+  for (const id of ["m77", "bully", "wstr", "magnum"]) check(`the ${id}`, buildRifleGeometry(id));
+  // the material is the one that reads it
+  const shader = { vertexShader: "#include <common>\n#include <begin_vertex>", fragmentShader: "#include <common>\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n#include <emissivemap_fragment>" };
+  for (const use of ["skin", "rigid", "view"]) {
+    const patched = { ...shader };
+    operatorMaterial(use).onBeforeCompile(patched);
+    assert.match(patched.vertexShader, /attribute vec2 surface/);
+    assert.match(patched.fragmentShader, /roughnessFactor = vSurface\.x/);
+    assert.match(patched.fragmentShader, /metalnessFactor = vSurface\.y/);
+  }
 });
 
 const RIFLE_TRIANGLES = 120;

@@ -2,7 +2,7 @@
 // distance while the squad selects headgear, armour, fabrics and equipment.
 import { isHound, operatorPalette } from "./operator-palette.js";
 import { BONE, FOREARM, REST, UPPER_ARM, sideBones } from "./rig.js";
-import { frameBetween, placement, shade } from "./shape-builder.js";
+import { SURFACE, frameBetween, paintSurface, placement, shade } from "./shape-builder.js";
 
 const SHOULDER = [0, REST.shoulderY, REST.shoulderZ];
 const ELBOW = [0, REST.elbowY, REST.elbowZ];
@@ -17,6 +17,23 @@ const GLINT = 0x33505f;
 const LENS = 0xc4d6e0; // lit optics: neutral, so only team marks carry colour
 const WEB = 0x1e2125; // webbing, buckles, rubber
 const STEEL = 0x858b92;
+const FELT = { marshal: 0x322326, sentinel: 0xd1ac76, plain: 0x7b4930 }; // the hounds' hats
+const CASE = 0xe9e6da; // the white of a medic's case and its cross plates
+const CANISTER = 0xa33a26;
+const SHELL = { hound: 0xae3923, wolf: 0x457593 }; // shotgun shells in their loops
+const BRASS = 0xc9a24a;
+
+// What the fixed colours are made of; the uniforms' own slots are named in operator-palette.js.
+// Every vertex of a body then carries a named surface for the body material (operator-mesh.js),
+// as the garrison's robots do (robot-body.js).
+paintSurface(SURFACE.cloth, BALACLAVA, FELT.marshal, FELT.sentinel, FELT.plain);
+paintSurface(SURFACE.webbing, WEB);
+paintSurface(SURFACE.rubber, SOLE);
+paintSurface(SURFACE.glass, GLASS, GLINT);
+paintSurface(SURFACE.steel, STEEL);
+paintSurface(SURFACE.polymer, CASE, SHELL.hound, SHELL.wolf);
+paintSurface(SURFACE.plate, CANISTER);
+paintSurface(SURFACE.brass, BRASS);
 
 // Team inks: tinted with the team colour after the build (see tintTeam).
 const TEAM_CLOTH = { team: 1, color: 0xffffff, glow: 0.4 };
@@ -313,7 +330,7 @@ function insignia(b, spec, y, z) {
 function stetson(b, spec) {
   const c = spec.colors;
   const marshal = spec.kit === "vanguard";
-  const felt = marshal ? 0x322326 : spec.kit === "sentinel" ? 0xd1ac76 : 0x7b4930;
+  const felt = marshal ? FELT.marshal : spec.kit === "sentinel" ? FELT.sentinel : FELT.plain;
   b.set({ bone: BONE.head, color: felt });
   b.at(placement(0, marshal ? 1.77 : 1.749, 0, marshal ? -0.072 : 0.045, 0, -0.065, marshal ? 1.13 : 1), () => {
     const brim = [];
@@ -497,7 +514,7 @@ const KITS = {
     // Medical pack with a cross panel, a bedded splint roll and a grab handle.
     const px = -0.118 * k - 0.055 - 0.07;
     b.rbox(px, 1.365, 0, 0.14, 0.31, 0.3, 0.028, { color: c.pack }, [0.92, 0.9]);
-    b.rbox(px - 0.072, 1.4, 0, 0.012, 0.15, 0.15, 0.005, { color: 0xe9e6da });
+    b.rbox(px - 0.072, 1.4, 0, 0.012, 0.15, 0.15, 0.005, { color: CASE });
     b.block(px - 0.08, 1.4, 0, 0.008, 0.105, 0.034, { color: 0x2fc46e, glow: 0.9 });
     b.block(px - 0.08, 1.4, 0, 0.008, 0.034, 0.105, { color: 0x2fc46e, glow: 0.9 });
     b.tube([px - 0.005, 1.185, -0.13], [px - 0.005, 1.185, 0.13], 0.044, 0.044, { sides: 8, over: { color: shade(c.cloth, 1.15) } });
@@ -517,8 +534,8 @@ const KITS = {
     b.set({ bone: sideBones(-1).thigh });
     b.at(placement(0, 0, 0, 0, 0, 0, [1, 1, -1]), () => {
       facing(b, Math.PI / 2, () => pouch(b, HIP + 0.088 * L, 0.68, -0.01, 0.05, 0.15, 0.12, c.pouch));
-      b.block(0.01, 0.65, HIP + 0.088 * L + 0.052, 0.022, 0.06, 0.006, { color: 0xe9e6da });
-      b.block(0.01, 0.65, HIP + 0.088 * L + 0.052, 0.06, 0.022, 0.006, { color: 0xe9e6da });
+      b.block(0.01, 0.65, HIP + 0.088 * L + 0.052, 0.022, 0.06, 0.006, { color: CASE });
+      b.block(0.01, 0.65, HIP + 0.088 * L + 0.052, 0.06, 0.022, 0.006, { color: CASE });
     });
     // Full helmet: shell, face shield, brow ridge, comms pods.
     b.set({ bone: BONE.head, color: c.hard });
@@ -640,10 +657,10 @@ const KITS = {
     b.block(px - 0.142, 1.25, 0, 0.008, 0.016, 0.27, { color: WEB });
     b.block(px - 0.142, 1.47, 0, 0.008, 0.024, 0.1, TEAM_LIGHT);
     facing(b, Math.PI / 2, () => pouch(b, 0.178, 1.29, -px, 0.06, 0.2, 0.13, c.pouch));
-    b.tube([px, 1.17, -0.222], [px, 1.47, -0.222], 0.05, 0.05, { sides: 10, over: { color: 0xa33a26 } });
+    b.tube([px, 1.17, -0.222], [px, 1.47, -0.222], 0.05, 0.05, { sides: 10, over: { color: CANISTER } });
     b.tube([px, 1.47, -0.222], [px, 1.505, -0.222], 0.03, 0.026, { sides: 8, over: { color: STEEL } });
     b.block(px, 1.3, -0.222, 0.106, 0.02, 0.106, { color: WEB });
-    b.block(px, 1.41, -0.224, 0.104, 0.03, 0.104, { color: 0xe9e6da });
+    b.block(px, 1.41, -0.224, 0.104, 0.03, 0.104, { color: CASE });
     b.tube([px, 1.735, -0.21], [px, 1.735, 0.21], 0.072, 0.072, { sides: 10, over: { color: c.roll } });
     b.mirror(() => b.block(px, 1.735, 0.11, 0.152, 0.152, 0.024, { color: WEB }));
     b.mirror(() => {
@@ -708,7 +725,7 @@ const KITS = {
       b.rbox(0.004, 0, 0, 0.014, 0.06, 0.3 * k, 0.004, { color: WEB });
       for (let i = 0; i < 7; i++) {
         const z = (-0.12 + i * 0.04) * k;
-        b.tube([0.02, -0.03, z], [0.02, 0.022, z], 0.013, 0.013, { sides: 6, over: { color: spec.western ? 0xae3923 : 0x457593 } });
+        b.tube([0.02, -0.03, z], [0.02, 0.022, z], 0.013, 0.013, { sides: 6, over: { color: spec.western ? SHELL.hound : SHELL.wolf } });
         b.tube([0.02, 0.022, z], [0.02, 0.034, z], 0.013, 0.013, { sides: 6, over: { color: c.trim } });
       }
     });
@@ -782,7 +799,7 @@ const KITS = {
     b.set({ bone: BONE.chest, color: c.gear });
     for (const z of [-0.085, 0.085]) pouch(b, front - 0.004, 1.3, z, 0.04, 0.12, 0.1, c.pouch);
     for (let i = 0; i < 5; i++) {
-      b.tube([front + 0.012, 1.295, -0.036 + i * 0.018], [front + 0.012, 1.37, -0.036 + i * 0.018], 0.007, 0.007, { sides: 5, over: { color: 0xc9a24a } });
+      b.tube([front + 0.012, 1.295, -0.036 + i * 0.018], [front + 0.012, 1.37, -0.036 + i * 0.018], 0.007, 0.007, { sides: 5, over: { color: BRASS } });
     }
     // Poncho over the shoulders with a ragged hem.
     const mantle = [

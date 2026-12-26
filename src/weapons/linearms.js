@@ -3,12 +3,14 @@
 import { Group, Mesh, Vector3 } from "../vendor/three-r180.js";
 import { ShapeBuilder, operatorMaterial, teamColor } from "../enemies/operator-mesh.js";
 import { isHound, operatorPalette } from "../enemies/bodies/operator-palette.js";
-import { placement, shade } from "../enemies/bodies/shape-builder.js";
+import { SURFACE, paintSurface, placement, shade } from "../enemies/bodies/shape-builder.js";
 
 const AXIS = new Vector3(0, 0, 1);
 const direction = new Vector3();
 const WRIST = 0.109;
 const kits = new Map();
+const DISPLAY = 0x0a202b; // the dark glass of the wrist computer
+paintSurface(SURFACE.glass, DISPLAY);
 
 // Author in millimetres with +Y down the arm and +Z on the back of the
 // hand. Roll the detail towards the eye; the other arm mirrors this one.
@@ -18,7 +20,7 @@ const face = placement(0, 0, 0, 0, -0.1);
 function wristComputer(b, c, mark) {
   b.rbox(0, 94, 33, 58, 43, 17, 5, { color: c.hard });
   b.rbox(0, 94, 41, 49, 34, 6, 2, { color: c.gear });
-  b.block(0, 94, 44, 37, 24, 1, { color: 0x0a202b });
+  b.block(0, 94, 44, 37, 24, 1, { color: DISPLAY });
   for (const x of [-1, 1]) {
     b.block(x * 13, 94, 45, 1.8, 17, 1, mark);
     b.block(x * 26, 94, 38, 4, 13, 4, { color: c.pouch });

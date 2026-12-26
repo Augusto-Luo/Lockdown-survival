@@ -23,6 +23,7 @@ export const SURFACE = Object.freeze({
   cloth: [0.88, 0], webbing: [0.76, 0.02], leather: [0.58, 0.04], polymer: [0.5, 0.06],
   plate: [0.36, 0.28], frame: [0.5, 0.55], joint: [0.42, 0.7], steel: [0.28, 0.9],
   gunmetal: [0.4, 0.75], lamp: [0.3, 0.1],
+  rubber: [0.92, 0], glass: [0.16, 0.04], brass: [0.34, 0.85],
 });
 const PLAIN = [0.62, 0.18]; // anything nobody has named
 const surfaces = new Map();
@@ -117,7 +118,8 @@ export class ShapeBuilder {
     tmpColor.setHex(style.color);
     this.color.push(tmpColor.r, tmpColor.g, tmpColor.b);
     this.glow.push(style.glow || 0);
-    const surface = style.glow > 0.5 ? SURFACE.lamp : style.surface || surfaces.get(style.color) || PLAIN;
+    // (a team mark that is not a light is dyed cloth: an armband, a patch, a painted stripe)
+    const surface = style.glow > 0.5 ? SURFACE.lamp : style.surface || (style.team ? SURFACE.cloth : surfaces.get(style.color)) || PLAIN;
     this.surfaceValues.push(surface[0], surface[1]);
     this.teamMask.push(style.team ? 1 : 0);
     if (style.team) this.hasTeam = true;
