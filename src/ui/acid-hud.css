@@ -760,7 +760,7 @@
 .bh-big footer { gap: 8px 16px; background: var(--ax-deep); border-top: 1px solid var(--ax-line-2); font: 400 12px/1.2 var(--ax-cjk); letter-spacing: 0.02em; color: var(--ax-text); }
 
 /* =====================================================================  3v3 skirmish  */
-/* the round score heads the contract column; the freeze countdown borrows the gate plate */
+/* the squads' rungs head the contract column; the freeze countdown borrows the gate plate */
 .bh-score { display: grid; gap: 4px; padding: 7px 10px 8px; background: var(--axh-plate); box-shadow: inset 3px 0 0 var(--ax-accent); }
 .bh-score-k { font: 400 10px/1 var(--ax-mono); letter-spacing: 0.1em; color: var(--ax-soft); white-space: nowrap; }
 .bh-score-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr); align-items: baseline; gap: 8px; margin: 0; }
@@ -770,6 +770,20 @@
 .bh-score-line u { font: 900 18px/0.8 var(--ax-display); color: var(--ax-muted); text-decoration: none; }
 .bh-score[data-own="a"] .bh-score-line :is(b:first-child, i:nth-child(2)),
 .bh-score[data-own="b"] .bh-score-line :is(b:last-child, i:nth-child(4)) { color: var(--ax-accent); }
+/* the shared weapon ladder: one bar a squad, a tick at every gun, the squad's own in the accent */
+.bh-ladder { display: grid; gap: 5px; margin-top: 4px; }
+.bh-ladder p { display: grid; gap: 3px; margin: 0; }
+.bh-ladder span { overflow: hidden; font: 400 10px/1 var(--ax-mono); letter-spacing: 0.06em; color: var(--ax-soft); white-space: nowrap; text-overflow: ellipsis; }
+.bh-ladder em { position: relative; display: block; height: 6px; background: rgba(255, 255, 255, 0.12); }
+.bh-ladder em i { display: block; width: 0; height: 100%; background: var(--ax-soft); transition: width 220ms var(--ax-ease); }
+.bh-ladder em::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--n, 8) - 2px), var(--ax-ink) calc(100% / var(--n, 8) - 2px) calc(100% / var(--n, 8))); }
+.bh-score[data-own="a"] .bh-ladder p[data-side="a"] :is(span, em i),
+.bh-score[data-own="b"] .bh-ladder p[data-side="b"] :is(span, em i) { color: var(--ax-accent); }
+.bh-score[data-own="a"] .bh-ladder p[data-side="a"] em i,
+.bh-score[data-own="b"] .bh-ladder p[data-side="b"] em i { background: var(--ax-accent); }
+.bh-score[data-own="a"] .bh-ladder p[data-side="b"] em i,
+.bh-score[data-own="b"] .bh-ladder p[data-side="a"] em i { background: var(--ax-danger); }
+@media (prefers-reduced-motion: reduce) { .bh-ladder em i { transition: none; } }
 .bh-gate[data-tone="ready"] b { color: var(--ax-accent); }
 .bh-gate[data-tone="ready"] .bh-gate-bar i { background: var(--ax-accent); }
 .bh-big footer .sk { display: none; }

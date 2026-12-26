@@ -14,7 +14,7 @@ import { BOUNTY, BOUNTY_NAMES } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
 import { ROOM, canEditBot, canMoveTo, humans, isAdmin, seatOf } from "../net/room.js";
-import { MODES, SKIRMISH, arenaDef, roundCap } from "../match/skirmish-config.js";
+import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
 import { createSquadStage } from "./squad-stage.js";
 import { squadColour } from "./squad-colours.js";
@@ -186,7 +186,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
       <dl class="lb-facts">
         <div><dt>模式</dt><dd>${modeLabel(state)}</dd></div>
         ${isSkirmish(state)
-          ? `<div><dt>战场 · 赛制</dt><dd>${arenaDef(state.settings.arena).name} · 先取 ${state.settings.roundsToWin} 回合</dd></div>`
+          ? `<div><dt>战场 · 赛制</dt><dd>${arenaDef(state.settings.arena).name} · ${SKIRMISH.ladder.length} 把武器 · 每级 ${state.settings.killsPerLevel} 杀</dd></div>`
           : `<div><dt>对局时长</dt><dd class="ax-led">${mmss(state.settings.matchMinutes * 60)}</dd></div>`}
         <div><dt>真人玩家</dt><dd class="ax-led">${people.length}<small> / ${ROOM.maxHumans}</small></dd></div>
         <div><dt>阵营</dt><dd>${state.settings.lockTeams ? "已锁定" : "自由换边"}</dd></div>
@@ -225,7 +225,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
       : last ? (people.length === 1 ? `只有你一名真人 · 点下后 ${ROOM.countdownSeconds} 秒出击，Esc 可取消` : `其他真人都已准备 · 你点下后 ${ROOM.countdownSeconds} 秒出击`)
         : `真人 <b class="ax-led">${readyCount}/${people.length}</b> 已准备 · 全员准备后 ${ROOM.countdownSeconds} 秒出击`;
     foot.innerHTML = `
-      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${itemDef(kit.primary).name}` : ""}</em></div>
+      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${isSkirmish(state) ? `武器随等级发放 · 起手 ${itemDef(SKIRMISH.ladder[0]).name}` : itemDef(kit.primary).name}` : ""}</em></div>
       <p class="lb-status${notice ? " warn" : ""}" role="status">${notice ? escape(notice) : status}</p>
       <button class="ax-btn ax-primary lb-ready${player.ready && !launching ? " is-ready" : ""}" data-act="ready" aria-pressed="${player.ready}"${launching ? " disabled" : ""}>
         <b>${label}</b><span>${sub}</span>
@@ -251,11 +251,11 @@ export function createPrepUI(context, { session, onBack, menus }) {
           ${ROOM.arenas.map((id) => `<button role="radio" aria-checked="${id === state.settings.arena}" data-arena="${id}"${off}><b>${arenaDef(id).name}</b><span>${arenaDef(id).code}</span></button>`).join("")}
         </div>
         <p class="lb-note">${arenaDef(state.settings.arena).line}。战场以外的区域本局不开放。</p>`)}
-      ${section("获胜回合", "ROUNDS TO WIN", `
-        <div class="lb-seg" role="radiogroup" aria-label="获胜回合">
-          ${ROOM.roundsToWin.map((rounds) => `<button role="radio" aria-checked="${rounds === state.settings.roundsToWin}" data-rounds="${rounds}"${off}><b class="ax-led">${rounds}</b><span>回合</span></button>`).join("")}
+      ${section("每级击杀", "KILLS PER GUN", `
+        <div class="lb-seg" role="radiogroup" aria-label="每级击杀">
+          ${ROOM.killsPerLevel.map((kills) => `<button role="radio" aria-checked="${kills === state.settings.killsPerLevel}" data-kills="${kills}"${off}><b class="ax-led">${kills}</b><span>击杀</span></button>`).join("")}
         </div>
-        <p class="lb-note">每回合 ${mmss(SKIRMISH.roundSeconds)}，先取 ${state.settings.roundsToWin} 回合获胜，最多打 ${roundCap(state.settings.roundsToWin)} 回合。对局时长设置在这个模式里不生效。</p>`)}` : `
+        <p class="lb-note">武器共 ${SKIRMISH.ladder.length} 把，小队每击杀 ${state.settings.killsPerLevel} 人全队换下一把，共需 ${killsToWin(state.settings.killsPerLevel)} 次击杀。一局最长 ${mmss(SKIRMISH.matchSeconds)}，上面的对局时长设置在这个模式里不生效。</p>`)}` : `
       ${section("对局时长", "MATCH LENGTH", `
         <div class="lb-seg" role="radiogroup" aria-label="对局时长">
           ${ROOM.matchMinutes.map((minutes) => `<button role="radio" aria-checked="${minutes === state.settings.matchMinutes}" data-minutes="${minutes}"${off}><b class="ax-led">${minutes}</b><span>分钟</span></button>`).join("")}
@@ -298,8 +298,9 @@ export function createPrepUI(context, { session, onBack, menus }) {
       <p class="lb-note">干员只决定技能和外观。武器、护甲和补给在“武器配置”里选。</p>`;
   }
 
-  function kitPanel(player) {
+  function kitPanel(player, state) {
     const kit = kitDef(player.kit);
+    const ladder = isSkirmish(state); // 3v3 对抗: the squad's rung says which gun, the kit only what else
     const weapon = itemDef(kit.primary);
     const armor = itemDef(kit.armor);
     const load = carriedLoad({ carry: [kit.primary], armor: kit.armor, bag: kit.supplies });
@@ -313,6 +314,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
             <i>0${index + 1}</i><b>${preset.name}包</b><span>${preset.code} · ${gun.class} · T${gun.tier}</span><em>${weight.toFixed(1)} kg</em><small>${gun.name} · ${itemDef(preset.armor).name}</small></button>`;
         }).join("")}
       </div>
+      ${ladder ? `<p class="lb-note lb-note-hot">3v3 对抗里武器随小队等级发放，从 ${itemDef(SKIRMISH.ladder[0]).name} 起手，一路换到 ${itemDef(SKIRMISH.ladder[SKIRMISH.ladder.length - 1]).name}。装备包在这个模式里只决定护甲和补给，下面这把枪不会带进场。</p>` : ""}
       ${section(weapon.name, `<i style="color:${RARITY[weapon.rarity].color}">${TIER_NAMES[weapon.tier]}</i> // ${weapon.class}`, meters(weaponStats(kit.primary)))}
       ${section("护甲与负重", "ARMOR · LOAD", `
         <dl class="lb-dl">
@@ -381,16 +383,17 @@ export function createPrepUI(context, { session, onBack, menus }) {
     if (isSkirmish(state)) {
       const brief = skirmishBrief(state.settings);
       return `
-      ${section("3v3 对抗", `${brief.arena === "bunker" ? "BUNKER HALL" : "RELAY YARD"} · FIRST TO ${brief.rounds}`, `
+      ${section("3v3 对抗", `${brief.arena === "bunker" ? "BUNKER HALL" : "RELAY YARD"} · ${brief.guns.length} GUNS`, `
         <ol class="lb-timeline" aria-label="一局的流程">
           ${brief.timeline.map((step, index) => `<li${index === 1 ? ' class="hot"' : ""}><b>${step.t}</b><span>${step.d}</span></li>`).join("")}
         </ol>`)}
       <div class="lb-stakes">
-        <div class="pos"><b>获胜</b><p>你的小队先拿下 ${brief.rounds} 个回合。</p></div>
-        <div class="neg"><b>失败</b><p>对面先拿下 ${brief.rounds} 个回合。阵亡只影响当前回合：你会以自由视角观战，下一回合自动重新部署。</p></div>
-        <div class="draw"><b>平局</b><p>打满 ${brief.cap} 回合双方胜场相同。到时判定仍相同的回合算平局，不计分。</p></div>
+        <div class="pos"><b>获胜</b><p>你的小队先用最后一把 ${brief.guns[brief.guns.length - 1].name} 完成击杀。</p></div>
+        <div class="neg"><b>失败</b><p>对面先做到。阵亡不出局：${SKIRMISH.respawnSeconds} 秒后在战场一端重新部署，等待时看到的是阵亡报告。</p></div>
+        <div class="draw"><b>平局</b><p>${mmss(SKIRMISH.matchSeconds)} 到时，双方武器等级和本级击杀都相同。</p></div>
       </div>
-      <p class="lb-note">战场：${brief.arenaName}（${brief.arenaLine}）。没有守军、精英、Boss、密钥、赏金和搜刮：只有两支小队和各自的装备包。倒地后 ${downed.bleedSeconds} 秒内队友可以救你，每回合一次。不能伤害队友。</p>`;
+      <p class="lb-note">升级顺序：${brief.guns.map((gun) => gun.name).join(" → ")}。</p>
+      <p class="lb-note">战场：${brief.arenaName}（${brief.arenaLine}）。没有守军、精英、Boss、密钥、赏金和搜刮，也不开背包：装备包只决定护甲和补给，武器随小队等级发放。没有倒地和救援。不能伤害队友。</p>`;
     }
     return `
       ${section("赏金撤离", "TWO SQUADS · ONE KEY · ONE BOUNTY", `
@@ -429,7 +432,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
       room: () => roomPanel(state, player),
       operator: () => operatorPanel(player),
       teams: () => teamsPanel(state, player),
-      kit: () => kitPanel(player),
+      kit: () => kitPanel(player, state),
       brief: () => briefPanel(state),
     }[entry.id]();
     panelBody.dataset.for = entry.id;
@@ -500,7 +503,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     context.events.emit("ui:click", {});
     const state = room(), player = me();
     if (!state || !player) return;
-    const { nav, kit, runner, move, place, botType, botKit, minutes, kick, seat, act: what, mode, arena, rounds } = button.dataset;
+    const { nav, kit, runner, move, place, botType, botKit, minutes, kick, seat, act: what, mode, arena, kills } = button.dataset;
     const seatAt = (value) => {
       const [squad, index] = value.split(":");
       const entry = state.squads.find((item) => item.id === squad)?.seats[Number(index)];
@@ -512,7 +515,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     else if (minutes) act({ type: "setSettings", matchMinutes: Number(minutes) });
     else if (mode) act({ type: "setSettings", mode });
     else if (arena) act({ type: "setSettings", arena });
-    else if (rounds) act({ type: "setSettings", roundsToWin: Number(rounds) });
+    else if (kills) act({ type: "setSettings", killsPerLevel: Number(kills) });
     else if ("lock" in button.dataset) act({ type: "setSettings", lockTeams: !state.settings.lockTeams });
     else if (kick) act({ type: "kick", player: kick });
     else if (place !== undefined) {

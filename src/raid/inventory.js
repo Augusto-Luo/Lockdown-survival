@@ -47,9 +47,19 @@ export function createInventory() {
         character: state.loadout.character,
       };
     },
-    // 3v3 对抗: the kit's supplies again at the start of a round (nothing else changes hands there).
+    // 3v3 对抗: the kit's supplies again when the player is put back (nothing else changes hands there).
     restock() {
       if (inMatch) backpack.items = cloneItems(kitDef(state.loadout.kit).supplies);
+    },
+    // 3v3 对抗, a step up the ladder: every supply of the kit topped up to what the kit issues
+    // (what is carried beyond that is kept), and one `extra` on top.
+    resupply(extra = null) {
+      if (!inMatch) return;
+      for (const item of kitDef(state.loadout.kit).supplies) {
+        const have = backpack.items.find((entry) => entry.id === item.id)?.qty || 0;
+        if (have < item.qty) this.loot(item.id, item.qty - have);
+      }
+      if (extra) this.loot(extra, 1);
     },
     consume(id) {
       const index = backpack.items.findIndex((entry) => entry.id === id);

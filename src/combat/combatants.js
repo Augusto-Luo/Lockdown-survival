@@ -12,6 +12,7 @@ export function canHit(match, sourceId, victimId) {
   // `truce`: 3v3 对抗 between rounds (src/match/skirmish-rules.js); a bounty match has none.
   if (rules.state.over || rules.truce || rules.state.time < rules.config.protectSeconds ||
       !roster.hostile(sourceId, victimId) || !rules.isUp(sourceId)) return false;
+  if (rules.shielded?.(victimId)) return false; // 3v3 对抗: just put back at an end of the arena
   const status = rules.statusOf(victimId);
   return status === "up" || status === "downed" && rules.graceLeft(victimId) <= 0;
 }

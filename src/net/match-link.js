@@ -45,6 +45,7 @@ const vec = (a) => (Array.isArray(a) && a.length === 3 && a.every(Number.isFinit
 //   hurt(amount, attackerId, from, headshot)  somebody hit this page's player
 //   replaced()                      the host plays this page's seat now
 //   active()                        this page's player is alive and in the match
+//   revive(id)                      the rules say this seat is up and its body here is not (3v3 对抗)
 // clock: seconds on this page's own clock (a test brings its own).
 export function createMatchLink(context, { channel, me, setup, hooks, clock: now = wallClock }) {
   const { events, player } = context;
@@ -176,23 +177,17 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     announceTable();
   }
 
-  // 3v3 对抗, a new round: this page has just dealt every body again (hunter-bots.js redeal; each
-  // came through adopt()). The host's table is new, and the humans get the usual grace before a
-  // silent seat is taken over (a player who sat the round out dead has reported nothing since).
-  // On a guest's page what the host already drives stays the host's.
-  function redeal() {
+  // 3v3 对抗: one seat has a body again (hunter-bots.js respawn; it came through adopt()). The
+  // host's table names the new body and a human gets the usual grace before a silent seat is
+  // taken over; on a guest's page a seat the host already drives stays the host's.
+  function revived(id) {
     if (!live) return;
+    const held = remotes.get(id);
     if (host) {
-      const t = now();
-      for (const { remote } of remotes.values()) if (remote.player) remote.heardAt = t;
+      if (held?.remote.player) held.remote.heardAt = now();
       rebuildTable();
       announceTable();
-      return;
-    }
-    for (const id of theirs.ids) {
-      const held = remotes.get(id);
-      if (held && held.remote.owner !== hostId) Object.assign(held.remote, { owner: hostId, player: false });
-    }
+    } else if (held && theirs.ids.includes(id) && held.remote.owner !== hostId) Object.assign(held.remote, { owner: hostId, player: false });
   }
 
   // ---------------------------------------------------------------- what other pages show of a shot
@@ -354,7 +349,8 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       const state = rules.statusOf(entry.id);
       if (state === "dead") {
         if (body.alive) body.die("bot", null);
-      } else if (body.alive && body.downed !== (state === "downed")) body.setDowned(state === "downed");
+      } else if (!body.alive) hooks.revive?.(entry.id); // 3v3 对抗: put back while this page was not listening
+      else if (body.downed !== (state === "downed")) body.setDowned(state === "downed");
     }
   }
 
@@ -461,12 +457,12 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
 
   return {
     host, me, seat: SELF, status,
-    adopt, begin, update, flush, announce, onRoom, redeal,
+    adopt, begin, update, flush, announce, onRoom, revived,
     // This page's player ran out of health: the host says whether that is down or dead.
     lethal: (cause, headshot = false) => send(["L", typeof cause === "string" ? out(cause) : null, headshot], hostId),
     // Any human still in it (the host asks; a match nobody is playing is called off).
     get anyoneLeft() {
-      // (3v3 对抗: dead is for the round only; a human counts until they have left, `rules.left`)
+      // (3v3 对抗: nobody stays dead; a human counts until they have left, `rules.left`)
       return hooks.active() || [...remotes.values()].some(({ entry, remote }) => remote.player &&
         (rules.left ? !rules.left(entry.id) : rules.statusOf(entry.id) !== "dead"));
     },

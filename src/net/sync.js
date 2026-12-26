@@ -96,9 +96,6 @@ export function hashText(text) {
 // A seed of its own for one thing in a match (a crate, a body's pockets), so every page that
 // opens it finds the same contents whatever else it has opened before.
 export const subSeed = (seed, key) => (hashText(`${seed >>> 0}:${key}`) || 1) >>> 0;
-// 3v3 对抗: the seed a round's insertions are drawn from, the same on every page whatever each
-// has drawn from its own streams since the match began.
-export const roundSeed = (seed, round) => subSeed(seed ?? 0, `round:${round}`);
 
 // What two pages must have dealt alike from one seed, in a few characters: the sites and who is
 // standing where. A host puts it in its hello; a guest that dealt something else says so loudly.

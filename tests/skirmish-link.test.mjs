@@ -1,7 +1,7 @@
 // 3v3 对抗 over the link: three pages of one match wired back to back (as tests/match-link.test.mjs
-// does for a bounty match), the skirmish rules on the host, mirrors on the guests. A new round is
-// dealt by every page from the round's own seed; what src/raid/raid.js does on `round:start`
-// (redeploy) is done here by `deal`.
+// does for a bounty match), the skirmish rules on the host, mirrors on the guests. A seat the rules
+// put back gets a new body on every page; what src/raid/raid.js does on `hunter:respawn` and
+// `ladder:up` (respawn, ladderUp) is done here by `back` and in `heard`.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { arena, v } from "./bounty-arena.mjs";
@@ -12,7 +12,7 @@ import { createHunterBots } from "../src/enemies/hunter-bots.js";
 import { createThrowables } from "../src/weapons/throwables.js";
 import { createRandom } from "../src/core/random.js";
 import { createMatchLink } from "../src/net/match-link.js";
-import { roundSeed, seatId } from "../src/net/sync.js";
+import { seatId } from "../src/net/sync.js";
 
 function wire() {
   const clients = new Map(), queue = [], log = [];
@@ -40,7 +40,7 @@ function wire() {
 const ENDS = [{ pos: v(0), yaw: 0 }, { pos: v(120), yaw: 0 }];
 const field = { id: "bunker", name: "场地", contains: () => true, points: [v(60), v(30), v(90)], spawns: ENDS, centre: v(60), fence: null };
 const sites = { lair: { pos: v(60), label: "场地" }, elites: [], extractions: [], gates: [], shafts: [], arena: field };
-const config = skirmishConfig({ arena: "bunker", roundsToWin: 2 });
+const config = skirmishConfig({ arena: "bunker" });
 const lineup = [
   { id: "alpha", seats: [["human", "h"], ["bot", "sentinel"], ["bot", "vanguard"]] },
   { id: "hounds", seats: [["human", "g"], ["human", "k"], ["bot", "vulture"]] },
@@ -56,28 +56,27 @@ async function page(me, net, clock) {
   Object.assign(context.player, { yaw: 0, pitch: 0, health: 100, maxHealth: 100, crouching: false, sprinting: false, downed: false });
   context.time = { t: 0 };
   context.throwables = createThrowables(context);
-  const setup = setupFor(me), replayed = [], state = { active: true, dealt: [] };
+  const setup = setupFor(me), replayed = [], state = { active: true, back: [] };
   let bots = null, rules = null, teams = null;
   const link = createMatchLink(context, { channel: net.client(me), me, setup, clock, hooks: {
     event(type, payload) { replayed.push({ type, ...payload }); heard(type, payload); },
     hurt() {}, replaced: () => { state.replaced = true; },
     active: () => state.active && context.player.alive,
   } });
-  // What every page does when a round starts (src/raid/raid.js redeploy).
-  function deal({ round, sides }) {
-    for (const team of teams) {
-      team.start = { ...ENDS[sides[team.id]], pos: ENDS[sides[team.id]].pos.clone() };
-      team.spot = null;
-    }
-    bots.redeal(createRandom(roundSeed(setup.seed, round)));
-    link.redeal();
-    state.dealt.push(round);
-    state.active = true;
-    context.player.pos.copy(teams.find((team) => team.id === setup.own).spot);
+  // What every page does when the rules put a seat back (src/raid/raid.js respawn).
+  function back({ id, side }) {
+    const end = ENDS[side];
+    state.back.push(id);
+    if (id === "player") {
+      state.active = true;
+      context.player.pos.copy(end.pos);
+    } else if (bots.respawn(id, v(end.pos.x + 3 + state.back.length), end.yaw)) link.revived(id);
   }
   function heard(type, payload) {
     context.events.emit("bounty:event", { type, ...payload });
-    if (type === "round:start") deal(payload);
+    if (type === "hunter:dead" && payload.id === "player") state.active = false; // watching: nothing to report
+    if (type === "hunter:respawn") back(payload);
+    if (type === "ladder:up") bots.arm(payload.team, payload.weapon, payload.gift);
   }
   const roster = createRoster();
   roster.add({ id: "player", team: setup.own, kind: "player", name: "你", body: context.player });
@@ -122,18 +121,11 @@ async function table() {
   net.pump();
   return { ...pages, net, run, all };
 }
-// The host's rules take a squad out: a first shot downs whoever still has a mate standing, a
-// second after the grace finishes them.
-function wipe(host, ids, run, only) {
-  for (let pass = 0; pass < 4 && host.rules.phase === "live"; pass++) {
-    for (const id of ids) if (host.rules.statusOf(id) !== "dead" && host.rules.phase === "live") host.rules.lethal(id, { cause: "combat" });
-    if (host.rules.phase === "live") run(config.downed.grace + 0.1, only);
-  }
-}
+const grenades = (body) => body.grenades.frag + body.grenades.flashbang;
 const spot = (pos) => [pos.x, pos.y, pos.z].map((n) => +n.toFixed(2));
 const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-test("a skirmish deals alike on every page, and the guests mirror the host's round", async () => {
+test("a skirmish deals alike on every page, everybody holds the first gun, and the guests mirror the host", async () => {
   const { h, g, k, run } = await table();
   assert.deepEqual(h.counts, { hunters: 5, garrison: 0 }, "two squads and nobody else");
   for (const guest of [g, k]) {
@@ -143,64 +135,79 @@ test("a skirmish deals alike on every page, and the guests mirror the host's rou
   }
   assert.deepEqual(spot(h.body("hounds-1").pos), spot(g.context.player.pos));
   assert.deepEqual(spot(g.body("alpha-1").pos), spot(h.context.player.pos));
-  for (const id of ["alpha-2", "alpha-3", "hounds-3"]) assert.deepEqual(spot(g.body(id).pos), spot(h.body(id).pos), id);
+  for (const id of ["alpha-2", "alpha-3", "hounds-3"]) {
+    assert.deepEqual(spot(g.body(id).pos), spot(h.body(id).pos), id);
+    for (const one of [h, g, k]) assert.equal(one.body(id).weaponId, SKIRMISH.ladder[0], `${one.me}: ${id} holds the first gun, whatever its kit issues`);
+  }
   // frozen everywhere, then live everywhere: the phase travels in the host's snapshots
   run(1);
   assert.deepEqual([h, g, k].map((one) => one.rules.phase), ["freeze", "freeze", "freeze"]);
   assert.ok([h, g, k].every((one) => one.rules.truce));
   run(SKIRMISH.freezeSeconds);
   assert.deepEqual([h, g, k].map((one) => one.rules.phase), ["live", "live", "live"]);
-  assert.ok(g.replayed.some((event) => event.type === "round:live"), "the guests replay the host's announcement");
+  assert.ok(g.replayed.some((event) => event.type === "ladder:live"), "the guests replay the host's announcement");
 });
 
-test("a new round is dealt on every page: sides swapped, the same spots, the humans still their own", async () => {
-  const { h, g, k, run, net } = await table();
+test("a kill steps the squad up on every page, and whoever died is put back on every page", async () => {
+  const { h, g, k, run } = await table();
   run(SKIRMISH.freezeSeconds + 0.5);
-  const version = g.link.snapshot().table;
-  // The hounds are wiped (the host's rules say so). Their two humans are out for the round and
-  // report nothing for longer than the host waits before it plays a silent seat.
-  g.state.active = k.state.active = false;
-  wipe(h, ["hounds-1", "hounds-2", "hounds-3"], run);
-  assert.equal(h.rules.phase, "result");
-  assert.deepEqual(h.rules.state.score, { alpha: 1, hounds: 0 });
-  run(SKIRMISH.resultSeconds - 0.5);
-  assert.equal(h.body("hounds-1").remote.owner, "g", "dead for the round is not gone: the seat is still g's");
-  run(1.5);
-  // round 2 on every page
+  const carried = grenades(h.body("alpha-2"));
+  // a bot of the hounds falls: alpha is on the second gun, everywhere
+  const fallen = h.body("hounds-3");
+  h.rules.lethal("hounds-3", { cause: "combat" });
+  run(0.4);
   for (const one of [h, g, k]) {
-    assert.deepEqual(one.state.dealt, [2], `${one.me} dealt round 2 once`);
-    assert.equal(one.rules.state.round.n, 2);
-    assert.deepEqual(one.rules.state.score, { alpha: 1, hounds: 0 });
-    for (const id of ["alpha-2", "alpha-3", "hounds-3"]) assert.ok(one.body(id).alive, `${one.me}: ${id} is back`);
-    assert.equal(one.rules.statusOf(one === h ? "hounds-1" : "alpha-1"), "up");
+    assert.equal(one.rules.levelOf("alpha"), 1, one.me);
+    assert.equal(one.rules.weaponOf("alpha"), SKIRMISH.ladder[1]);
+    assert.equal(one.rules.statusOf("hounds-3"), "dead");
+    assert.equal(one.body("hounds-3").alive, false, `${one.me}: the body fell`);
+    for (const id of ["alpha-2", "alpha-3"]) assert.equal(one.body(id).weaponId, SKIRMISH.ladder[1], `${one.me}: ${id} holds the next gun`);
+    assert.equal(one.body("hounds-3").weaponId, SKIRMISH.ladder[0]);
   }
-  assert.equal(version, 3);
-  // the squads swapped ends: alpha now starts at the far one
-  assert.ok(h.context.player.pos.x > 100 && g.context.player.pos.x < 20 && k.context.player.pos.x < 20);
-  // each page's human stands where the other pages put that seat, and the bots where the host put them
+  assert.equal(grenades(h.body("alpha-2")), carried + 1, "the step came with a grenade for the bots the host thinks for");
+  assert.equal(grenades(g.body("alpha-2")), carried, "a puppet carries nothing of its own");
+  // put back: a new body on every page, the host's own, at the hounds' end
+  run(SKIRMISH.respawnSeconds + 0.5);
+  for (const one of [h, g, k]) {
+    assert.deepEqual(one.state.back, ["hounds-3"], `${one.me} put hounds-3 back once`);
+    assert.equal(one.rules.statusOf("hounds-3"), "up");
+    assert.ok(one.body("hounds-3").alive);
+    assert.equal(one.body("hounds-3").weaponId, SKIRMISH.ladder[0], "with its own squad's gun");
+  }
+  assert.notEqual(h.body("hounds-3"), fallen, "the wreck is nobody's");
+  assert.equal(fallen.hunter, null);
+  assert.equal(h.body("hounds-3").remote, null);
+  assert.equal(g.body("hounds-3").remote.owner, "h");
+  assert.equal(g.link.snapshot().table, 3);
   run(1);
-  assert.ok(apart(g.body("alpha-1").pos, h.context.player.pos) < 0.05);
-  assert.ok(apart(h.body("hounds-1").pos, g.context.player.pos) < 0.05);
-  assert.ok(apart(h.body("hounds-2").pos, k.context.player.pos) < 0.05);
-  for (const id of ["alpha-2", "alpha-3", "hounds-3"]) {
-    assert.ok(apart(g.body(id).pos, h.body(id).pos) < 0.5, `${id} on g's page follows the host's`);
-    assert.equal(g.body(id).remote.owner, "h");
-    assert.equal(h.body(id).remote, null, "the host's own");
+  // (it is on the move again: a puppet shows its owner's body a moment ago)
+  assert.ok(apart(g.body("hounds-3").pos, h.body("hounds-3").pos) < 1.5, `g's page follows the host's new body (${apart(g.body("hounds-3").pos, h.body("hounds-3").pos).toFixed(2)} m)`);
+  assert.ok(h.body("hounds-3").pos.x > 100);
+
+  // a human falls: their page stops reporting, and is not replaced for it; they come back their own
+  h.rules.lethal("hounds-1", { cause: "combat" });
+  run(0.4);
+  assert.equal(g.state.active, false);
+  for (const one of [h, k]) assert.equal(one.body("hounds-1").alive, false);
+  assert.equal(h.rules.levelOf("alpha"), 2);
+  run(SKIRMISH.respawnSeconds + 0.5);
+  assert.deepEqual(g.state.back, ["hounds-3", "player"]);
+  assert.equal(g.state.active, true);
+  for (const one of [h, k]) {
+    assert.ok(one.body("hounds-1").alive, `${one.me}: g's seat has a body again`);
+    assert.equal(one.body("hounds-1").remote.owner, "g");
+    assert.equal(one.body("hounds-1").remote.player, true);
   }
-  // nobody was replaced for having been silent while dead
-  assert.equal(h.body("hounds-1").remote.player, true);
-  assert.equal(h.body("hounds-2").remote.owner, "k");
+  run(1);
+  assert.ok(apart(h.body("hounds-1").pos, g.context.player.pos) < 0.05);
+  assert.ok(apart(k.body("hounds-1").pos, g.context.player.pos) < 0.05);
   assert.equal(g.state.replaced, undefined);
-  assert.equal(k.state.replaced, undefined);
   assert.equal(h.link.anyoneLeft, true);
-  // the frozen bots have not moved off their spots, the round goes live for everybody
-  run(SKIRMISH.freezeSeconds);
-  assert.deepEqual([h, g, k].map((one) => one.rules.phase), ["live", "live", "live"]);
-  void net;
+  for (const one of [h, g, k]) assert.equal(one.rules.weaponOf("alpha"), SKIRMISH.ladder[2]);
 });
 
-test("a seat the host's AI took over stays the AI's in the next round, on every page", async () => {
-  const { h, g, k, run, net } = await table();
+test("a seat the host's AI took over stays the AI's when it is put back, on every page", async () => {
+  const { h, g, run, net } = await table();
   run(SKIRMISH.freezeSeconds + 0.5);
   // k leaves the room: the host plays hounds-2 from here on
   const room = { players: { h: {}, g: {} } };
@@ -208,12 +215,12 @@ test("a seat the host's AI took over stays the AI's in the next round, on every 
   net.pump();
   assert.equal(h.body("hounds-2").remote, null);
   assert.equal(g.body("hounds-2").remote.owner, "h");
-  wipe(h, ["alpha-2", "alpha-3", "player"], run, [h, g]);
-  assert.equal(h.rules.phase, "result");
-  run(SKIRMISH.resultSeconds + 1, [h, g]);
-  assert.deepEqual(h.state.dealt, [2]);
-  assert.deepEqual(g.state.dealt, [2]);
-  assert.equal(h.body("hounds-2").remote, null, "still the host's bot after the deal");
+  h.rules.lethal("hounds-2", { cause: "combat" });
+  run(SKIRMISH.respawnSeconds + 0.5, [h, g]);
+  assert.deepEqual(h.state.back, ["hounds-2"]);
+  assert.deepEqual(g.state.back, ["hounds-2"]);
+  assert.ok(h.body("hounds-2").alive && g.body("hounds-2").alive);
+  assert.equal(h.body("hounds-2").remote, null, "still the host's bot after it was put back");
   assert.equal(g.body("hounds-2").remote.owner, "h", "and g's page knows it");
   assert.equal(g.body("hounds-2").remote.player, false);
   assert.equal(h.link.snapshot().table, 4);

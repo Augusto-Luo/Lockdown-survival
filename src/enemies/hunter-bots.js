@@ -1,7 +1,7 @@
 import { Vector3 } from "../vendor/three-r180.js";
 import { BOUNTY } from "../match/bounty-config.js";
 import { GARRISON } from "../match/teams.js";
-import { deployHunt } from "./hunt-deployment.js";
+import { armHunter, deployHunt, deployHunter, resupplyHunter } from "./hunt-deployment.js";
 import { chooseTarget, needsDetail, updateVolley } from "./hunt-perception.js";
 import { squadState, hunterPlan, guardPlan } from "./hunt-plans.js";
 import { behindGates } from "../match/gates.js";
@@ -39,7 +39,8 @@ export function createHunterBots(context) {
       get humans() { return units.filter(entry => entry.body.remote?.player).map(entry => entry.body); } };
     for (const team of teams) teamsById.set(team.id, { id: team.id,
       opening: team.opening || config.teams.find(t => t.id === team.id)?.opening || "elite", report: null });
-    const register = entry => {
+    // A body takes its seat: its plan state, and its place on the link.
+    const attach = entry => {
       const { body, id, team } = entry;
       // In an arena the player's bots do not trail the player: the squad hunts as one.
       const companion = playerTeam === team && !match.arena;
@@ -49,9 +50,12 @@ export function createHunterBots(context) {
         destination: null, travelSpeed: 0, distant: true, thinkAt: units.length * 0.021,
         companion, shotAt: 0 };
       net?.adopt(entry);
+    };
+    const register = entry => {
+      attach(entry);
       units.push(entry);
     };
-    match.register = register;
+    Object.assign(match, { register, attach });
     try {
       deployHunt(context, match, teams, register);
     } catch (error) {
@@ -62,31 +66,32 @@ export function createHunterBots(context) {
     return { hunters, garrison: units.length - hunters };
   }
 
-  // 3v3 对抗, a new round: every body of the last one is taken away and the squads are put down
-  // afresh at `team.start` (set by the caller), kits whole. The roster keeps its ids and its
-  // order, so the rules, the link and the HUD go on as they were. `rng`: the stream the spots
-  // are drawn from, the same on every page of a networked match.
-  function redeal(rng = match?.rng) {
+  // 3v3 对抗: one seat's body again, at `pos`, in its kit and with the squad's gun. The body that
+  // fell stays where it is, a wreck and nobody's; the roster entry keeps its id and its place, so
+  // the rules, the link and the HUD go on as they were. Every page does this for the bodies it shows.
+  function respawn(id, pos, yaw = 0) {
+    const entry = match && units.find(unit => unit.id === id && unit.kind !== GARRISON);
+    const team = entry && match.teams.find(candidate => candidate.id === entry.team);
+    const member = team?.members.find(candidate => candidate.id === id);
+    if (!member) return null;
+    const old = entry.body;
+    if (old?.alive) return old;
+    if (old) old.hunter = old.hunt = old.callsign = old.remote = null;
+    if (!entry.human) member.human = null; // a seat the host's AI took over stays the AI's
+    entry.body = deployHunter(context, match, team, member, pos, yaw);
+    match.attach(entry);
+    return entry.body;
+  }
+
+  // 3v3 对抗, a squad's step up the ladder: its bodies hold the next gun; the ones this page
+  // thinks for get their kit's supplies again and the grenade that came with the step. A human's
+  // body shows what their own page reports.
+  function arm(teamId, weaponId, gift = null) {
     if (!match) return;
-    for (const entry of units) {
-      // a seat the host's AI took over stays the AI's
-      if (entry.kind !== GARRISON && !entry.human) {
-        for (const team of match.teams) for (const member of team.members) if (member.id === entry.id) member.human = null;
-      }
-      match.roster.remove(entry.id);
-      entry.body.hunter = entry.body.hunt = entry.body.callsign = null;
-    }
-    units.length = 0;
-    enemies.clear();
-    for (const team of teamsById.values()) Object.assign(team, { report: null, seen: null, sweep: null, state: null, decidedAt: undefined, rescuers: null, wipe: null });
-    match.playerDownAt = -Infinity;
-    match.shot = null;
-    const kept = match.rng;
-    match.rng = rng;
-    try {
-      deployHunt(context, match, match.teams, match.register);
-    } finally {
-      match.rng = kept;
+    for (const { team, kind, body } of units) {
+      if (team !== teamId || kind === GARRISON || !body?.alive || body.remote?.player) continue;
+      armHunter(body, weaponId);
+      if (!body.remote) resupplyHunter(body, body.kitId, gift);
     }
   }
 
@@ -228,7 +233,7 @@ export function createHunterBots(context) {
     const intents = {};
     if (!match || match.remote || match.rules.state.over || !(dt > 0)) return intents;
     const { rules } = match, now = rules.state.time;
-    // 3v3 对抗, between rounds (the freeze before one, the result after it): nobody moves or fires.
+    // 3v3 对抗, the freeze before the match: nobody moves or fires.
     if (rules.truce) {
       for (const { body } of units) {
         if (!body.alive || body.remote || !body.hunt) continue;
@@ -364,5 +369,5 @@ export function createHunterBots(context) {
       state: match.rules.statusOf(id), plan: body.hunt.plan,
     }));
   }
-  return { begin, update, status, reset, redeal };
+  return { begin, update, status, reset, respawn, arm };
 }

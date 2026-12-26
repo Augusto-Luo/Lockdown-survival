@@ -36,10 +36,12 @@ import { createRandom } from "../core/random.js";
 import { createMatchLink } from "../net/match-link.js";
 import { createSpectator } from "./spectate.js";
 import { CAMPUS_ARENA } from "../world/campus-level.js";
-import { quitNote, roundSeed, seatId, subSeed } from "../net/sync.js";
-import { isSkirmish } from "../match/skirmish-config.js";
+import { quitNote, seatId, subSeed } from "../net/sync.js";
+import { SKIRMISH, isSkirmish } from "../match/skirmish-config.js";
 import { createSkirmishRules } from "../match/skirmish-rules.js";
-import { skirmishGoal, skirmishRows, skirmishScore, skirmishStatus, skirmishVerdict, roundChips } from "../match/skirmish-view.js";
+import { skirmishGoal, skirmishRows, skirmishScore, skirmishStatus, skirmishVerdict, ladderChips, ladderOf } from "../match/skirmish-view.js";
+import { ARSENAL } from "../weapons/arsenal.js";
+import { insertSquad } from "../enemies/hunt-deployment.js";
 import { openArena, closeArena, skirmishSites } from "./skirmish-arena.js";
 import { createArenaFence } from "./arena-fence.js";
 
@@ -79,9 +81,9 @@ function createRaidFlow(context, front) {
     // or hosts it, `live` once it runs, the room's seed and the stream the deal is drawn from.
     net: null, live: false, seed: null, matchRng: null, attacker: null,
     // 3v3 对抗 (src/match/skirmish-rules.js): the arena the world is closed around, whether the
-    // squads stand frozen before a round, whether this player is out for the rest of the round
-    // (and watching), the round this page last dealt and the seed its rounds are dealt from.
-    arena: null, frozen: false, roundDead: false, roundN: 1, roundSeed: 0,
+    // squads stand frozen before the match, whether this player is dead and waiting to be put
+    // back (and watching), and the gun of the squad's ladder this player was last handed.
+    arena: null, frozen: false, respawning: false, ladderGun: null,
   };
   const bots = createHunterBots(context);
   const bountyHud = createBountyHud(context);
@@ -181,7 +183,7 @@ function createRaidFlow(context, front) {
     get simulating() { return Boolean(raid.afterlife || (raid.net && raid.live)); },
     // Out of a match that goes on: the free camera, from the defeat screen (Esc comes back to it).
     spectate() {
-      if (!raid.afterlife || flow.state !== "dead") return;
+      if (!raid.afterlife || flow.state !== "dead" || raid.arena) return;
       menus.show("none");
       spectator.start();
       input.setGameplay?.(true);
@@ -238,7 +240,7 @@ function createRaidFlow(context, front) {
           wiped: [...rules.state.wiped],
           player: { status: rules.statusOf(PLAYER), carrying: rules.carrying(PLAYER), key: rules.holdsKey(PLAYER), bleed: +rules.bleedLeft(PLAYER).toFixed(1), revivesLeft: rules.revivesLeft(PLAYER) },
           teams: raid.teams.map((team) => ({ id: team.id, start: round(team.start.pos), members: team.members.map((member) => ({ ...member, status: rules.statusOf(member.id) })) })),
-          skirmish: raid.arena ? { arena: raid.arena.id, round: { ...rules.state.round }, score: { ...rules.state.score }, history: rules.state.history.map((entry) => ({ ...entry })), frozen: raid.frozen, roundDead: raid.roundDead } : null,
+          skirmish: raid.arena ? { arena: raid.arena.id, phase: rules.state.phase, left: +rules.state.left.toFixed(1), ladder: Object.fromEntries(raid.teams.map((team) => [team.id, { ...rules.state.ladder[team.id], weapon: rules.weaponOf(team.id) }])), score: { ...rules.state.score }, frozen: raid.frozen, respawning: raid.respawning, respawnLeft: +rules.respawnLeft(PLAYER).toFixed(1), gun: context.weapon.id } : null,
         } : null,
         bots: bots.status().map((bot) => ({ ...bot, pos: round(bot.pos), health: +bot.health.toFixed(1) })),
         garrison: enemies.list.filter((enemy) => enemy.alive && !enemy.hunter).length,
@@ -398,6 +400,8 @@ function createRaidFlow(context, front) {
 
   function toggleBag(show) {
     if (raid.container || (show && throwAction.active)) return;
+    // 3v3 对抗: the gun is the ladder's and nothing changes hands, so there is no pack to manage.
+    if (show && raid.arena) return overlay.toast("3v3 对抗不开背包：武器随等级发放 · 4 用补给 · G 投掷");
     if (show) cancelUseAction();
     overlay.toggleBag(show);
     input.setGameplay && input.setGameplay(!show);
@@ -510,18 +514,16 @@ function createRaidFlow(context, front) {
     // One page referees a networked match; the others mirror what it decides.
     const mirror = Boolean(net && !net.host);
     const rules = skirmish
-      ? createSkirmishRules({ roster, sites, config, emit: onRulesEvent, mirror, vitals: vitalsOf })
+      ? createSkirmishRules({ roster, sites, config, emit: onRulesEvent, mirror })
       : createBountyRules({ roster, sites, config, emit: onRulesEvent, mirror });
     Object.assign(raid, { rules, roster, sites, teams, config });
-    // Every page deals a round's insertions from the same number: the room's seed, or one of this page's own.
-    raid.roundSeed = skirmish ? setup.seed ?? Math.floor(rng() * 0xffffffff) : 0;
     bots.begin({ roster, rules, teams, sites, rng, config, net });
     props.begin(sites, { team: OWN, physics: context.physics, terminals: !skirmish });
     const ours = teams.find((team) => team.id === OWN);
     // Dealt for everybody, each human stands on their own spot of the ring; alone, in its middle.
     const spawn = ownSpawn(ours, net);
     if (net) {
-      net.begin({ roster, rules, sites, spot: spawn.pos, weapon: kitDef(inventory.state.loadout.kit).primary });
+      net.begin({ roster, rules, sites, spot: spawn.pos, weapon: skirmish ? rules.weaponOf(OWN) : kitDef(inventory.state.loadout.kit).primary });
       raid.net = net;
     } else if (!skirmish) {
       recentStarts.unshift(ours.start.pos.clone());
@@ -537,11 +539,8 @@ function createRaidFlow(context, front) {
 
   // An arena's end as a squad's start. Bodies face +z at yaw 0, the player's camera -z: `look` is the player's.
   const arenaStart = (spawn) => ({ pos: spawn.pos.clone(), yaw: spawn.yaw + Math.PI, look: spawn.yaw });
-  // Health and armour left, for the count when a round's clock runs out. A human on another page
-  // reports health only: their body here keeps the armour it was dealt.
-  const vitalsOf = (entry) => (entry.id === PLAYER
-    ? Math.max(0, player.health) + Math.max(0, armor.durability)
-    : Math.max(0, entry.body?.hp || 0) + Math.max(0, entry.body?.armorDurability || 0));
+  // The gun a rung of the ladder puts in the hand comes with a kit gun's reserve (src/raid/kits.js).
+  const ladderReserve = (id) => kitReserve(ARSENAL.find((def) => def.id === id)?.reserve || 0);
 
   // The world closes around a skirmish's arena (its limit on the nav mesh and for every body, the
   // fence to see, the map batches out of sight switched off); null opens it again.
@@ -554,29 +553,44 @@ function createRaidFlow(context, front) {
     spectator.confine(arena?.box || null);
   }
 
-  // A new round: both squads back at their ends (they swap every round), kits whole. Every page
-  // deals the bodies it shows from the round's own seed and puts its own player back.
-  function redeploy({ round: n, sides }) {
+  // Where one body is put back: a spot of its own around that end of the arena.
+  function respawnPoint(side) {
+    const end = arenaStart(raid.arena.spawns[side] || raid.arena.spawns[0]);
+    try {
+      end.pos.copy(insertSquad(context.physics, end.pos, 1, Math.random)[0]);
+    } catch {
+      // the end's own middle will do
+    }
+    return end;
+  }
+
+  // The squad's rung of the ladder says which gun this player holds: `draw` lowers the old one
+  // and brings the new one up; without it the gun is simply there (the player is being put back).
+  function takeGun(gun, draw = true) {
+    raid.ladderGun = gun;
+    context.weapon.issue(gun, ladderReserve(gun), draw);
+  }
+
+  // The rules put a seat back on its feet. Every page gives the bodies it shows a new one at that
+  // end of the arena (a puppet is then moved by its owner's reports) and puts its own player back.
+  function respawn({ id, side }) {
     const arena = raid.arena;
     if (!arena || !raid.rules) return;
-    raid.roundN = n;
-    for (const team of raid.teams) {
-      team.start = arenaStart(arena.spawns[sides[team.id]] || arena.spawns[0]);
-      team.spot = null;
-    }
-    clearLoot();
-    throwables.reset();
-    bots.redeal(createRandom(roundSeed(raid.roundSeed, n)));
-    raid.net?.redeal();
     raid.markerKey = "";
+    if (id !== PLAYER) {
+      const at = respawnPoint(side);
+      if (bots.respawn(id, at.pos, at.yaw)) raid.net?.revived(id);
+      return;
+    }
     // This page's player may be out of the match for good (the host back in its lobby).
-    if (!(raid.roundDead || inMatch()) || raid.rules.left(PLAYER)) return;
-    raid.spawnPoint = ownSpawn(raid.teams.find((team) => team.id === OWN), raid.net);
-    if (raid.roundDead) {
-      // back from the free camera (or from the card Esc put over it)
-      raid.roundDead = false;
+    if (!(raid.respawning || inMatch()) || raid.rules.left(PLAYER)) return;
+    const at = respawnPoint(side);
+    raid.spawnPoint = { ...at, yaw: at.look };
+    if (raid.respawning) {
+      // back from the report the death put up
+      raid.respawning = false;
       raid.afterlife = false;
-      spectator.stop();
+      raid.scene = null; // the score went to the defeat's while the report was up: name the match's again
       menus.show("none");
       overlay.setVisible(true);
       hud.show(true);
@@ -584,8 +598,6 @@ function createRaidFlow(context, front) {
       input.requestLock?.();
       setState("playing");
     }
-    if (raid.container) closeContainer();
-    if (overlay.bagOpen) toggleBag(false);
     cancelUseAction();
     throwAction.cancel();
     throwArm.reset();
@@ -598,7 +610,7 @@ function createRaidFlow(context, front) {
     player.damage = hurtPlayer;
     equipVest(armor, kitDef(inventory.state.loadout.kit).armor);
     context.weapon.reset();
-    context.weapon.addAmmo(kitReserve(context.weapon.reserve) - context.weapon.reserve);
+    takeGun(raid.rules.weaponOf(OWN), false);
     context.weapon.setVisible(true);
     if (context.weapon.debug) context.weapon.debug.noFire = false;
     inventory.restock();
@@ -608,11 +620,24 @@ function createRaidFlow(context, front) {
     refreshMarkers(true);
   }
 
-  // Dead for the rest of this round, in a match that goes on: no debrief. Straight to the free
-  // camera; the next round puts this player back (redeploy). Esc shows the round's own card, from
-  // which the player can go back to watching or leave the match.
-  function roundDeath() {
-    const report = raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" };
+  // A squad stepped up the ladder: its bodies hold the next gun (this player's own comes up in
+  // update(), which reads the rung); ours also get their kit's supplies topped up and the grenade
+  // the rules drew.
+  function ladderUp({ team, weapon, gift }) {
+    bots.arm(team, weapon, gift);
+    if (team !== OWN) return;
+    const gun = itemDef(weapon)?.name || weapon;
+    hud.warn(`武器升级 · ${gun}`);
+    if (!player.alive || !inMatch()) return;
+    inventory.resupply(gift);
+    overlay.bag(inventory.backpack.items, (id) => itemDef(id)?.name || id);
+    overlay.toast(`换装 ${gun} · 补给已补满${gift ? ` · 补发${itemDef(gift)?.name || gift}` : ""}`);
+  }
+
+  // Dead in a match that goes on: no debrief. Straight to the free camera; the rules put this
+  // player back a few seconds later (respawn). Esc shows a card, from which the player can go
+  // back to watching or leave the match.
+  function awaitRespawn() {
     cancelUseAction();
     throwAction.cancel();
     throwArm.reset();
@@ -623,21 +648,39 @@ function createRaidFlow(context, front) {
     bountyHud.toggleMap(false);
     overlayMarks([]);
     overlay.setVisible(false);
+    input.setGameplay?.(false);
     context.weapon.setVisible(false);
     hud.setMarkers([]);
     hud.clearRadio();
     hud.show(false);
-    debrief(false, { ...report, sting: "本回合阵亡", code: "ROUND LOST // STAND BY FOR REDEPLOY", kicker: `ROUND ${String(raid.roundN).padStart(2, "0")} // 回合报告 · 阵亡`, line: `${report.line ? report.line + " " : ""}对局还在继续：下一回合开始时自动重新部署。` }, true);
+    // The same way out of the fight as a death in a bounty match: the stamp, then the report. The
+    // match runs on behind it (background()), and the rules put this player back.
     raid.afterlife = true;
-    raid.roundDead = true;
-    spectator.start();
-    input.setGameplay?.(true);
-    setState("spectating");
+    raid.respawning = true;
+    redeployCard();
+    setState("dead");
+    menus.show("dead");
+  }
+
+  // The report a dead player of 3v3 对抗 waits on: what the match stands at and how long until
+  // they are back in it. No free camera from here.
+  function redeployCard() {
+    const report = raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" };
+    const left = Math.max(0, Math.ceil(raid.rules.respawnLeft(PLAYER)));
+    raid.redeployShown = left;
+    debrief(false, { ...report, sting: "阵亡", title: "等待重新部署", code: "DOWN // STAND BY FOR REDEPLOY", kicker: "ARMS RACE // 阵亡 · 对局仍在进行",
+      line: `${left > 0 ? `${left} 秒后` : "即将"}在战场一端重新部署，拿的是小队当前的武器：${ladderOf(raid.rules, OWN).gun.name}。现在离开等于放弃这一局。` });
   }
 
   // What the link asks of the match (src/net/match-link.js).
   const netHooks = {
     event: (type, payload) => onRulesEvent(type, payload),
+    // 3v3 对抗: the host's snapshot says a seat is up again and this page has no body for it (it
+    // was not listening when the seat was put back).
+    revive(id) {
+      const entry = raid.arena && raid.roster?.get(id);
+      if (entry) respawn({ id, side: raid.rules.sideOf(entry.team) });
+    },
     // Somebody on another page hit this player: armour and health are settled here.
     hurt(amount, attackerId, from, headshot) {
       if (!raid.rules || !canHit({ rules: raid.rules, roster: raid.roster }, attackerId, PLAYER)) return;
@@ -673,7 +716,10 @@ function createRaidFlow(context, front) {
     menus.show("none");
     try {
       if (equipmentMove) await equipmentMove;
-      await context.weapon.setPrimary(kitDef(inventory.state.loadout.kit).primary);
+      // 3v3 对抗 hands everybody the first gun of the ladder, whatever the kit issues.
+      const ladder = isSkirmish(setup.settings) ? SKIRMISH.ladder : null;
+      await context.weapon.setPrimary(ladder ? ladder[0] : kitDef(inventory.state.loadout.kit).primary);
+      if (ladder) context.weapon.preload(ladder).catch((error) => console.warn("无法预载升级武器", error));
     } catch (error) {
       console.error("无法载入出击装备", error);
       intro.drop();
@@ -718,9 +764,12 @@ function createRaidFlow(context, front) {
     player.enabled = true;
     player.reset(level.playerStart);
     raid.setup = setup;
-    Object.assign(raid, { roundDead: false, roundN: 1 });
+    Object.assign(raid, { respawning: false, ladderGun: null });
     raid.spawnPoint = buildMatch(setup);
-    if (raid.arena) raid.protectUntil = 0; // a skirmish has its own truce: nobody is hurt outside a live round
+    if (raid.arena) {
+      raid.protectUntil = 0; // a skirmish has its own truce: nobody is hurt before the match is live
+      raid.ladderGun = raid.rules.weaponOf(OWN);
+    }
     player.reset(raid.spawnPoint);
     player.maxHealth = 100 + (character.maxHealthBonus || 0);
     player.heal(player.maxHealth);
@@ -750,8 +799,8 @@ function createRaidFlow(context, front) {
       // (the host's) work the contract on their own.
       const company = !mates ? "" : raid.net && !raid.net.host ? `${mates}和你同队。` : `${mates}跟着你。`;
       if (raid.arena) {
-        const { freezeSeconds, roundsToWin } = raid.config.skirmish;
-        hud.radio(`已进入${raid.arena.name}。${mates ? mates + "和你同队。" : ""}${freezeSeconds} 秒预备后开战：让对方小队没有人站着就拿下回合，先取 ${roundsToWin} 回合获胜`, 8);
+        const { freezeSeconds, killsPerLevel, ladder } = raid.config.skirmish;
+        hud.radio(`已进入${raid.arena.name}。${mates ? mates + "和你同队。" : ""}${freezeSeconds} 秒预备后开战：小队每击杀 ${killsPerLevel} 人，全队换下一把武器，共 ${ladder.length} 把，用最后一把完成击杀获胜`, 8);
       } else hud.radio(`已插入${where ? " " + where : ""}。${company}三处精英据点里藏着两把闸门密钥，Boss 在地下掩体，撤离点在地面`, 8);
     };
     if (hold) {
@@ -803,10 +852,11 @@ function createRaidFlow(context, front) {
     player.health = Math.min(player.maxHealth, health);
     context.weapon.setVisible(true);
     if (context.weapon.debug) context.weapon.debug.noFire = false;
-    overlay.toast(raid.arena ? "已被救起 · 本回合不能再被救" : "已被救起 · 本局不能再被救");
+    overlay.toast("已被救起 · 本局不能再被救");
   }
 
   function playerDied(cause) {
+    if (raid.arena) raid.fate = raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" };
     raid.fate = raid.fate || (cause === "bleed"
       ? { sting: "你已阵亡", title: "流血身亡", line: "倒地后没能等到救援。" }
       : raid.downed
@@ -826,10 +876,11 @@ function createRaidFlow(context, front) {
     if (raid.downed) return "downed";
     const { state } = raid.rules;
     if (raid.arena) {
-      // 3v3 对抗: quiet while the squads stand ready, the chase while the round is live, harder when
-      // the clock is nearly out or this player is the last of the squad standing.
-      if (state.round.phase !== "live") return "search";
-      return state.round.clock <= 30 || !squad().some((mate) => raid.rules.isUp(mate.id)) ? "hunted" : "hunt";
+      // 3v3 对抗: quiet while the squads stand ready, the chase once the match is live, harder when
+      // either squad is on the last gun or the clock is nearly out.
+      if (state.phase !== "live") return "search";
+      const last = raid.config.skirmish.ladder.length - 1;
+      return state.left <= 60 || raid.teams.some((team) => raid.rules.levelOf(team.id) >= last) ? "hunted" : "hunt";
     }
     if (state.extracting.size) return "extract";
     if (state.bounties.some((bounty) => bounty.state === "carried" && bounty.team === OWN)) return "hunted";
@@ -848,9 +899,9 @@ function createRaidFlow(context, front) {
     raid.net?.announce(type, payload);
     events.emit("bounty:event", { type, ...payload });
     const rules = raid.rules;
-    const mine = payload.team === OWN || (type === "round:over" && payload.winner === OWN);
+    const mine = payload.team === OWN;
     if (payload.broadcast) {
-      const against = type.startsWith("gate:") || (!mine && ["bounty:picked", "extract:started"].includes(type)) || (type === "round:over" && Boolean(payload.winner) && !mine);
+      const against = type.startsWith("gate:") || (!mine && ["bounty:picked", "extract:started", "ladder:up"].includes(type));
       const tone = mine && type !== "team:wiped" && type !== "bounty:dropped" ? "own" : against ? "hot" : "";
       bountyHud.broadcast(payload.text, tone);
       events.emit("bounty:broadcast", { type, tone });
@@ -872,7 +923,7 @@ function createRaidFlow(context, front) {
       else if (isMate(payload.id)) hud.radio(`${raid.roster.get(payload.id).name}已救起`, 4);
     } else if (type === "hunter:dead") {
       if (payload.id === PLAYER) playerDied(payload.cause);
-      else if (isMate(payload.id)) hud.radio(lossLine(own(), payload.id), 6);
+      else if (isMate(payload.id)) hud.radio(raid.arena ? `${raid.roster.get(payload.id).name}阵亡 · ${Math.ceil(payload.seconds || 0)} 秒后重新部署` : lossLine(own(), payload.id), raid.arena ? 3 : 6);
     } else if (type === "elite:killed" && mine) {
       hud.warn("精英已清除");
       hud.radio(payload.key ? "精英倒下：掉了闸门密钥和一枚特性芯片，按住 F 拾取" : "精英倒下：没有密钥，只掉了一枚特性芯片", 6);
@@ -910,11 +961,12 @@ function createRaidFlow(context, front) {
       hud.radio(`${teamName(payload.team)}正在撤离，只剩 ${BOUNTY.extraction.seconds} 秒。去他们暴露的位置`, 6);
     } else if (type === "extract:cancelled" && mine) {
       hud.radio("撤离中断：持有者离开了撤离点", 4);
-    } else if (type === "round:start") {
-      redeploy(payload);
-      if (inMatch()) hud.radio(`第 ${payload.round} 回合 · 双方换边 · ${payload.seconds} 秒后开战`, 4);
-    } else if (type === "round:over" && inMatch()) {
-      hud.warn(payload.winner === OWN ? "回合胜利" : payload.winner ? "回合失利" : "回合平局");
+    } else if (type === "hunter:respawn") {
+      respawn(payload);
+    } else if (type === "ladder:up") {
+      ladderUp(payload);
+    } else if (type === "ladder:live" && inMatch()) {
+      hud.warn("交战开始");
     }
   }
 
@@ -1038,7 +1090,7 @@ function createRaidFlow(context, front) {
     // This player is dead and the others are still at it: the match runs on behind the debrief
     // (background()) for as long as this page stays on it, and the debrief offers the free camera.
     const goesOn = !won && !quit && !player.alive && !raid.rules.state.over;
-    debrief(won, report, goesOn);
+    debrief(won, report, goesOn && !raid.arena); // (3v3 对抗 has no free camera)
     setState(won ? "won" : "dead");
     menus.show(won ? "won" : "dead");
     if (goesOn) {
@@ -1069,12 +1121,12 @@ function createRaidFlow(context, front) {
       accuracy: stats.shots ? stats.hits / stats.shots : null,
       held: won ? raid.rules.state.bounties.filter((bounty) => bounty.state === "extracted").length : raid.held,
       log: raid.log.slice(-8).map((entry) => ({ text: `${clock(entry.time)} ${entry.text}`, tone: entry.tone })),
-      // 3v3 对抗: the round score (ours first) where the bounty count stands, the rounds as the log
+      // 3v3 对抗: the rungs the squads reached (ours first) where the bounty count stands, their ladders as the log
       ...(raid.arena && {
         mode: "skirmish",
-        heldLabel: "回合比分",
-        heldText: [OWN, ...raid.roster.teams.filter((team) => team !== OWN)].map((team) => raid.rules.state.score[team] || 0).join(" : "),
-        log: roundChips(raid.rules, OWN),
+        heldLabel: "武器等级",
+        heldText: [OWN, ...raid.roster.teams.filter((team) => team !== OWN)].map((team) => ladderOf(raid.rules, team).step).join(" : "),
+        log: ladderChips(raid.rules, OWN),
       }),
     });
   }
@@ -1099,11 +1151,11 @@ function createRaidFlow(context, front) {
     raid.afterlife = false;
     stopSpectating();
     const net = raid.net;
-    // 3v3 对抗: dead for a round is not out of the match. Leaving now is: the tally closes, and the
-    // seat does not come back next round (the host's own is given up, a guest's goes to the AI).
-    const walkedOut = raid.roundDead;
+    // 3v3 对抗: dead is not out of the match. Leaving now is: the tally closes, and the seat is
+    // not put back (the host's own is given up, a guest's goes to the AI).
+    const walkedOut = raid.respawning;
     if (walkedOut) {
-      raid.roundDead = false;
+      raid.respawning = false;
       inventory.endMatch({ won: false, kills: context.combat.stats.kills });
       if (net?.host && !raid.rules.state.over) raid.rules.forfeit(PLAYER);
     }
@@ -1120,16 +1172,15 @@ function createRaidFlow(context, front) {
   // The match ended while this player watched (or sat on the debrief): the screen says how.
   function afterlifeOver() {
     const [won, report] = verdict(raid.rules.state.over);
-    // 3v3 对抗: this player sat out the last round; the match is theirs all the same
-    const sitting = raid.roundDead;
+    // 3v3 对抗: this player was waiting to be put back when it ended; the match is theirs all the same
+    const sitting = raid.respawning;
     if (sitting) {
-      raid.roundDead = false;
+      raid.respawning = false;
       inventory.endMatch({ won, kills: context.combat.stats.kills });
     }
     endAfterlife();
     debrief(won, report);
     if (won) setState("won");
-    else if (sitting) setState("dead"); // the defeat is news: this death had no screen of its own
     menus.show(won ? "won" : "dead");
   }
 
@@ -1190,6 +1241,9 @@ function createRaidFlow(context, front) {
     const intents = bots.update(dt) || {};
     net?.update(intents, false);
     rules.update(dt, intents);
+    // 3v3 对抗: a page that mirrors the rules and missed being put back (it was not listening) does it now.
+    if (raid.respawning && rules.mirror && rules.statusOf(PLAYER) === "up") respawn({ id: PLAYER, side: rules.sideOf(OWN) });
+    if (raid.respawning && !rules.state.over && Math.ceil(rules.respawnLeft(PLAYER)) !== raid.redeployShown) redeployCard();
     props.update(dt, rules.state, rules.view(OWN));
     throwables.update(dt);
     net?.flush();
@@ -1452,12 +1506,14 @@ function createRaidFlow(context, front) {
     }
     if (raid.downed) player.health = Math.min(player.health, 1);
     if (raid.arena) {
-      // 3v3 对抗: nobody is hurt outside a live round, nobody moves or fires before one.
-      player.invulnerable = rules.truce;
+      // 3v3 对抗: nobody is hurt before the match is live or just after being put back, nobody
+      // moves or fires before it.
+      player.invulnerable = rules.truce || rules.shielded(PLAYER);
       raid.frozen = rules.phase === "freeze";
       fence.update(dt);
-      // A page that mirrors the rules and missed a round's start (it was still loading) deals it now.
-      if (rules.mirror && rules.state.round.n !== raid.roundN) redeploy({ round: rules.state.round.n, sides: Object.fromEntries(raid.teams.map((team) => [team.id, rules.sideOf(team.id)])) });
+      // The squad's rung decides the gun in hand: a step up, or a mirror of the rules catching up.
+      const gun = rules.weaponOf(OWN);
+      if (gun !== raid.ladderGun && player.alive) takeGun(gun);
     }
 
     // Bots think, then the rules take everyone's intent for this frame at once.
@@ -1481,10 +1537,10 @@ function createRaidFlow(context, front) {
 
     if (!player.alive) {
       if (raid.arena && !equipmentMove) {
-        // 3v3 对抗: out for this round only, unless the match is decided or this player walked out of it.
+        // 3v3 对抗: dead until the rules put this player back, unless the match is decided or this player walked out of it.
         if (rules.state.over) conclude(...verdict(rules.state.over));
         else if (rules.left(PLAYER)) conclude(false, raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" });
-        else roundDeath();
+        else awaitRespawn();
         return false;
       }
       if (!equipmentMove) conclude(false, raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" });
@@ -1548,16 +1604,15 @@ function createRaidFlow(context, front) {
       },
     };
     if (raid.arena) {
-      // 3v3 对抗: the contract column is the round score and the head counts, the gate plate the
-      // countdown before a round, and the maps show the arena's limit instead of the doors.
-      const lap = state.round;
+      // 3v3 对抗: the contract column is both squads' place on the ladder, the gate plate the
+      // countdown before the match, and the maps show the arena's limit instead of the doors.
       Object.assign(hudState, {
-        hotAt: 30,
-        goal: skirmishGoal(rules, raid.roster, OWN, { downed: raid.downed }),
-        bounties: skirmishRows(rules, raid.roster, OWN),
+        hotAt: 60,
+        goal: skirmishGoal(rules, raid.roster, OWN),
+        bounties: [], // the score plate's two bars say where each squad is on the ladder
         bigLine: skirmishStatus(rules, raid.roster, clock(rules.timeLeft())),
         score: skirmishScore(rules, OWN),
-        gate: lap.phase === "freeze" ? { left: lap.left, total: raid.config.skirmish.freezeSeconds, label: `READY // 第 ${lap.n} 回合 · 预备` } : null,
+        gate: state.phase === "freeze" ? { left: state.left, total: raid.config.skirmish.freezeSeconds, label: "READY // 武器升级 · 预备" } : null,
         map: { ...hudState.map, gates: [], ring: raid.arena.ring },
       });
     }

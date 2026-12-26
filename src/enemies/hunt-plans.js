@@ -405,9 +405,8 @@ function sweepPoint(team, match, lead) {
 
 function skirmishPlan(enemy, team, state) {
   const { match, id } = enemy.hunt, { rules } = match;
-  const { down, reviver, rescue } = state;
   if (rules.truce) return go("ready", null, 0);
-  if (rescue) return reviver.id === id ? go("revive", down.body.pos, RESCUE_SPEED, { interact: "revive" }) : cover(enemy, down.body.pos);
+  // (nobody goes down in this mode: the dead are put back by the rules, there is no one to pick up)
   // The squad's bots lead themselves: a human in the squad goes where they like.
   const bots = match.roster.members(team.id).filter(m => m.body.hunt && !m.body.remote && rules.isUp(m.id));
   const point = bots.reduce((best, m) => !best || (POINT[m.archetype] ?? 0) < (POINT[best.archetype] ?? 0) ? m : best, null);

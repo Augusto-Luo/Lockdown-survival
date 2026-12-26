@@ -8,7 +8,7 @@ import { skirmishConfig } from "../src/match/skirmish-config.js";
 import { openArena, closeArena, skirmishSites } from "../src/raid/skirmish-arena.js";
 import { createHunterBots } from "../src/enemies/hunter-bots.js";
 import { createThrowables } from "../src/weapons/throwables.js";
-import { roundSeed } from "../src/net/sync.js";
+import { insertSquad } from "../src/enemies/hunt-deployment.js";
 
 export { closeArena };
 
@@ -25,27 +25,33 @@ export async function skirmishMatch(seed, arenaId, settings = {}) {
   const { level, physics } = context;
   const config = skirmishConfig({ arena: arenaId, ...settings });
   const sites = skirmishSites(arena, { gates: level.gates, shafts: level.shafts });
-  const roster = createRoster(), log = [], rounds = [];
+  const roster = createRoster(), log = [], steps = [];
   const slots = { alpha: ["sentinel", "vanguard", "vulture"], hounds: ["vanguard", "sentinel", "vulture"] };
   const teams = config.teams.map((team, index) => ({
     ...team, start: { ...arena.spawns[index], pos: arena.spawns[index].pos.clone() },
     members: slots[team.id].map((slot, i) => ({ id: `${team.id}-${i}`, slot, name: `${team.callsign}-${i + 1}` })),
   }));
   let bots = null, liveAt = 0;
-  const rules = createSkirmishRules({ roster, sites, config, emit(type, payload) {
+  const tally = { deaths: 0, back: 0, sides: [0, 0], guns: new Set() };
+  // What src/raid/raid.js does with the rules' events: a seat put back gets a new body at that end
+  // of the arena, a squad that stepped up holds the next gun.
+  const rules = createSkirmishRules({ roster, sites, config, rng: createRandom(seed + 77), emit(type, payload) {
     const event = { type, ...payload };
     log.push({ time: rules.state.time, ...event });
-    if (type === "round:start") {
-      for (const team of teams) {
-        const spawn = arena.spawns[payload.sides[team.id]];
-        team.start = { ...spawn, pos: spawn.pos.clone() };
-      }
-      context.throwables.reset();
-      bots.redeal(createRandom(roundSeed(seed, payload.round)));
-    }
-    if (type === "round:live") liveAt = rules.state.time;
-    if (type === "round:over") rounds.push({ n: payload.round, winner: payload.winner, reason: payload.reason, seconds: rules.state.time - liveAt });
     context.events.emit("bounty:event", event);
+    if (type === "ladder:live") liveAt = rules.state.time;
+    if (type === "hunter:dead") tally.deaths++;
+    if (type === "hunter:respawn") {
+      const end = arena.spawns[payload.side];
+      const body = bots.respawn(payload.id, insertSquad(physics, end.pos, 1, context.rng)[0], end.yaw);
+      tally.back++;
+      tally.sides[payload.side]++;
+      tally.guns.add(`${payload.team}:${body.weaponId}:${rules.weaponOf(payload.team)}`);
+    }
+    if (type === "ladder:up") {
+      bots.arm(payload.team, payload.weapon, payload.gift);
+      steps.push({ team: payload.team, level: payload.level, weapon: payload.weapon, gift: payload.gift, seconds: rules.state.time - liveAt });
+    }
   } });
   context.time = { t: 0 };
   context.raid = { roster };
@@ -66,7 +72,7 @@ export async function skirmishMatch(seed, arenaId, settings = {}) {
       if (!seen || busy || Math.hypot(seen.x - body.pos.x, seen.z - body.pos.z) > 1.5) watch.idle.set(entry.id, { x: body.pos.x, z: body.pos.z, t: 0 });
       else {
         seen.t += dt;
-        if (seen.t > watch.longestIdle) { watch.longestIdle = seen.t; watch.idleWho = `${entry.id} ${body.hunt?.plan} r${rules.state.round.n}`; }
+        if (seen.t > watch.longestIdle) { watch.longestIdle = seen.t; watch.idleWho = `${entry.id} ${body.hunt?.plan} t${rules.state.time.toFixed(0)}`; }
       }
     }
   }
@@ -83,14 +89,17 @@ export async function skirmishMatch(seed, arenaId, settings = {}) {
     watch.strayed = roster.hunters.reduce((sum, entry) => sum + (entry.body.hunt?.strayed || 0), 0);
     closeArena(physics);
   };
-  return { context, arena, rules, roster, teams, sites, config, log, rounds, bots, counts, step, watch, finish };
+  return { context, arena, rules, roster, teams, sites, config, log, steps, tally, bots, counts, step, watch, finish };
 }
 
-// One whole match, six bots. Returns what tests/skirmish-match.test.mjs and tests/skirmish-pace.mjs read.
+// One whole match, six bots. Returns what tests/skirmish-match.test.mjs reads.
 export async function simulateSkirmish(seed, arenaId, settings = {}, { dt = 0.05, limit = 60 * 40 } = {}) {
   const match = await skirmishMatch(seed, arenaId, settings);
   while (!match.rules.state.over && match.rules.state.time < limit) match.step(dt);
   match.finish();
-  const { rules, rounds, watch, arena } = match;
-  return { seed, arena: arena.id, over: rules.state.over, time: rules.state.time, rounds, watch, score: { ...rules.state.score }, counts: match.counts };
+  const { rules, steps, tally, watch, arena, roster } = match;
+  // every body still standing holds its squad's gun
+  const held = roster.hunters.filter((entry) => entry.body.alive).map((entry) => [entry.body.weaponId, rules.weaponOf(entry.team)]);
+  return { seed, arena: arena.id, over: rules.state.over, time: rules.state.time, steps, tally, held, watch, score: { ...rules.state.score },
+    levels: Object.fromEntries(match.teams.map((team) => [team.id, rules.levelOf(team.id)])), counts: match.counts };
 }

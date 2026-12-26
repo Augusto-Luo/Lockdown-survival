@@ -560,6 +560,7 @@
 .lb-sec > h3 b, .lb-team > h3 b { font: 700 15px/1.2 var(--ax-cjk); letter-spacing: 0.04em; }
 .lb-sec > h3 span, .lb-team > h3 span { margin-left: auto; font: 400 11px/1 var(--ax-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ax-muted); }
 .lb-note { font-size: 12px; line-height: 1.6; color: var(--ax-muted); text-wrap: pretty; }
+.lb p.lb-note-hot { padding: 8px 10px 8px 13px; background: var(--ax-raised); box-shadow: inset 3px 0 0 var(--ax-accent); color: var(--ax-text); }
 .lb-locked {
   padding: 9px 12px;
   border-left: 4px solid var(--ax-warn);

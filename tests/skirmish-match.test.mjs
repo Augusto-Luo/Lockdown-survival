@@ -1,10 +1,10 @@
 // 3v3 对抗 on the real map, six bots: both arenas open, the squads are put down at opposite ends,
-// rounds are fought out and mostly end with a squad wiped, nobody leaves the arena, and the world is
-// whole again afterwards. (tests/skirmish-rules.test.mjs has the rules on their own.)
+// a squad kills its way up the weapon ladder to the last gun, the dead are put back, nobody leaves
+// the arena, and the world is whole again afterwards. (tests/skirmish-rules.test.mjs has the rules on their own.)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { simulateSkirmish, skirmishWorld, closeArena } from "./skirmish-arena.mjs";
-import { SKIRMISH, roundCap } from "../src/match/skirmish-config.js";
+import { SKIRMISH } from "../src/match/skirmish-config.js";
 import { insideRing } from "../src/raid/skirmish-arena.js";
 import { behindGates } from "../src/match/gates.js";
 import { HALL, hallFrame } from "../src/world/bunker-rooms.js";
@@ -47,29 +47,46 @@ test("both arenas open on the map: two ends far apart, joined on foot, and the w
   }
 });
 
-test("six bots play whole matches in both arenas: rounds are fought out, nobody leaves, nobody stands idle", { timeout: 600_000 }, async () => {
+test("six bots play whole matches in both arenas: a squad climbs the ladder to the last gun, the dead come back, nobody leaves, nobody stands idle", { timeout: 600_000 }, async () => {
+  const last = SKIRMISH.ladder.length - 1;
   for (const id of ["bunker", "tower"]) {
-    const reasons = {}, wins = { alpha: 0, hounds: 0 };
-    let rounds = 0, outside = 0, strayed = 0, idle = 0;
+    const wins = { alpha: 0, hounds: 0 }, times = [];
+    let outside = 0, strayed = 0, idle = 0, away = 0, back = 0;
     for (const seed of [1, 2, 3]) {
       const result = await simulateSkirmish(seed, id);
-      assert.ok(result.over && ["rounds", "cap"].includes(result.over.reason), `${id} seed ${seed}: the match ends by the rounds (${JSON.stringify(result.over)})`);
-      assert.ok(result.rounds.length >= SKIRMISH.roundsToWin && result.rounds.length <= roundCap(SKIRMISH.roundsToWin), `${id} seed ${seed}: ${result.rounds.length} rounds`);
+      const tag = `${id} seed ${seed}`;
+      assert.ok(result.over && result.over.reason === "ladder", `${tag}: the match ends on the ladder (${JSON.stringify(result.over)})`);
       assert.deepEqual(result.counts, { hunters: 6, garrison: 0 }, "two squads of three and no garrison");
-      for (const round of result.rounds) {
-        reasons[round.reason] = (reasons[round.reason] || 0) + 1;
-        if (round.winner) wins[round.winner]++;
-        rounds++;
+      const winner = result.over.winner, loser = winner === "alpha" ? "hounds" : "alpha";
+      assert.equal(result.levels[winner], last, `${tag}: the winner was on the last gun`);
+      assert.equal(result.score[winner], SKIRMISH.ladder.length, `${tag}: one kill a gun`);
+      assert.equal(result.score[loser], result.levels[loser], `${tag}: the loser's rung is its kills`);
+      // every step is the next gun of that squad's ladder, with a grenade
+      const seen = { alpha: 0, hounds: 0 };
+      for (const step of result.steps) {
+        assert.equal(step.level, ++seen[step.team], `${tag}: ${step.team} goes up one rung at a time`);
+        assert.equal(step.weapon, SKIRMISH.ladder[step.level]);
+        assert.ok(SKIRMISH.gifts.includes(step.gift));
       }
+      // everybody who died before the end was put back, holding their squad's gun
+      assert.ok(result.tally.back >= result.tally.deaths - 3 && result.tally.back <= result.tally.deaths, `${tag}: ${result.tally.back} put back of ${result.tally.deaths} dead`);
+      for (const entry of result.tally.guns) {
+        const [, held, due] = entry.split(":");
+        assert.equal(held, due, `${tag}: put back with the squad's gun (${entry})`);
+      }
+      for (const [held, due] of result.held) assert.equal(held, due, `${tag}: the squads hold their guns at the end`);
+      wins[winner]++;
+      times.push(result.time);
       outside += result.watch.outside;
       strayed += result.watch.strayed;
       idle = Math.max(idle, result.watch.longestIdle);
+      back += result.tally.back;
+      away += Math.min(...result.tally.sides);
     }
-    console.log(`${id}: ${rounds} rounds, ${JSON.stringify(reasons)}, round wins ${JSON.stringify(wins)}, longest idle ${idle.toFixed(1)} s`);
+    console.log(`${id}: wins ${JSON.stringify(wins)}, match ${times.map((t) => `${Math.round(t)} s`).join(" / ")}, ${back} put back (${away} at the far end), longest idle ${idle.toFixed(1)} s`);
     assert.equal(outside, 0, `${id}: no body was ever outside the arena`);
     assert.equal(strayed, 0, `${id}: the safety net never had to put a body back`);
-    assert.ok((reasons.wipe || 0) / rounds >= 0.7, `${id}: most rounds end with a squad wiped (${JSON.stringify(reasons)})`);
-    assert.ok(wins.alpha > 0 && wins.hounds > 0, `${id}: both squads take rounds (${JSON.stringify(wins)})`);
+    assert.ok(Math.max(...times) < SKIRMISH.matchSeconds + SKIRMISH.freezeSeconds, `${id}: decided before the clock runs out`);
     assert.ok(idle < 20, `${id}: no bot stands still with nothing to do for long (${idle.toFixed(1)} s)`);
   }
 });

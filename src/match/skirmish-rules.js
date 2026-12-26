@@ -1,43 +1,45 @@
-// 3v3 对抗: the round-based mode as a state machine. Pure logic like bounty-rules.js, and it answers
-// to the same names, so the raid (src/raid/raid.js), the bots, the netplay link and the HUD drive it
-// the way they drive a bounty match. Safe to import from Node unit tests.
+// 3v3 对抗: the weapon-ladder mode as a state machine. Pure logic like bounty-rules.js, and it
+// answers to the same names, so the raid (src/raid/raid.js), the bots, the netplay link and the HUD
+// drive it the way they drive a bounty match. Safe to import from Node unit tests.
 //
-// A round, in order:
-//   freeze  everyone stands at their squad's spawn for `freezeSeconds`; nobody can be hurt
-//   live    the fight. It ends when one squad has nobody standing, or when the round clock runs out
-//   result  the result stays up for `resultSeconds`; nobody can be hurt
-// then the next round is dealt (`round:start`: every page puts its own player back, the host its
-// bots) with the squads on swapped sides. First squad to `roundsToWin` rounds takes the match.
+// The match, in order:
+//   freeze  everyone stands at their squad's end for `freezeSeconds`; nobody can be hurt
+//   live    the fight, until a squad kills with the last gun of the ladder or the clock runs out
+//
+// The ladder is the squad's, not the player's: every `killsPerLevel` kills by anyone in a squad
+// put the whole squad on the next gun (`ladder:up`: every page re-arms the bodies it owns, tops
+// their supplies up and hands each one the grenade the rules drew). There is no going down: a
+// hunter out of health is dead at once and is put back `respawnSeconds` later at an end of the
+// arena (`hunter:respawn`), unhurtable for `shieldSeconds`. A death always counts for the other
+// squad, whatever caused it; only walking out of the match (forfeit) does not.
 //
 // What is left of a bounty match's state is there and inert (no elites, no items, the gate sealed
 // for good), so nothing that reads a bounty view needs to know which mode it is in.
 import { GARRISON } from "./teams.js";
-import { skirmishConfig } from "./skirmish-config.js";
+import { ladderDef, skirmishConfig } from "./skirmish-config.js";
 
-const UP = "up", DOWNED = "downed", DEAD = "dead";
-const FREEZE = "freeze", LIVE = "live", RESULT = "result";
+const UP = "up", DEAD = "dead";
+const FREEZE = "freeze", LIVE = "live";
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const near = (a, b, range, height = 2.6) => flat(a, b) <= range && Math.abs((a.y || 0) - (b.y || 0)) <= height;
 const copy = (pos) => ({ x: pos.x, y: pos.y || 0, z: pos.z });
 const short = (value) => Math.round(value * 100) / 100;
 
-// How much fight a combatant has left, for the count at time-out: health plus armour.
-const bodyVitals = (combatant) => Math.max(0, combatant.body?.hp ?? combatant.body?.health ?? 0) + Math.max(0, combatant.body?.armorDurability || 0);
-
-// sites: { lair: { pos, label }, gates: [...] }   (the lair is only a name for the arena's middle)
-// emit(type, payload): as in bounty-rules.js. `round:start`, `round:live`, `round:over` are new.
-// vitals(combatant): health + armour of one combatant; the raid supplies its own player's.
-export function createSkirmishRules({ roster, sites, config = skirmishConfig(), emit = () => {}, mirror = false, vitals = bodyVitals }) {
-  const rounds = config.skirmish;
-  const status = new Map(); // combatant id -> { state, bleed, grace, revived, hold }
-  const gone = new Set(); // hunters who left the match: dead in every round from then on
+// sites: { lair: { pos, label }, gates: [...], arena?: { spawns: [{ pos }, { pos }] } }
+//        (the lair is only a name for the arena's middle; the spawns are the arena's two ends)
+// emit(type, payload): as in bounty-rules.js. `ladder:live`, `ladder:up`, `hunter:respawn` are this mode's.
+// rng: draws the grenade a step up the ladder hands out (the referee's page draws; mirrors are told).
+export function createSkirmishRules({ roster, sites, config = skirmishConfig(), emit = () => {}, mirror = false, rng = Math.random }) {
+  const tune = config.skirmish, ladder = tune.ladder, top = ladder.length - 1;
+  const status = new Map(); // combatant id -> { state, respawn, shield }
+  const gone = new Set(); // hunters who left the match: dead from then on, never put back
   const order = config.teams.map((team) => team.id);
   const state = {
     time: 0,
-    over: null, // { winner: team id | null, reason: "rounds" | "cap" | ..., score }
-    round: { n: 1, phase: FREEZE, left: rounds.freezeSeconds, clock: rounds.roundSeconds, winner: null, reason: null },
-    score: Object.fromEntries(order.map((team) => [team, 0])),
-    history: [], // [{ n, winner, reason }]
+    over: null, // { winner: team id | null, reason: "ladder" | "timeout" | "forfeit" | ..., score }
+    phase: FREEZE,
+    left: tune.freezeSeconds, // of the freeze, then of the match's clock
+    ladder: Object.fromEntries(order.map((team) => [team, { level: 0, kills: 0 }])), // kills: on this rung
+    score: Object.fromEntries(order.map((team) => [team, 0])), // kills in all
     // The bounty fields, inert.
     boss: { pos: copy(sites.lair.pos), label: sites.lair.label, alive: false },
     elites: [],
@@ -48,141 +50,95 @@ export function createSkirmishRules({ roster, sites, config = skirmishConfig(), 
     perks: new Map(),
     extractions: [],
     extracting: new Map(),
-    wiped: new Set(), // squads with nobody left this round
+    wiped: new Set(),
   };
 
   const of = (id) => {
-    if (!status.has(id)) status.set(id, { state: UP, bleed: 0, grace: 0, revived: 0, hold: null });
+    if (!status.has(id)) status.set(id, { state: UP, respawn: 0, shield: 0 });
     return status.get(id);
   };
-  const posOf = (combatant) => combatant.body.pos;
   const hunter = (id) => {
     const combatant = roster.get(id);
     return combatant && combatant.kind !== GARRISON ? combatant : null;
   };
   const teamName = (team) => config.teams.find((entry) => entry.id === team)?.name || team;
   const broadcast = (type, payload) => emit(type, { ...payload, broadcast: true });
-  const standing = (team) => roster.members(team).filter((member) => of(member.id).state === UP);
-  const scoreLine = () => order.map((team) => `${teamName(team)} ${state.score[team] || 0}`).join(" : ");
+  const rival = (team) => order.find((id) => id !== team) || null;
+  const scoreLine = () => order.map((team) => `${teamName(team)} ${state.ladder[team].level + 1}`).join(" : ");
+  const totals = () => ({ ...state.score });
 
-  // Which end of the arena a squad starts this round on: 0 or 1, swapped every round.
-  const sideOf = (team, n = state.round.n) => (Math.max(0, order.indexOf(team)) + n - 1) % 2;
+  // The end of the arena a squad starts at: 0 or 1, the same all match.
+  const sideOf = (team) => Math.max(0, order.indexOf(team)) % 2;
+
+  // Where somebody comes back: their squad's own end, unless rivals are standing on it and the
+  // other end is clearer.
+  function endFor(combatant) {
+    const home = sideOf(combatant.team), ends = sites.arena?.spawns;
+    if (!ends || ends.length < 2) return home;
+    const rivals = roster.hunters.filter((other) => other.team !== combatant.team && of(other.id).state === UP);
+    if (!rivals.length) return home;
+    const clear = ends.map((end) => Math.min(...rivals.map((other) => flat(end.pos, other.body.pos))));
+    const away = 1 - home;
+    return clear[home] >= tune.spawn.clear || clear[home] >= clear[away] ? home : away;
+  }
 
   function finish(winner, reason) {
     if (state.over) return;
-    state.over = { winner, reason, score: { ...state.score } };
+    state.over = { winner, reason, score: totals(), levels: Object.fromEntries(order.map((team) => [team, state.ladder[team].level])) };
     emit("match:over", { ...state.over });
   }
 
-  const REASON = { wipe: "全歼对手", timeout: "时间到 · 人数占优", vitals: "时间到 · 状态占优", draw: "平局 · 不计分" };
-
-  // The live round is decided: a point for the winner (none for a drawn round), then either the
-  // match is over or the result stays up until the next round is dealt.
-  function endRound(winner, reason) {
-    const round = state.round;
-    if (round.phase !== LIVE || state.over) return;
-    Object.assign(round, { phase: RESULT, left: rounds.resultSeconds, winner, reason });
-    if (winner) state.score[winner] = (state.score[winner] || 0) + 1;
-    state.history.push({ n: round.n, winner, reason });
-    for (const entry of status.values()) entry.hold = null;
-    broadcast("round:over", {
-      round: round.n, winner, reason, score: { ...state.score },
-      text: `第 ${round.n} 回合 · ${winner ? `${teamName(winner)}胜` : "平局"} · ${REASON[reason] || reason} · ${scoreLine()}`,
+  // A kill for `team`: a step up the ladder once the rung has its kills, the match on the last rung.
+  function credit(team) {
+    const rung = state.ladder[team];
+    if (!rung || state.over) return;
+    state.score[team]++;
+    if (++rung.kills < tune.killsPerLevel) return;
+    if (rung.level >= top) return finish(team, "ladder");
+    rung.level++;
+    rung.kills = 0;
+    const gift = tune.gifts[Math.min(tune.gifts.length - 1, Math.floor(rng() * tune.gifts.length))];
+    const gun = ladderDef(rung.level, ladder);
+    broadcast("ladder:up", {
+      team, level: rung.level, weapon: gun.id, gift,
+      text: `${teamName(team)}升级 · ${gun.name} · ${rung.level + 1}/${ladder.length}${rung.level === top ? " · 最后一把" : ""}`,
     });
-    if (winner && state.score[winner] >= rounds.roundsToWin) return finish(winner, "rounds");
-    if (round.n >= rounds.cap) {
-      const [first, second] = [...order].sort((a, b) => state.score[b] - state.score[a]);
-      finish(state.score[first] > state.score[second] ? first : null, "cap");
-    }
-  }
-
-  // One squad with nobody standing loses the round; both at once is a drawn round.
-  function judge() {
-    if (state.round.phase !== LIVE) return;
-    const left = order.filter((team) => roster.members(team).some((member) => of(member.id).state !== DEAD));
-    if (left.length === order.length) return;
-    endRound(left.length === 1 ? left[0] : null, left.length === 1 ? "wipe" : "draw");
-  }
-
-  // The round clock ran out: the squad with more members standing takes it, then the one with more
-  // health and armour left between them; else nobody does.
-  function timeUp() {
-    const count = order.map((team) => standing(team).length);
-    if (count[0] !== count[1]) return endRound(order[count[0] > count[1] ? 0 : 1], "timeout");
-    const total = order.map((team) => standing(team).reduce((sum, member) => sum + vitals(member), 0));
-    if (Math.abs(total[0] - total[1]) > rounds.vitalsMargin) return endRound(order[total[0] > total[1] ? 0 : 1], "vitals");
-    endRound(null, "draw");
   }
 
   function kill(id, cause, headshot = false) {
     const entry = of(id);
     if (entry.state === DEAD) return;
-    entry.state = DEAD;
-    entry.hold = null;
     const combatant = roster.get(id);
-    emit("hunter:dead", { id, team: combatant.team, cause, ...(headshot && { headshot }) });
-    // Downed mates have nobody left to pick them up.
-    const mates = roster.mates(id);
-    if (!mates.some((mate) => of(mate.id).state === UP)) {
-      for (const mate of mates) if (of(mate.id).state === DOWNED) kill(mate.id, "bleed");
-    }
-    if (roster.members(combatant.team).every((member) => of(member.id).state === DEAD)) state.wiped.add(combatant.team);
-    judge();
+    entry.state = DEAD;
+    entry.shield = 0;
+    entry.respawn = gone.has(id) ? 0 : tune.respawnSeconds;
+    emit("hunter:dead", { id, team: combatant.team, cause, seconds: entry.respawn, ...(headshot && { headshot }) });
+    if (cause !== "left") credit(rival(combatant.team));
   }
 
-  // Everyone back on their feet for the next round, except whoever left the match.
-  function deal(n) {
-    Object.assign(state.round, { n, phase: FREEZE, left: rounds.freezeSeconds, clock: rounds.roundSeconds, winner: null, reason: null });
-    state.wiped.clear();
-    for (const combatant of roster.hunters) {
-      Object.assign(of(combatant.id), { state: gone.has(combatant.id) ? DEAD : UP, bleed: 0, grace: 0, revived: 0, hold: null });
-    }
-    for (const team of order) if (roster.members(team).every((member) => of(member.id).state === DEAD)) state.wiped.add(team);
-    emit("round:start", { round: n, sides: Object.fromEntries(order.map((team) => [team, sideOf(team, n)])), seconds: rounds.freezeSeconds, score: { ...state.score } });
+  // The clock ran out: the squad further up the ladder has it, then the one with more kills on
+  // its rung; else nobody does.
+  function timeUp() {
+    const [a, b] = order, one = state.ladder[a], two = state.ladder[b];
+    const lead = one.level !== two.level ? one.level - two.level : one.kills - two.kills;
+    finish(lead > 0 ? a : lead < 0 ? b : null, "timeout");
   }
 
-  const holdLabel = (kind, target) => `救起 ${roster.get(target)?.name || ""}`;
-
-  // The one thing an interact press does here: pick a downed squadmate up.
-  function action(combatant) {
-    if (state.round.phase !== LIVE) return null;
-    const pos = posOf(combatant), { downed } = config;
-    for (const mate of roster.mates(combatant.id)) {
-      if (of(mate.id).state === DOWNED && near(pos, posOf(mate), downed.reviveRange))
-        return { kind: "revive", target: mate.id, seconds: downed.reviveSeconds, label: holdLabel("revive", mate.id) };
-    }
-    return null;
-  }
-
-  function interact(combatant, entry, wants, dt) {
-    const next = wants ? action(combatant) : null;
-    if (!next) {
-      entry.hold = null;
-      return;
-    }
-    if (!entry.hold || entry.hold.kind !== next.kind || entry.hold.target !== next.target) entry.hold = { ...next, t: 0 };
-    entry.hold.t += dt;
-    if (entry.hold.t < entry.hold.seconds) return;
-    const done = entry.hold, target = of(done.target);
-    entry.hold = null;
-    target.state = UP;
-    target.revived++;
-    target.bleed = 0;
-    emit("hunter:revived", { id: done.target, by: combatant.id, team: combatant.team, health: config.downed.reviveHealth });
+  // A squad whose every member has walked out hands the match to the other one.
+  function deserted() {
+    if (state.phase !== LIVE || state.over) return;
+    const left = order.filter((team) => roster.members(team).some((member) => !gone.has(member.id)));
+    if (left.length === 1) finish(left[0], "forfeit");
+    else if (!left.length) finish(null, "forfeit");
   }
 
   // A mirror between two snapshots: nothing is decided, the clocks on screen just keep running.
   function coast(dt) {
     state.time += dt;
-    const round = state.round;
-    round.left = Math.max(0, round.left - dt);
-    if (round.phase === LIVE) round.clock = round.left;
+    state.left = Math.max(0, state.left - dt);
     for (const entry of status.values()) {
-      if (entry.state === DOWNED) {
-        entry.grace = Math.max(0, entry.grace - dt);
-        entry.bleed = Math.max(0, entry.bleed - dt);
-      }
-      if (entry.hold) entry.hold.t = Math.min(entry.hold.seconds, entry.hold.t + dt);
+      entry.respawn = Math.max(0, entry.respawn - dt);
+      entry.shield = Math.max(0, entry.shield - dt);
     }
   }
 
@@ -201,11 +157,17 @@ export function createSkirmishRules({ roster, sites, config = skirmishConfig(), 
     perkValue: () => 0,
     sideOf,
     scoreLine,
-    // This hunter walked out of the match: no later round brings them back.
+    // The squad's rung and the gun that goes with it.
+    levelOf: (team) => state.ladder[team]?.level || 0,
+    weaponOf: (team) => ladder[state.ladder[team]?.level || 0],
+    // This hunter walked out of the match: nothing brings them back.
     left: (id) => gone.has(id),
-    // True whenever nobody may be hurt: before a round goes live and after it is decided.
-    get truce() { return state.round.phase !== LIVE; },
-    get phase() { return state.round.phase; },
+    // Seconds until a dead hunter is put back (0: up, or gone for good), and of protection after it.
+    respawnLeft: (id) => (of(id).state === DEAD ? Math.max(0, of(id).respawn) : 0),
+    shielded: (id) => of(id).state === UP && of(id).shield > 0,
+    // True while nobody at all may be hurt: before the match goes live.
+    get truce() { return state.phase !== LIVE; },
+    get phase() { return state.phase; },
 
     // What `team` knows: everything, there is nothing hidden in a skirmish.
     view() {
@@ -216,86 +178,58 @@ export function createSkirmishRules({ roster, sites, config = skirmishConfig(), 
         bounties: [],
         extraction: null,
         extracting: [],
-        round: state.round,
+        ladder: state.ladder,
         score: state.score,
       };
     },
 
-    // A hunter's health just reached zero. Returns "downed" or "dead", as in a bounty match.
+    // A hunter's health just reached zero: "dead", always (there is no going down here).
     lethal(id, { cause = "combat", headshot = false } = {}) {
       const combatant = hunter(id);
       if (mirror) return of(id).state; // the host decides; its event says what happened
       if (!combatant || state.over) return DEAD;
-      const entry = of(id);
-      if (entry.state === DEAD) return DEAD;
-      const mateStanding = roster.mates(id).some((mate) => of(mate.id).state === UP);
-      if (entry.state === DOWNED) {
-        if (entry.grace > 0) return DOWNED;
-        kill(id, cause, headshot);
-        return DEAD;
-      }
-      if (entry.revived >= config.downed.revives || !mateStanding) {
-        kill(id, cause, headshot);
-        return DEAD;
-      }
-      entry.state = DOWNED;
-      entry.bleed = config.downed.bleedSeconds;
-      entry.grace = config.downed.grace;
-      entry.hold = null;
-      emit("hunter:downed", { id, team: combatant.team, cause, seconds: entry.bleed });
-      return DOWNED;
+      if (state.phase === LIVE) kill(id, cause, headshot);
+      return of(id).state;
     },
 
     eliteKilled() {},
     bossKilled() {},
 
-    // intents: { [combatant id]: { interact: boolean } } — a held interact key, or a bot's wish.
-    update(dt, intents = {}) {
+    update(dt) {
       if (state.over || !(dt > 0)) return;
       if (mirror) return coast(dt);
       state.time += dt;
-      const round = state.round;
-      round.left -= dt;
-      if (round.phase === FREEZE) {
-        if (round.left > 0) return;
-        Object.assign(round, { phase: LIVE, left: rounds.roundSeconds, clock: rounds.roundSeconds });
-        broadcast("round:live", { round: round.n, seconds: rounds.roundSeconds, text: `第 ${round.n} 回合 · 交战开始` });
-        return judge(); // a squad that has all left the match loses at once
+      state.left -= dt;
+      if (state.phase === FREEZE) {
+        if (state.left > 0) return;
+        Object.assign(state, { phase: LIVE, left: tune.matchSeconds });
+        broadcast("ladder:live", { seconds: tune.matchSeconds, text: `交战开始 · 每击杀 ${tune.killsPerLevel} 人全队换下一把武器` });
+        return deserted(); // a squad that has all left the match loses at once
       }
-      if (round.phase === RESULT) {
-        if (round.left <= 0) deal(round.n + 1);
-        return;
-      }
-      round.clock = Math.max(0, round.left);
       for (const combatant of roster.hunters) {
         const entry = of(combatant.id);
-        if (entry.state === DOWNED) {
-          entry.grace = Math.max(0, entry.grace - dt);
-          const helper = roster.mates(combatant.id).some((mate) => of(mate.id).hold?.kind === "revive" && of(mate.id).hold.target === combatant.id);
-          if (!helper) entry.bleed -= dt; // the clock stops while a mate is working on them
-          if (entry.bleed <= 0) kill(combatant.id, "bleed");
-        }
-        if (round.phase !== LIVE) return;
-        if (entry.state !== UP) continue;
-        interact(combatant, entry, Boolean(intents[combatant.id]?.interact), dt);
+        if (entry.state === DEAD) {
+          if (gone.has(combatant.id)) continue;
+          entry.respawn -= dt;
+          if (entry.respawn > 0) continue;
+          Object.assign(entry, { state: UP, respawn: 0, shield: tune.shieldSeconds });
+          emit("hunter:respawn", { id: combatant.id, team: combatant.team, side: endFor(combatant), seconds: tune.shieldSeconds });
+        } else if (entry.shield > 0) entry.shield = Math.max(0, entry.shield - dt);
       }
-      if (round.phase === LIVE && round.left <= 0) timeUp();
+      if (state.left <= 0) timeUp();
     },
 
-    // For the HUD prompt: what interact does here, and how far along a hold is.
-    prompt(id) {
-      const combatant = hunter(id), entry = of(id);
-      if (!combatant || entry.state !== UP || state.over || state.round.phase !== LIVE) return null;
-      if (entry.hold) return { ...entry.hold, progress: Math.min(1, entry.hold.t / entry.hold.seconds) };
-      const next = action(combatant);
-      return next ? { ...next, progress: 0 } : null;
-    },
+    // Nothing to hold a key on in a skirmish.
+    prompt: () => null,
 
-    // A hunter is out of the match for good without being shot: dead now and in every later round.
+    // A hunter is out of the match for good without being shot: dead now, and not put back.
     forfeit(id) {
       if (mirror || state.over || !hunter(id)) return;
       gone.add(id);
-      kill(id, "left");
+      const entry = of(id);
+      if (entry.state === DEAD) entry.respawn = 0;
+      else kill(id, "left");
+      deserted();
     },
 
     // The match is called off from outside the rules. Nobody wins.
@@ -304,44 +238,38 @@ export function createSkirmishRules({ roster, sites, config = skirmishConfig(), 
     },
 
     snapshot() {
-      const round = state.round;
       return {
         mode: "skirmish",
         time: short(state.time),
         over: state.over,
-        round: [round.n, round.phase, short(round.left), short(round.clock), round.winner, round.reason],
+        phase: [state.phase, short(state.left)],
+        ladder: order.map((team) => [state.ladder[team].level, state.ladder[team].kills]),
         score: order.map((team) => state.score[team] || 0),
-        history: state.history.map((entry) => [entry.n, entry.winner, entry.reason]),
-        wiped: [...state.wiped],
         gone: [...gone],
-        status: [...status].map(([id, entry]) => [id, entry.state, short(entry.bleed), short(entry.grace), entry.revived,
-          entry.hold ? [entry.hold.kind, entry.hold.target, entry.hold.seconds, short(entry.hold.t)] : null]),
+        status: [...status].map(([id, entry]) => [id, entry.state, short(entry.respawn), short(entry.shield)]),
       };
     },
 
     restore(snap) {
       state.time = snap.time;
       state.over = snap.over || null;
-      const [n, phase, left, clock, winner, reason] = snap.round;
-      Object.assign(state.round, { n, phase, left, clock, winner, reason });
-      order.forEach((team, index) => { state.score[team] = snap.score[index] || 0; });
-      state.history = snap.history.map(([round, won, why]) => ({ n: round, winner: won, reason: why }));
-      state.wiped.clear();
-      for (const team of snap.wiped) state.wiped.add(team);
+      [state.phase, state.left] = snap.phase;
+      order.forEach((team, index) => {
+        const [level, kills] = snap.ladder[index] || [0, 0];
+        Object.assign(state.ladder[team], { level, kills });
+        state.score[team] = snap.score[index] || 0;
+      });
       gone.clear();
       for (const id of snap.gone) gone.add(id);
       status.clear();
-      for (const [id, entryState, bleed, grace, revived, hold] of snap.status) {
-        status.set(id, { state: entryState, bleed, grace, revived,
-          hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: holdLabel(hold[0], hold[1]) } : null });
-      }
+      for (const [id, entryState, respawn, shield] of snap.status) status.set(id, { state: entryState, respawn, shield });
     },
 
-    // The round clock: full while everyone is frozen, stopped once the round is decided.
-    timeLeft: () => (state.round.phase === FREEZE ? rounds.roundSeconds : Math.max(0, state.round.clock)),
-    graceLeft: (id) => of(id).grace,
-    bleedLeft: (id) => (of(id).state === DOWNED ? Math.max(0, of(id).bleed) : 0),
-    revivesLeft: (id) => Math.max(0, config.downed.revives - of(id).revived),
+    // The match's clock: full while everyone is frozen.
+    timeLeft: () => (state.phase === FREEZE ? tune.matchSeconds : Math.max(0, state.left)),
+    graceLeft: () => 0,
+    bleedLeft: () => 0,
+    revivesLeft: () => 0,
   };
   return rules;
 }

@@ -91,8 +91,9 @@ export function resolveDistantShot(enemy, target, rng, baseDamage) {
   return true;
 }
 
-export const HUNTER_ROUND = { wstr: 32, magnum: 30, longshot: 42, bully: 9, m77: 14 };
-export const HUNTER_BURST = { bully: 4, m77: 3 };
+// (twin_tap, b33 and zeus are only ever in a bot's hands on the 3v3 ladder, src/match/skirmish-config.js)
+export const HUNTER_ROUND = { wstr: 32, magnum: 30, longshot: 42, bully: 9, m77: 14, twin_tap: 20, b33: 15, zeus: 50 };
+export const HUNTER_BURST = { bully: 4, m77: 3, twin_tap: 2, b33: 3 };
 
 // Fire discipline against the garrison. Keep short bursts for patrols. A
 // shield carrier draws sustained, steadier fire until it goes down. These

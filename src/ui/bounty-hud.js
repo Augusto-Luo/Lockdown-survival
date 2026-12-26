@@ -41,6 +41,10 @@ export function createBountyHud(context) {
       <div class="bh-score" data-bh="score" hidden>
         <span class="bh-score-k" data-bh="score-k"></span>
         <p class="bh-score-line"><b data-bh="score-a"></b><i data-bh="score-an">0</i><u>:</u><i data-bh="score-bn">0</i><b data-bh="score-b"></b></p>
+        <div class="bh-ladder" data-bh="ladder" hidden>
+          <p data-side="a"><span data-bh="ladder-ag"></span><em><i data-bh="ladder-af"></i></em></p>
+          <p data-side="b"><span data-bh="ladder-bg"></span><em><i data-bh="ladder-bf"></i></em></p>
+        </div>
       </div>
       <div class="bh-row"><em>目标</em><p class="bh-goal" data-bh="goal"></p></div>
       <ul class="bh-bounties" data-bh="bounties"></ul>
@@ -306,7 +310,8 @@ export function createBountyHud(context) {
     // state: { timeLeft, hotAt? (seconds left at which the clock turns red: 120), kills, goal, bounties: [{ id, name, text, tone }], mates: [{ name, note, health, state }],
     //          down: { left, max, text } | null, bigLine, perks: [{ id, name, line }], throwable: { name, count, other },
     //          flash: 0..1, gate: { left, total, label? } | null   (label: another countdown uses the same plate),
-    //          score: { kicker, teams: [{ name, wins, own }, { name, wins, own }] } | null   (3v3 对抗: the round score),
+    //          score: { kicker, teams: [{ name, wins, own, of?, progress?, gun? }, …two] } | null   (3v3 对抗: the rung each
+    //                   squad is on; with `of` a bar per squad, `of` rungs long, filled to `progress`, named by `gun`),
     //          map: { lair, elites, gates, gateState, items, exit, bounties, mates: [{ pos, state }], ring? } }
     update(dt, state) {
       pulse = (pulse + dt) % 6;
@@ -327,6 +332,16 @@ export function createBountyHud(context) {
         set("score-an", String(a.wins));
         set("score-bn", String(b.wins));
         set("score-own", a.own ? "a" : b.own ? "b" : "", (value) => { field("score").dataset.own = value; });
+        set("ladder-on", a.of ? String(a.of) : "", (value) => {
+          field("ladder").hidden = !value;
+          field("ladder").style.setProperty("--n", value || "1");
+        });
+        if (a.of) {
+          for (const [side, team] of [["a", a], ["b", b]]) {
+            set(`ladder-${side}g`, `${team.own ? "本队" : "对手"} · ${team.gun} · ${team.wins}/${team.of}`);
+            set(`ladder-${side}f`, String(Math.round((team.progress || 0) * 1000)), (value) => { field(`ladder-${side}f`).style.width = `${value / 10}%`; });
+          }
+        }
       }
       if (bounties.children.length !== state.bounties.length) {
         bounties.replaceChildren(...state.bounties.map(() => {

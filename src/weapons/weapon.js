@@ -310,6 +310,51 @@ async function createWeapon(context) {
         k.slot = 0;
         refreshVisibility();
       },
+      // 3v3 对抗 (src/match/skirmish-rules.js): the guns of the ladder are built ahead of time, so
+      // that taking the next one in hand does not wait on a download.
+      async preload(ids) {
+        for (const id of ids) {
+          const def = ARSENAL.find((d) => d.id === id);
+          if (!def || slots.some((s) => s.def.id === id)) continue;
+          const model = await ensureModel(def);
+          if (slots.some((s) => s.def.id === id)) continue;
+          slots.push(createSlot(model));
+          refreshVisibility();
+        }
+      },
+      // The gun in hand is taken away and `id` comes up in its place: one gun carried, its
+      // magazine full, `reserve` rounds spare. With `draw` it is lowered and raised like a switch;
+      // without, it is simply there (the player is being put back on their feet).
+      async issue(Me, reserve = null, draw = !0) {
+        const def = ARSENAL.find((d) => d.id === Me);
+        if (!def) return !1;
+        let slot = slots.find((s) => s.def.id === Me);
+        if (!slot) {
+          const model = await ensureModel(def);
+          slot = slots.find((s) => s.def.id === Me);
+          if (!slot) slots.push((slot = createSlot(model)));
+        }
+        slot.ammo = def.magSize;
+        slot.reserve = reserve ?? def.reserve;
+        dropCharge();
+        this.interrupt();
+        k.burstQueue = 0;
+        k.autoReload = -1;
+        if (draw && e.visible && k.carry[k.slot] !== Me) {
+          k.switch = { t: 0, to: 0, duration: def.switchTime, swapped: !1, issue: Me };
+          cur().flash.visible = !1;
+        } else {
+          cancelAim();
+          k.switch = null;
+          k.primary = Me;
+          k.carry = [Me, null];
+          k.slot = 0;
+          k.boltLocked = !1;
+          refreshVisibility();
+        }
+        context.events.emit("weapon:switch", { slot: 0, weapon: Me });
+        return !0;
+      },
       async equip(Me) {
         const def = ARSENAL.find((d) => d.id === Me);
         if (!def) return;
@@ -775,6 +820,8 @@ async function createWeapon(context) {
       if (!sw.swapped && sw.t >= 0.21) {
         cancelAim();
         ((cur().root.visible = !1),
+          // (an issued gun replaces what was carried: see issue())
+          sw.issue && ((k.primary = sw.issue), (k.carry = [sw.issue, null])),
           (k.slot = sw.to),
           (cur().root.visible = !0),
           (cur().mag.visible = !0),

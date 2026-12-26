@@ -189,7 +189,7 @@ function createFront(context, { loadWorld }) {
     const crew = squad.seats.map((seat) => (seat.player ? room.players[seat.player]?.name : BOUNTY.archetypes[seat.bot.archetype].name)).filter(Boolean);
     const gates = gateDoorCentres();
     if (room.settings.mode === "skirmish") {
-      // 3v3 对抗: the arena and the rounds; the gates are on the card as the doors that stay shut
+      // 3v3 对抗: the arena and the ladder; the gates are on the card as the doors that stay shut
       const brief = skirmishBrief(room.settings);
       return {
         squad: { callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) },
@@ -241,10 +241,10 @@ function createFront(context, { loadWorld }) {
     if (session.client) return matchSetup(session.room, session.me);
     const { room } = applyAction(createRoom(), { type: "join", by: "solo", name: "测试" });
     const setup = matchSetup(room, "solo");
-    // ?mode=skirmish (&arena=bunker|tower &rounds=2|3|4): the throwaway room plays 3v3 对抗
+    // ?mode=skirmish (&arena=bunker|tower &kills=1|2|3): the throwaway room plays 3v3 对抗
     // (unknown values fall back to the defaults, src/match/skirmish-config.js).
-    const { mode, arena, rounds } = context.params;
-    if (mode === "skirmish") Object.assign(setup.settings, { mode, ...(arena && { arena }), ...(rounds && { roundsToWin: Number(rounds) }) });
+    const { mode, arena, kills } = context.params;
+    if (mode === "skirmish") Object.assign(setup.settings, { mode, ...(arena && { arena }), ...(kills && { killsPerLevel: Number(kills) }) });
     return setup;
   }
 
@@ -267,7 +267,7 @@ function createFront(context, { loadWorld }) {
       if (line) {
         line.dataset.bounty ??= line.textContent;
         const brief = setup?.settings?.mode === "skirmish" ? skirmishBrief(setup.settings) : null;
-        line.textContent = brief ? `${brief.arenaName} · 歼灭对方小队 · 先取 ${brief.rounds} 回合 // 按 M 查看战场` : line.dataset.bounty;
+        line.textContent = brief ? `${brief.arenaName} · 击杀升级武器 · ${brief.guns.length} 把打完获胜 // 按 M 查看战场` : line.dataset.bounty;
       }
       menus.locationCard(true);
       setTimeout(() => menus.locationCard(false), 3600);
@@ -374,9 +374,9 @@ function createFront(context, { loadWorld }) {
   // (The admin door only opens this way where any passphrase does: never put a real one in an address.)
   if (context.params.lobby) {
     const entered = login(context.params.name || "测试员", context.params.lobby === "admin" ? "admin" : "player", "local-test");
-    // ?lobby=admin&mode=skirmish (&arena= &rounds=): the room opens on those settings (the reducer checks them).
-    const { mode, arena, rounds } = context.params;
-    if (mode && context.params.lobby === "admin") Promise.resolve(entered).then(() => session.send({ type: "setSettings", mode, ...(arena && { arena }), ...(rounds && { roundsToWin: Number(rounds) }) }));
+    // ?lobby=admin&mode=skirmish (&arena= &kills=): the room opens on those settings (the reducer checks them).
+    const { mode, arena, kills } = context.params;
+    if (mode && context.params.lobby === "admin") Promise.resolve(entered).then(() => session.send({ type: "setSettings", mode, ...(arena && { arena }), ...(kills && { killsPerLevel: Number(kills) }) }));
   }
   return front;
 }

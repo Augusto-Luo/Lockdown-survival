@@ -37,16 +37,39 @@ export function insertSquad(physics, center, count, rng) {
   return spots;
 }
 
-function equip(enemy, role) {
-  applyEnemyDifficulty(enemy, role.profile);
-  const kit = kitDef(role.kit), armor = itemDef(kit.armor);
-  enemy.issuedWeapon = ARSENAL.find(def => def.id === kit.primary);
+// The gun a hunter body holds and fires: the kit's, or in 3v3 对抗 the squad's rung of the ladder.
+export function armHunter(enemy, weaponId) {
+  const def = ARSENAL.find(entry => entry.id === weaponId);
+  if (!def) return;
+  enemy.issuedWeapon = def;
+  enemy.weaponId = def.id;
+  enemy.setWeapon?.(def.id);
+  enemy.reloadLeft = 0;
+  if (enemy.hunt) Object.assign(enemy.hunt, { magRounds: 0, rounds: 0, winding: false });
+}
+
+// A kit's supplies as a bot carries them: medicine, armour kits, grenades.
+function supply(enemy, kit) {
   enemy.medical = kit.supplies.filter(item => item.id === "bandage" || item.id === "medkit").flatMap(item =>
     Array.from({ length: item.qty }, () => item.id));
   // The rest of the kit a bot can use: armour kits between fights, grenades in them.
   const count = id => kit.supplies.filter(item => item.id === id).reduce((sum, item) => sum + item.qty, 0);
   enemy.repairs = count("armor_kit");
   enemy.grenades = { flashbang: count("flashbang"), frag: count("frag") };
+}
+// 3v3 对抗, a step up the ladder: the kit's supplies again, and the grenade that came with the step.
+export function resupplyHunter(enemy, kitId, gift = null) {
+  const kept = enemy.grenades || { flashbang: 0, frag: 0 };
+  supply(enemy, kitDef(kitId));
+  for (const kind of ["flashbang", "frag"]) enemy.grenades[kind] = Math.max(enemy.grenades[kind], kept[kind]);
+  if (gift && gift in enemy.grenades) enemy.grenades[gift]++;
+}
+
+function equip(enemy, role) {
+  applyEnemyDifficulty(enemy, role.profile);
+  const kit = kitDef(role.kit), armor = itemDef(kit.armor);
+  enemy.issuedWeapon = ARSENAL.find(def => def.id === kit.primary);
+  supply(enemy, kit);
   enemy.weaponId = kit.primary;
   enemy.setWeapon?.(kit.primary);
   enemy.maxArmor = enemy.armorDurability = armor.durability;
@@ -61,6 +84,25 @@ function drawPatrol(mix, rng) {
   let roll = rng() * mix.reduce((sum, [, weight]) => sum + weight, 0);
   for (const [id, weight] of mix) if ((roll -= weight) < 0) return id;
   return mix[0][0];
+}
+
+// One seat's body: put down at `pos`, wearing the seat's kit. In 3v3 对抗 the gun is the squad's
+// rung of the ladder, whatever the kit issues.
+export function deployHunter(context, match, team, member, pos, yaw) {
+  const enemy = context.enemies.spawn("hound", pos, { yaw });
+  if (!enemy) throw new Error("Hound pool exhausted during deployment");
+  enemy.markedUntil = 0;
+  enemy.blindUntil = 0;
+  const archetype = member.slot;
+  // A seat may carry its own kit (the room lets bots and stand-ins pick one).
+  const role = match.config.archetypes[archetype];
+  equip(enemy, member.kit ? { ...role, kit: member.kit } : role);
+  enemy.kitId = member.kit || role.kit;
+  if (match.arena && match.rules.weaponOf) armHunter(enemy, match.rules.weaponOf(team.id));
+  enemy.callsign = member.name;
+  // `character` is the class a human picked for this seat: the body wears it (human-shells.js).
+  enemy.hunter = { id: member.id, team: team.id, archetype, character: member.character || null };
+  return enemy;
 }
 
 export function deployHunt(context, match, teams, register) {
@@ -81,15 +123,7 @@ export function deployHunt(context, match, teams, register) {
     const spots = insertSquad(physics, team.start.pos, seats.length, rng);
     if (match.shared) team.spot = spots[team.members.findIndex(member => member.slot === "player")] || null;
     for (const member of bots) {
-      const pos = spots[seats.indexOf(member)];
-      const enemy = spawn(pos, { yaw: team.start.yaw });
-      const archetype = member.slot;
-      // A seat may carry its own kit (the room lets bots and stand-ins pick one).
-      const role = config.archetypes[archetype];
-      equip(enemy, member.kit ? { ...role, kit: member.kit } : role);
-      enemy.callsign = member.name;
-      // `character` is the class a human picked for this seat: the body wears it (human-shells.js).
-      enemy.hunter = { id: member.id, team: team.id, archetype, character: member.character || null };
+      const enemy = deployHunter(context, match, team, member, spots[seats.indexOf(member)], team.start.yaw);
       // `human`: the room player whose seat this is, when a real one plays it from another page.
       register(roster.add({ ...enemy.hunter, kind: "bot", name: member.name, body: enemy, human: member.human || null }));
     }
