@@ -29,7 +29,9 @@ What it opens or bridges (game coordinates, y up):
         a rail on its west and south edges: the door is 3.3 m wide but only 0.6 m of it faced the bridge
   2 B07 ground stair top (78-80, 8.5, -21..-19): the same notch and handrail trim
   3 corridor court door -> west scaffold deck (36-38.7, 8.5-9.21, 43.3-46.9): the first deck plate
-      becomes a landing at 8.52 and a ramp up to 9.21; closing rail moved to the landing's north end
+      becomes a landing at 8.52 and a ramp up to 9.21
+      the landing runs on north as a second ramp between B08b's wall and the tower's west leg, up to
+      the next scaffold deck (35.1-36.9, 9.21, 39.7): the west run is one walk from end to end
   4 south-east corner (73.7-75.2, 9.21, 50.1-50.9): the east deck's end rail and the south deck's
       rail in front of it are opened, the south rail keeps a stub to the corner standard
   5 new gangway from the east scaffold deck to the tower deck's north half (63.5-67.0, 9.23, 25-26)
@@ -114,6 +116,16 @@ RAMP_DROP = {
                  ("bar", (36.605, 10.205, 44.49), (38.065, 10.205, 44.115))],
     "脚手架_挡脚板": [("bar", (38.01, 9.285, 44.13), (38.61, 9.285, 46.50), 0.16)],
     "脚手架_灯带": [("bar", (38.00, 9.33, 44.13), (38.60, 9.33, 46.51), 0.08)],
+}
+# 3b: the landing's north ramp. Edges from the landing up to the next deck: along the wall, and along the
+# tower's west leg (body-high clearance to the leg starts at x 36.83 at z 40.5, 37.23 at z 42)
+LINK_WALL = [(35.93, 43.40), (35.80, 42.93), (35.42, 41.20), (35.10, 39.78)]
+LINK_LEG = [(37.81, 42.93), (37.22, 42.45), (36.66, 41.20), (36.78, 39.36)]
+LINK_RAIL = [(37.66, 42.97), (37.30, 42.50), (37.02, 41.90), (36.81, 41.10), (36.79, 39.38)]   # hugs the leg
+LINK_DROP = {
+    "脚手架_护栏": [("bar", (35.405, 9.705, 39.745), (36.865, 9.705, 39.375)),
+                 ("bar", (35.405, 10.205, 39.745), (36.865, 10.205, 39.375))],
+    "脚手架_腹杆": [("bar", (35.505, 9.205, 39.73), (36.105, 9.205, 42.09))],     # shin-high over the ramp
 }
 # 4: south-east corner
 CORNER_DROP = {
@@ -430,7 +442,7 @@ def apply(log=_log):
     # ---------------------------------------------------------------- 3-5 scaffold kit
     kit = {o.name[len(KIT):]: o for o in bpy.data.objects if o.name.startswith(KIT) and o.type == "MESH"}
     first_run = not any(o.get(TAG) for o in kit.values())
-    for group, rules in (("ramp", RAMP_DROP), ("corner", CORNER_DROP), ("gangway", GANG_DROP)):
+    for group, rules in (("ramp", RAMP_DROP), ("link", LINK_DROP), ("corner", CORNER_DROP), ("gangway", GANG_DROP)):
         for role, picks in rules.items():
             o = kit.get(role)
             if o is None:
@@ -501,15 +513,36 @@ def apply(log=_log):
     rail_t = width - 0.15
     for h in (0.5, 1.0):
         bar(mesh["rail"], P(-RAMP_LANDING, rail_t, RAMP_LOW + h), P(-0.06, rail_t, RAMP_LOW + h), 0.05, M["orange"])
-        bar(mesh["rail"], P(-RAMP_LANDING, -RAMP_WALL + 0.04, RAMP_LOW + h), P(-RAMP_LANDING, rail_t, RAMP_LOW + h), 0.05, M["orange"])
         bar(mesh["rail"], P(0.06, rail_t, RAMP_LOW + h), P(length - 0.06, rail_t, DECK_Y + h), 0.05, M["orange"])
-    for t in (rail_t, 0.15):
+    for t in (rail_t,):
         bar(mesh["post"], P(-RAMP_LANDING, t, RAMP_LOW - 0.06), P(-RAMP_LANDING, t, RAMP_LOW + 1.0), 0.05, M["black"])
     for s in (-RAMP_LANDING + 0.05, -0.04):          # transoms carrying the landing
         bar(mesh["web"], P(s, 0.15, RAMP_LOW - 0.085), P(s, rail_t, RAMP_LOW - 0.085), 0.05, M["steel"])
     for t in (0.15, rail_t):                          # ledgers under the landing and the ramp
         bar(mesh["web"], P(-RAMP_LANDING, t, RAMP_LOW - 0.085), P(0, t, RAMP_LOW - 0.085), 0.05, M["steel"])
         bar(mesh["web"], P(0, t, RAMP_LOW - 0.085), P(length, t, DECK_Y - 0.085), 0.05, M["steel"])
+
+    # 3b north ramp: three quads between the two edges, height by the distance along the walk
+    mid = [(np.array(a) + np.array(b)) / 2 for a, b in zip(LINK_WALL, LINK_LEG)]
+    run = np.concatenate([[0.0], np.cumsum([np.linalg.norm(b - a) for a, b in zip(mid, mid[1:])])])
+    rise = [RAMP_LOW + (DECK_Y - RAMP_LOW) * float(r / run[-1]) for r in run]
+    at = lambda p, y: (p[0], y, p[1])
+    last = len(mid) - 2
+    for i in range(last + 1):
+        slab(mesh["deck"], [at(LINK_WALL[i + 1], rise[i + 1]), at(LINK_WALL[i], rise[i]), at(LINK_LEG[i], rise[i]),
+                            at(LINK_LEG[i + 1], rise[i + 1])], 0.06, M["graphite"],
+             skip=((1,) if i == 0 else (1, 3) if i < last else (1,)))
+        for edge, inset in ((LINK_WALL, 0.12), (LINK_LEG, -0.06)):      # ledgers under both edges
+            bar(mesh["web"], (edge[i][0] + inset, rise[i] - 0.085, edge[i][1]),
+                (edge[i + 1][0] + inset, rise[i + 1] - 0.085, edge[i + 1][1]), 0.05, M["steel"])
+    # rail on the leg's side, in short runs: a slanted bar collides as the box round it
+    zs = [m[1] for m in mid]
+    height = lambda p: float(np.interp(-p[1], [-z for z in zs], rise))
+    for a, b in zip(LINK_RAIL, LINK_RAIL[1:]):
+        for h in (0.5, 1.0):
+            bar(mesh["rail"], at(a, height(a) + h), at(b, height(b) + h), 0.05, M["orange"])
+    for p in LINK_RAIL[1:4]:
+        bar(mesh["post"], at(p, height(p) - 0.06), at(p, height(p) + 1.0), 0.05, M["black"])
 
     # 4 south-east corner: the south rail keeps a stub up to the east deck's rail line
     bar(mesh["rail"], CORNER_STUB[0], CORNER_STUB[1], 0.05, M["orange"])

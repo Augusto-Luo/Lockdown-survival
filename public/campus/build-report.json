@@ -1,6 +1,6 @@
 {
   "pipeline": "tools/map/export_runtime.py (delta on legacy-runtime)",
-  "sourceSHA256": "c46767309c8cdc43be792061639bd09b05c46e208b47cae2fa2fe879fef2e286",
+  "sourceSHA256": "e056707479425c6412a256732b3dc76dce68792faf4980b18e8c275f16087a59",
   "legacySourceSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277",
   "legacyModelSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
   "runtimeAdaptation": {
@@ -8,7 +8,7 @@
     "script": "tools/map/export_runtime.py",
     "reason": "Full campus restored around the Lockdown play polygon; perimeter walls removed; underground stadium joined; Marathon-style restyle of the play area.",
     "upstreamGLBSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
-    "modelSHA256": "9f7b20bf55f30c682189d74abc8b892462fb72b1e2b9e9955ac1f12110a55d17",
+    "modelSHA256": "a5401a0c00190a9e4cf5487f516072e23f6a2c08f1662f97e0cefc67f988fa13",
     "legacy": {
       "id": "r05-east-ladder-clearance-v1",
       "script": "scripts/adapt-upperdeck.py",
@@ -51,15 +51,15 @@
     "contained": 962
   },
   "buriedUnderGroundSheet": {
-    "legacyTriangles": 32256,
+    "legacyTriangles": 32255,
     "freshTriangles": 15509,
     "freshObjectsGone": 0,
     "freshObjectsTrimmed": 78,
     "floorTriangles": 12494,
     "underTheSheet": 90753,
     "nearAPlaceToStand": 42690,
-    "inSight": 298,
-    "rays": 19246282,
+    "inSight": 299,
+    "rays": 19246251,
     "sealedFloorTriangles": 0
   },
   "keptLegacyObjects": 2799,
@@ -67,10 +67,10 @@
   "freshObjects": 6922,
   "freshTreeInstances": 259,
   "legacyTrianglesCut": 441751,
-  "collisionBoxes": 27614,
-  "floorTriangleCount": 77141,
-  "ceilingTriangleCount": 18841,
+  "collisionBoxes": 27618,
+  "floorTriangleCount": 77161,
+  "ceilingTriangleCount": 18861,
   "shelters": 62,
-  "bytes": 66698616,
-  "modelSHA256": "9f7b20bf55f30c682189d74abc8b892462fb72b1e2b9e9955ac1f12110a55d17"
+  "bytes": 66712688,
+  "modelSHA256": "a5401a0c00190a9e4cf5487f516072e23f6a2c08f1662f97e0cefc67f988fa13"
 }
