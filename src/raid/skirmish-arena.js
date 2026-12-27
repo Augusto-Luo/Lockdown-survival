@@ -9,7 +9,8 @@
 //     fence         the same ring when a fence stands on it (tower), else null (the bunker's walls do it)
 //     contains(pos) true inside the arena: bots are never sent, routed or left anywhere else
 //     centre        a walkable spot in the middle
-//     spawns        [{ pos, yaw }, { pos, yaw }] the two ends; the squads swap them every round
+//     spawns        [{ pos, yaw }, { pos, yaw }, ...] the two squads' starts first; the tower court
+//                   goes on with every other place of its floors somebody can come back at
 //     points        walkable spots the bots sweep when they have lost the other squad
 //     box           where a spectator's free camera may be
 //   }
@@ -192,26 +193,96 @@ function bunkerArena(def, physics, gates) {
   };
 }
 
-function towerArena(def, physics, gates) {
+// Places a squad can be put down on one floor, spread over it: the roomy spots first (a scaffold
+// run is too narrow for three), each `apart` metres or more from the others, joined to `anchor`.
+// Farthest first, so the same floor gives the same places on every page.
+function floorSites(physics, nodes, { limit, apart, anchor, roomy }) {
+  const cell = 3, reach = 3.5, bins = new Map(), binOf = (x, z) => `${Math.floor(x / reach)},${Math.floor(z / reach)}`;
+  for (const node of nodes) {
+    const key = binOf(node.x, node.z);
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(node);
+  }
+  const room = (node) => {
+    let count = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+      for (const other of bins.get(binOf(node.x + dx * reach, node.z + dz * reach)) || [])
+        if (Math.abs(other.y - node.y) < 0.45 && Math.hypot(other.x - node.x, other.z - node.z) <= reach) count++;
+    return count;
+  };
+  // one node a cell, the one with the most floor around it
+  const cells = new Map();
+  for (const node of nodes) {
+    const key = `${Math.round(node.x / cell)},${Math.round(node.z / cell)},${Math.round(node.y)}`;
+    const space = room(node);
+    if (space < roomy) continue;
+    const held = cells.get(key);
+    if (!held || space > held.space) cells.set(key, { node, space });
+  }
+  const open = [...cells.values()].map((entry) => ({ ...entry, far: flat(entry.node, anchor) }));
+  const sites = [];
+  for (let tries = 0; open.length && sites.length < limit && tries < 48; tries++) {
+    let pick = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].far > open[pick].far) pick = i;
+    const [{ node, far }] = open.splice(pick, 1);
+    if (sites.length && far < apart) break;
+    const pos = vec(node);
+    if (!physics.nav.canReach(anchor, pos) || !isSafeGroundPoint(physics, pos) || !squadFits(physics, pos)) continue;
+    sites.push(pos);
+    for (const entry of open) entry.far = Math.min(entry.far, flat(entry.node, pos));
+  }
+  return sites;
+}
+
+// The two squads' starts out of the floors' sites: each squad's floor is drawn, then two places
+// `apart` metres or more from each other and joined on foot, out of each other's sight where that
+// can be had. A floor with nothing to offer (or nothing far enough from the other squad) gives way
+// to the best two places the arena has.
+function drawStarts(physics, floors, rng, apart) {
+  const stocked = floors.filter((floor) => floor.sites.length);
+  if (!stocked.length) return null;
+  const draw = () => stocked[Math.min(stocked.length - 1, Math.floor(rng() * stocked.length))];
+  const first = draw(), second = draw(), eye = (pos) => new Vector3(pos.x, pos.y + 1.6, pos.z);
+  const far = [], hidden = [];
+  for (const a of first.sites) for (const b of second.sites) {
+    if (a === b || flat(a, b) < apart || !physics.nav.canReach(a, b)) continue;
+    far.push([a, b]);
+    if (!physics.lineOfSight(eye(a), eye(b))) hidden.push([a, b]);
+  }
+  const from = hidden.length ? hidden : far;
+  if (from.length) return from[Math.min(from.length - 1, Math.floor(rng() * from.length))];
+  const all = stocked.flatMap((floor) => floor.sites).map((pos) => ({ pos, cost: 0 }));
+  return pairSpawns(physics, all, all, apart);
+}
+
+function towerArena(def, physics, gates, rng) {
   const tune = SKIRMISH.spawn, nav = physics.nav;
   const ring = def.ring.map(([x, z]) => ({ x, z }));
   const contains = (pos) => insideRing(ring, pos.x, pos.z) && !behindGates(gates, pos);
   nav.setFence(contains);
   const middle = { x: ring.reduce((sum, corner) => sum + corner.x, 0) / ring.length, z: ring.reduce((sum, corner) => sum + corner.z, 0) / ring.length };
-  // Street level, clear of the fence: the yard's own ground, not a pad's roof or a gantry.
-  const ground = mainComponent(nav.nodes.filter((node) => !node.out && node.y > -1.5 && node.y < 1.6 &&
-    edgeDistance(ring, node.x, node.z) >= tune.edge));
+  const level = (floor) => (node) => !node.out && node.y > floor.y[0] && node.y < floor.y[1] && edgeDistance(ring, node.x, node.z) >= tune.edge;
+  // Street level, clear of the fence: the court's own ground, not a deck or a gangway.
+  const [street, ...above] = def.floors;
+  const ground = mainComponent(nav.nodes.filter(level(street)));
   if (!ground.length) throw new Error("skirmish: the tower arena has no walkable ground");
   const centre = vec(ground.reduce((best, node) => (flat(node, middle) < flat(best, middle) ? node : best)));
-  const ends = def.spawnHints.map(([x, z]) => candidates(physics,
-    ground.filter((node) => Math.hypot(node.x - x, node.z - z) < tune.band), (node) => Math.hypot(node.x - x, node.z - z), { anchor: centre }));
-  const pair = pairSpawns(physics, ends[0], ends[1], tune.apart);
+  // Every floor's places: the street's, and whatever of the decks is joined to it by a stair.
+  const floors = [{ ...street, nodes: ground }, ...above.map((floor) => ({ ...floor, nodes: nav.nodes.filter(level(floor)) }))]
+    .map((floor) => ({ id: floor.id, sites: floorSites(physics, floor.nodes, { limit: floor.sites, apart: floor.apart, anchor: centre, roomy: tune.roomy }) }));
+  const pair = drawStarts(physics, floors, rng, tune.apart);
   if (!pair) throw new Error("skirmish: no two squad spawns in the tower arena");
+  // The two starts first (a squad's own end), then every other place somebody can come back at.
+  const floorOf = (pos) => floors.find((floor) => floor.sites.includes(pos))?.id || street.id;
+  const rest = floors.flatMap((floor) => floor.sites).filter((pos) => !pair.includes(pos));
   const xs = ring.map((corner) => corner.x), zs = ring.map((corner) => corner.z);
   return {
     // every gate is shut and the arena is all above them: the hall is never on screen
     ...def, ring, fence: ring, cull: "hall", contains, centre,
-    spawns: pair.map((pos, index) => ({ pos, yaw: outlook(physics, pos, pair[1 - index]) })),
+    spawns: [
+      ...pair.map((pos, index) => ({ pos, yaw: outlook(physics, pos, pair[1 - index]), floor: floorOf(pos) })),
+      ...rest.map((pos) => ({ pos, yaw: outlook(physics, pos, centre), floor: floorOf(pos) })),
+    ],
     points: sweepPoints(physics, centre, ring, contains),
     box: { minX: Math.min(...xs) - 6, maxX: Math.max(...xs) + 6, minZ: Math.min(...zs) - 6, maxZ: Math.max(...zs) + 6, minY: -2, maxY: 42 },
   };
@@ -219,12 +290,13 @@ function towerArena(def, physics, gates) {
 
 // Reads the arena off the level and closes the world around it: the nav mesh stops at its limit,
 // and a fenced arena also stops every moving body there (src/world/campus-physics.js setFence).
-// Deterministic: every page of a networked match builds the same arena.
-export function openArena(id, { physics, gates = [] }) {
+// Deterministic: every page of a networked match builds the same arena. `rng` is the match's own
+// stream (the tower court draws each squad's floor and start from it).
+export function openArena(id, { physics, gates = [], rng = Math.random }) {
   const def = arenaDef(id);
   physics.nav.build?.();
   try {
-    const arena = def.id === "tower" ? towerArena(def, physics, gates) : bunkerArena(def, physics, gates);
+    const arena = def.id === "tower" ? towerArena(def, physics, gates, rng) : bunkerArena(def, physics, gates);
     physics.setFence?.(arena.fence);
     return arena;
   } catch (error) {

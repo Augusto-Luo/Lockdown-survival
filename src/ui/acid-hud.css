@@ -751,6 +751,52 @@
 .bh-down-bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / 30 - 2px), #131415 calc(100% / 30 - 2px) calc(100% / 30)); }
 .bh-down-card::after { content: ""; height: 8px; background: var(--ax-tape); background-size: 22.6px 100%; }
 
+/* =====================================================================  redeploy  */
+/* 3v3 对抗: the dead player lies on their side until the rules put them back. A plate stamped low
+   in the view counts the wait; the crosshair and the weapon's readouts are gone with the weapon. */
+/* (clear of the radio line under it) */
+.bh-redeploy { position: absolute; inset: 0; display: grid; place-items: end center; padding-bottom: 212px; pointer-events: none; }
+.bh-redeploy[hidden] { display: none; }
+.hud:has(.bh-redeploy:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at center, rgba(11, 12, 13, 0) 30%, rgba(11, 12, 13, 0.78) 100%);
+}
+.hud:has(.bh-redeploy:not([hidden])) :is(.h-cross, .h-hit, .h-charge, .h-ammo, .h-vitals, .bh-ab) { visibility: hidden; }
+.bh-re-card {
+  display: grid;
+  width: 360px;
+  background: #131415;
+  box-shadow: 0 0 0 1px rgba(233, 233, 228, 0.16);
+  animation: ax-print-down 0.22s var(--ax-ease-shutter) backwards;
+}
+.bh-re-card header { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px 7px; background: var(--ax-paper, #e9e9e4); }
+.bh-re-card header .bh-k { font-weight: 700; color: var(--ax-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-re-main { display: grid; grid-template-columns: auto auto 1fr; align-items: end; gap: 0 4px; padding: 14px 14px 10px; }
+.bh-re-main b {
+  min-width: 0.62em;
+  font: 900 76px/0.74 var(--ax-display);
+  letter-spacing: -0.02em;
+  color: var(--ax-accent);
+  text-align: right;
+  -webkit-mask: radial-gradient(circle at 3px 3px, #000 2.6px, transparent 3.1px) 0 0 / 6px 6px;
+  mask: radial-gradient(circle at 3px 3px, #000 2.6px, transparent 3.1px) 0 0 / 6px 6px;
+}
+.bh-re-main i { font: 900 30px/0.8 var(--ax-display); font-style: normal; color: var(--ax-accent); opacity: 0.7; }
+.bh-re-main p { display: grid; gap: 5px; margin: 0 0 0 14px; padding-left: 12px; box-shadow: inset 2px 0 0 var(--ax-accent); }
+.bh-re-main p .bh-k { color: var(--ax-accent); }
+.bh-re-main em { font: 700 14px/1.3 var(--ax-cjk); font-style: normal; letter-spacing: 0.02em; color: #fff; }
+.bh-re-bar { position: relative; height: 12px; margin: 0 14px 10px; overflow: hidden; background: var(--axh-well); }
+.bh-re-bar i { display: block; height: 100%; width: 0; background: var(--ax-accent); }
+.bh-re-bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 3px), #131415 calc(10% - 3px) 10%); }
+.bh-re-card footer { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; font: 600 11px/1 var(--ax-cjk); letter-spacing: 0.04em; color: rgba(233, 233, 228, 0.62); }
+.bh-re-card footer span:first-child { margin-right: auto; }
+.bh-re-card footer kbd { padding: 3px 5px 2px; background: rgba(233, 233, 228, 0.14); font: 700 10px/1 var(--ax-mono, monospace); color: #fff; }
+.bh-re-card::after { content: ""; height: 8px; background: var(--ax-tape); background-size: 22.6px 100%; }
+@media (prefers-reduced-motion: reduce) { .bh-re-card { animation: none; } }
+
 /* =====================================================================  sector map  */
 .bh-big { background: rgba(8, 9, 10, 0.72); }
 .bh-big-frame { border: 0; background: var(--ax-deep); box-shadow: 0 0 0 1px var(--ax-line-2); animation: ax-print-down 0.2s var(--ax-ease-shutter) backwards; }

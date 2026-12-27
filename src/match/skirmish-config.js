@@ -30,18 +30,21 @@ export const SKIRMISH = {
   gifts: ["frag", "flashbang"],
 
   // Arenas. `ring`: [x, z] corners, a convex polygon (the fence slides bodies along its edges).
-  // The bunker has no ring: its walls and the eight shut gates are the limit, and its spawns are
-  // read off the hall at run time (src/raid/skirmish-arena.js), never written down here.
+  // The bunker has no ring: its walls and the eight shut gates are the limit. Nobody's spawn is
+  // written down here: they are read off the level at run time (src/raid/skirmish-arena.js).
   arenas: {
     bunker: { id: "bunker", name: "地下掩体", code: "BUNKER HALL", line: "地下大厅 · 八道闸门全程封闭" },
     tower: {
-      id: "tower", name: "信号塔区", code: "RELAY YARD", line: "信号阵列场 · 中继塔 · 环廊高台",
-      // The array yard (W1) out to the far kerb of the central avenue, so the relay tower and the
-      // avenue's cover are in: the west edge is the cliff the map ends on, the north and south
-      // edges are the yard's own, the east edge is the avenue's east kerb.
-      ring: [[-109.8, -76.1], [-21.3, -97.0], [-1.7, 2.9], [-86.2, 23.1]],
-      // Where a squad is put down: the yard's north-west and south-east corners.
-      spawnHints: [[-88, -62], [-22, -8]],
+      id: "tower", name: "中继塔工地", code: "RELAY WORKS", line: "二教围院 · 中继塔 · 脚手架平台",
+      // The relay tower (E2, at about x 51, z 30) and the three wings that stand round its court:
+      // B08b to the west, B08 to the south, B08c to the east, the street in front of them to the
+      // north. Drawn on the campus grid (13 degrees off the compass); the west edge leaves the
+      // ground stair and the last metres of the cloud ladder in, the others run 4-6 m outside the
+      // wings' far faces.
+      ring: [[8.6, 10.3], [88.4, -8.6], [106.1, 66.4], [26.3, 85.2]],
+      // The floors a squad is put down on: the street ("1 楼") and the deck level ("2 楼": the
+      // tower's deck, the scaffold decks, the cloud ladder), by height above the map's datum.
+      floors: [{ id: "ground", y: [-1.5, 1.6], sites: 5, apart: 24 }, { id: "deck", y: [7.5, 10.6], sites: 4, apart: 14 }],
     },
   },
   arenaDefault: "bunker",
@@ -51,8 +54,10 @@ export const SKIRMISH = {
   // shaftReach / shaftMargin: how far from a gate the bunker arena's shafts and corridors are
   // looked for, and the room left around them (the surface batches over them stay drawn).
   // clear: somebody comes back at their squad's own end unless a rival stands this close to it
-  // and the other end is clearer.
-  spawn: { edge: 4, apart: 45, band: 16, shaftReach: 30, shaftMargin: 8, clear: 18 },
+  // and the other end is clearer; in an arena with more than two places to come back at (the
+  // tower court's floors) at any of them that no rival stands this close to.
+  // roomy: nav nodes within 3.5 m on the same level before a spot is tried as a squad's place.
+  spawn: { edge: 4, apart: 45, band: 16, shaftReach: 30, shaftMargin: 8, clear: 18, roomy: 26 },
 };
 
 export const arenaDef = (id) => SKIRMISH.arenas[id] || SKIRMISH.arenas[SKIRMISH.arenaDefault];

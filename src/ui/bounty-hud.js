@@ -74,6 +74,17 @@ export function createBountyHud(context) {
         <span class="bh-down-bar"><i data-bh="down-bar"></i></span>
       </div>
     </div>
+    <div class="bh-redeploy" hidden>
+      <div class="bh-re-card">
+        <header><span class="bh-k">KIA // 阵亡</span><span class="bh-k" data-bh="re-line"></span></header>
+        <div class="bh-re-main">
+          <b data-bh="re-clock">5</b><i data-bh="re-tenth">.0</i>
+          <p><span class="bh-k">REDEPLOY // 重新部署</span><em data-bh="re-gun"></em></p>
+        </div>
+        <span class="bh-re-bar"><i data-bh="re-bar"></i></span>
+        <footer><span>对局仍在进行 · 结束后结算</span><kbd>ESC</kbd><span>暂停 / 离开</span></footer>
+      </div>
+    </div>
     <div class="bh-big" hidden><div class="bh-big-frame"><canvas width="1100" height="1206"></canvas>
       <header><span class="mx-k">SECTOR FOLD // 战区态势</span><b data-bh="big-line"></b></header>
       <footer><span><i class="k-elite"></i>精英据点</span><span><i class="k-gate"></i>地堡闸门</span><span><i class="k-key"></i>密钥</span><span><i class="k-lair"></i>Boss</span><span><i class="k-exit"></i>本队撤离点</span><span><i class="k-bounty"></i>赏金</span><span class="sk"><i class="k-arena"></i>战场边界</span><span class="all"><i class="k-mate"></i>队友</span><span class="all"><kbd>M</kbd> 关闭</span></footer></div></div>
@@ -83,6 +94,7 @@ export function createBountyHud(context) {
   const mini = root.querySelector(".bh-map canvas"), big = root.querySelector(".bh-big canvas");
   const bigPanel = root.querySelector(".bh-big"), cast = root.querySelector(".bh-cast"), down = root.querySelector(".bh-down");
   const castText = cast.querySelector("b"), mates = field("mates"), bounties = field("bounties");
+  const redeploy = root.querySelector(".bh-redeploy");
   const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), perks = field("perks"), thrown = field("throw"), jump = field("jump");
   const image = new Image();
   let imageReady = false;
@@ -298,6 +310,7 @@ export function createBountyHud(context) {
       castLeft = 0;
       cast.classList.remove("on");
       down.hidden = true;
+      redeploy.hidden = true;
       gate.hidden = true;
       thrown.classList.add("empty");
       flash.style.opacity = "0";
@@ -310,6 +323,7 @@ export function createBountyHud(context) {
     // state: { timeLeft, hotAt? (seconds left at which the clock turns red: 120), kills, goal, bounties: [{ id, name, text, tone }], mates: [{ name, note, health, state }],
     //          down: { left, max, text } | null, bigLine, perks: [{ id, name, line }], throwable: { name, count, other },
     //          flash: 0..1, gate: { left, total, label? } | null   (label: another countdown uses the same plate),
+    //          redeploy: { left, total, gun, line } | null   (3v3 对抗: dead, seconds until put back, the gun the squad is on),
     //          score: { kicker, teams: [{ name, wins, own, of?, progress?, gun? }, …two] } | null   (3v3 对抗: the rung each
     //                   squad is on; with `of` a bar per squad, `of` rungs long, filled to `progress`, named by `gun`),
     //          map: { lair, elites, gates, gateState, items, exit, bounties, mates: [{ pos, state }], ring? } }
@@ -410,6 +424,16 @@ export function createBountyHud(context) {
         });
         set(`m${index}-grade`, mate.armorGrade || 0, (value) => { row.dataset.grade = String(value); });
       });
+      set("re-on", state.redeploy ? "1" : "", (value) => { redeploy.hidden = !value; });
+      if (state.redeploy) {
+        const left = Math.max(0, state.redeploy.left), tenths = Math.ceil(left * 10);
+        set("re-clock", String(Math.floor(tenths / 10)));
+        set("re-tenth", `.${tenths % 10}`);
+        set("re-gun", `小队当前武器 · ${state.redeploy.gun}`);
+        set("re-line", state.redeploy.line || "");
+        // ten lamps, lit one by one as the wait runs out
+        set("re-bar", Math.min(10, Math.floor((1 - left / state.redeploy.total) * 10 + 1e-6)), (value) => { field("re-bar").style.width = `${value * 10}%`; });
+      }
       set("down-on", state.down ? "1" : "", (value) => { down.hidden = !value; });
       if (state.down) {
         set("down-clock", String(Math.ceil(state.down.left)));

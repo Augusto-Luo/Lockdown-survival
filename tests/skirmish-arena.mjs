@@ -16,7 +16,7 @@ export { closeArena };
 export async function skirmishWorld(seed, arenaId) {
   const context = await campus(seed);
   context.camera = null;
-  const arena = openArena(arenaId, { physics: context.physics, gates: context.level.gates });
+  const arena = openArena(arenaId, { physics: context.physics, gates: context.level.gates, rng: createRandom(seed) });
   return { context, arena };
 }
 
@@ -32,7 +32,7 @@ export async function skirmishMatch(seed, arenaId, settings = {}) {
     members: slots[team.id].map((slot, i) => ({ id: `${team.id}-${i}`, slot, name: `${team.callsign}-${i + 1}` })),
   }));
   let bots = null, liveAt = 0;
-  const tally = { deaths: 0, back: 0, sides: [0, 0], guns: new Set() };
+  const tally = { deaths: 0, back: 0, sides: arena.spawns.map(() => 0), guns: new Set() };
   // What src/raid/raid.js does with the rules' events: a seat put back gets a new body at that end
   // of the arena, a squad that stepped up holds the next gun.
   const rules = createSkirmishRules({ roster, sites, config, rng: createRandom(seed + 77), emit(type, payload) {

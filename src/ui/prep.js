@@ -434,7 +434,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     if (isSkirmish(state)) {
       const brief = skirmishBrief(state.settings);
       return `
-      ${section("3v3 对抗", `${brief.arena === "bunker" ? "BUNKER HALL" : "RELAY YARD"} · ${brief.guns.length} GUNS`, `
+      ${section("3v3 对抗", `${arenaDef(brief.arena).code} · ${brief.guns.length} GUNS`, `
         <ol class="lb-timeline" aria-label="一局的流程">
           ${brief.timeline.map((step, index) => `<li${index === 1 ? ' class="hot"' : ""}><b>${step.t}</b><span>${step.d}</span></li>`).join("")}
         </ol>`)}
