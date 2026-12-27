@@ -3,6 +3,7 @@ import argparse
 import errno
 import functools
 import http.server
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -13,7 +14,54 @@ ROOT = Path(__file__).resolve().parent.parent / 'dist'
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # Chrome and Safari request individual byte ranges when replaying the film.
+    # Leave ordinary files and unsupported multi-range requests to the stdlib.
+    def send_head(self):
+        self.remaining = None
+        path = Path(self.translate_path(self.path))
+        match = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', self.headers.get('Range', ''))
+        if path.suffix != '.mp4' or not match or not any(match.groups()) or 'If-Range' in self.headers:
+            return super().send_head()
+        try:
+            stream = path.open('rb')
+        except OSError:
+            return super().send_head()
+        size = stream.seek(0, 2)
+        first, last = match.groups()
+        start = int(first) if first else max(0, size - int(last))
+        end = min(int(last), size - 1) if first and last else size - 1
+        if start > end:
+            stream.close()
+            self.send_response(416)
+            self.send_header('Content-Range', f'bytes */{size}')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return None
+        self.remaining = end - start + 1
+        stream.seek(start)
+        self.send_response(206)
+        self.send_header('Content-Type', 'video/mp4')
+        self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+        self.send_header('Content-Length', str(self.remaining))
+        self.end_headers()
+        return stream
+
+    def copyfile(self, source, outputfile):
+        if self.remaining is None:
+            return super().copyfile(source, outputfile)
+        try:
+            while self.remaining:
+                chunk = source.read(min(65536, self.remaining))
+                if not chunk:
+                    break
+                outputfile.write(chunk)
+                self.remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # The browser abandoned the old range on a seek.
+
     def end_headers(self):
+        if getattr(self, 'path', '').split('?', 1)[0].endswith('.mp4'):
+            self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 

@@ -709,21 +709,31 @@
 }
 
 /* =====================================================================  title and the entrance  */
-/* Behind the entrance are plates of the game as ASCII (src/ui/ascii-map.js draws the pictures in
-   public/ui on one canvas and brings them on in turn), under a reading scrim on the text side.
-   The map itself is not loaded until a match deploys. The footer names the plate that is up. */
-.ax-ascii { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; background: #0b0c0d; }
-.menu[data-screen="title"] .ax-ascii { display: block; }
-.mx-foot .mx-plate { margin-left: auto; font-family: var(--ax-mono); letter-spacing: 0.14em; color: var(--mx-lime); white-space: nowrap; }
-.mx-foot .mx-plate + .mx-barcode { margin-left: 0; }
+/* Login loop. Keep the action to the right of the form. */
+.ax-film { position: absolute; inset: 0; display: none; background: #09050d; }
+.menu[data-screen="title"] .ax-film { display: block; }
+.ax-film > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 55% 50%; }
+@media (min-aspect-ratio: 2/1) { .ax-film > * { object-fit: contain; } }
+.mx-foot button {
+  color: var(--mx-lime); padding: 5px 9px; cursor: pointer;
+  border: 1px solid currentColor; background: #0b0c0dcc;
+  font: 700 12px/1.2 var(--ax-cjk); letter-spacing: .1em; white-space: nowrap;
+}
+.mx-foot button:hover, .mx-foot button:focus-visible { background: var(--mx-lime); color: #0b0c0d; }
+.mx-foot .mx-film-watch { margin-left: auto; }
+.mx-foot .mx-film-toggle, .mx-foot .mx-film-toggle + .mx-barcode { margin-left: -10px; }
+.menu.watch-film .ax-film > * { object-fit: contain; object-position: center; }
+.menu.watch-film .m-veil, .menu.watch-film .m-bars,
+.menu.watch-film .mx-title > :not(.mx-foot),
+.menu.watch-film .mx-foot > :not(.mx-film-watch) { visibility: hidden; }
+.menu.watch-film .mx-film-watch { position: absolute; right: 2vw; bottom: 2vh; }
 .menu[data-screen="title"] .m-veil {
   background:
-    linear-gradient(90deg, #0b0c0d 0, rgba(11, 12, 13, 0.9) 34%, rgba(11, 12, 13, 0.3) 62%, rgba(11, 12, 13, 0.12) 100%),
+    linear-gradient(90deg, #0b0c0d 0, rgba(11, 12, 13, 0.9) 34%, rgba(11, 12, 13, 0.06) 62%, transparent 100%),
     linear-gradient(0deg, rgba(11, 12, 13, 0.55) 0, rgba(11, 12, 13, 0) 26%),
     linear-gradient(180deg, rgba(11, 12, 13, 0.7) 0, rgba(11, 12, 13, 0) 15%);
 }
-/* The first time (src/app/boot-screen.js): nothing but the map's ground while the loader leaves
-   and the map resolves, then the scrim prints across and the title prints in over it. */
+/* A clean opening shot before the scrim and the login form print on. */
 .menu[data-intro="hold"] .m-title { display: none; }
 .menu[data-intro="hold"] .m-veil { opacity: 0; transition: none; }
 .menu[data-intro="hold"] .m-bars i { transform: translateY(-101%); }

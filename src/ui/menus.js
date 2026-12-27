@@ -1,7 +1,7 @@
 // DOM menus, persisted settings and controls panels.
 import { PLAYER_DIMENSIONS, QUALITY_PRESETS } from "../core/config.js";
-import { decode, shutter } from "./shutter.js";
-import { createAsciiMap } from "./ascii-map.js";
+import { shutter } from "./shutter.js";
+import { createTitleFilm } from "./title-film.js";
 import { ROOM } from "../net/room.js";
 import { uiCues, wireHover } from "./ui-cues.js";
 
@@ -121,7 +121,7 @@ function createMenus(context, e) {
           <button class="mx-login-link" type="button" data-act="settings">设置</button>
         </form>
       </div>
-      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 插钥 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><span class="mx-plate" aria-hidden="true"></span><span class="mx-barcode" aria-hidden="true"></span></footer>
+      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 插钥 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><button class="mx-film-watch" type="button" aria-pressed="false" title="从头观看 24 秒片头">第七回声  ↗</button><button class="mx-film-toggle" type="button" title="切换背景播放">暂停</button><span class="mx-barcode" aria-hidden="true"></span></footer>
     </section>
     <section class="m-screen mx-pause" data-s="paused" aria-label="已暂停">
       <div class="mx-pause-card">
@@ -194,23 +194,7 @@ ${CONTROLS_NOTES_HTML}      </div>
     <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>夺钥 · 开闸 · 带出赏金 // 按 M 查看目标</span></div>
   `),
     t.appendChild(s));
-  // The pictures behind the entrance, as ASCII (src/ui/ascii-map.js): under the scrim, and only
-  // there while the title is the screen. The garrison's Boss squad is the one the entrance
-  // resolves; the others print over it in turn, and the footer names the one that is up.
-  const plateBase = `${import.meta.env?.BASE_URL || "./"}ui/`;
-  // (a still and a seven second film of each, twelve frames a second, cut out on black)
-  const PLATES = [
-    { src: `${plateBase}plate-squad.jpg`, clip: `${plateBase}plate-squad.webm`, label: "守军编制", gamma: 0.5, white: 0.3, zoom: 1.12, anchor: [0.2, 0.5] },
-    { src: `${plateBase}plate-tower.jpg`, clip: `${plateBase}plate-tower.webm`, label: "中继塔", gamma: 0.7, white: 0.06, fill: 0.75 },
-    // (the hall is white and evenly lit: it is drawn by its outlines, over a thin fill)
-    { src: `${plateBase}plate-hall.jpg`, clip: `${plateBase}plate-hall.webm`, label: "地下掩体", gamma: 0.85, white: 0.012, edge: 0.1, fill: 0.32 },
-  ];
-
-  const plateTag = s.querySelector(".mx-plate");
-  const plateText = (index) => `PLATE ${String(index + 1).padStart(2, "0")}/${String(PLATES.length).padStart(2, "0")} // ${PLATES[index].label}`;
-  plateTag.textContent = plateText(0);
-  const sector = createAsciiMap({ plates: PLATES, onPlate: (index) => decode(plateTag, plateText(index), 420) });
-  s.prepend(sector.canvas);
+  const film = createTitleFilm(s, context.audio, n);
   let o = (U) => s.querySelector(U),
     r = (U) => [...s.querySelectorAll(U)],
     a = o(".panel"),
@@ -532,7 +516,7 @@ ${CONTROLS_NOTES_HTML}      </div>
         s.dataset.screen = U;
         S();
         s.classList.toggle("open", U !== "none");
-        U === "title" ? sector.show() : sector.hide();
+        U === "title" ? film.show() : film.hide();
         U !== "none"
           ? (g(), setTimeout(H, U === "dead" || U === "won" ? 1500 : 30))
           : document.activeElement &&
@@ -540,18 +524,15 @@ ${CONTROLS_NOTES_HTML}      </div>
             document.activeElement.blur();
       },
       transition,
-      // The first time the entrance is seen (src/app/boot-screen.js runs it as the loader leaves):
-      // `arm` empties the screen behind the loader, `play` resolves the map and then prints the
-      // title in over it, `skip` hurries what is left. Coming back to the title later, the map
-      // is simply there.
+      // Boot reveals the login over the opening orbit. Re-entry resumes the loop.
       entrance: {
-        ready: sector.ready,
+        ready: film.ready,
         arm() {
           s.dataset.intro = "hold";
-          sector.prime();
+          film.prime();
         },
         play(onTitle) {
-          return sector.play(() => {
+          return film.play(() => {
             onTitle && onTitle();
             if (s.dataset.intro !== "hold") return;
             s.dataset.intro = "in";
@@ -559,8 +540,7 @@ ${CONTROLS_NOTES_HTML}      </div>
             p === "title" && setTimeout(H, 30);
           });
         },
-        skip: () => sector.skip(),
-        map: sector,
+        skip: () => film.skip(),
       },
       get transitioning() {
         return !!fxRun;

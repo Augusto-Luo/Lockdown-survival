@@ -43,8 +43,8 @@ async function setBootProgress(i, e) {
 //   music    the title scene of the score comes in (src/audio/audio.js starts it as soon as the
 //            context runs and the stems are there); everything else is counted from that moment
 //   0.0 s    the loader's parts print away one by one, the wordmark last
-//   1.0 s    two beats in, the first plate starts to resolve (src/ui/ascii-map.js)
-//   3.0 s    the title prints in over it; the plate settles on the downbeat at 4.0 s
+//   1.0 s    two beats in, the opening orbit starts (src/ui/title-film.js)
+//   3.0 s    the title prints in over it; the form settles on the downbeat at 4.0 s
 //
 // A press or a key from half a second in hurries the rest. With reduced motion the gate and the
 // music still lead, then the finished entrance fades in.
@@ -134,8 +134,6 @@ async function leaveBoot({ audio = null, entrance = null, gate = !1 } = {}) {
   }
   mark("ready");
   entrance.arm();
-  // (window.__entrance.plates: the pictures behind the title, for a look from the console)
-  Object.defineProperty(entranceLog, "plates", { value: entrance.map, enumerable: !1, configurable: !0 });
   let audioContext = audio && !audio.silent && audio.ctx ? audio.ctx : null;
   // the score goes to the head of the synthesis queue: it is what the entrance opens with
   let score = audioContext && audio.scoreReady ? audio.scoreReady().then(() => mark("score")) : null;

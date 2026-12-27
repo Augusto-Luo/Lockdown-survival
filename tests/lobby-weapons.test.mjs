@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { ARSENAL, buildWeaponModel, hasWeaponSource } from "../src/weapons/arsenal.js";
+import { portraitPose } from "../src/ui/portrait-poses.js";
 import { KITS } from "../src/raid/kits.js";
 import { createOperator, updateHumanShell } from "../src/enemies/human-shells.js";
 
@@ -58,12 +59,22 @@ test("each kit serves the lobby and first person from one GLB without sharing po
     assert.equal(seat.weaponId, gun.id);
     assert.equal(a.root.parent, seat.rifle);
     assert.equal(equipped.root.parent, null);
-    for (const mode of ["idle", "engage"]) {
-      actor.mode = mode;
-      for (let i = 0; i < 60; i++) {
-        updateHumanShell(seat, 1 / 60, actor);
-        assert.ok(seat.lastReachError < 0.001, gun.id);
+    const angles = new Set();
+    for (let i = 0; i < 6; i++) {
+      const pose = portraitPose(Math.floor(i / 3), i % 3);
+      actor.anim.portraitPose = pose;
+      Object.assign(actor, { tyaw: pose.chest, hyaw: pose.look, hpitch: pose.chin });
+      for (const mode of ["idle", "engage", "idle"]) {
+        actor.mode = mode;
+        for (let frame = 0; frame < 60; frame++) {
+          updateHumanShell(seat, 1 / 60, actor);
+          assert.ok(seat.lastReachError < 0.001, gun.id + " " + pose.name);
+        }
       }
+      const orientation = seat.rifle.quaternion.toArray();
+      assert.ok(orientation.every(Number.isFinite));
+      angles.add(orientation.map(x => x.toFixed(2)).join(","));
     }
+    assert.equal(angles.size, 6, "each seat gives the kit a distinct resting angle");
   }
 });

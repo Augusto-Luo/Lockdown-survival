@@ -380,7 +380,7 @@ async function startGame() {
     }
   (benchmark && enableBenchmark(context),
     // The loader's last act runs beside the frame loop: the gate if sound is locked, the music,
-    // the sector map, the title (src/app/boot-screen.js). Anything that does not open on the
+    // the opening orbit, the title (src/app/boot-screen.js). Anything that does not open on the
     // title gets the plain wipe.
     leaveBoot({
       audio: context.audio,

@@ -366,6 +366,7 @@ export function updateHumanShell(human, dt, enemy) {
   syncHumanLook(human, enemy);
   if (human.deadT > 0) resetHumanMotion(human, enemy);
   const anim = enemy.anim || NO_ANIM;
+  const still = anim.portrait && anim.portraitPose;
   human.clock += dt;
 
   // --- inputs -> smoothed clip weights -------------------------------------
@@ -430,14 +431,14 @@ export function updateHumanShell(human, dt, enemy) {
   const heavy = human.style === "boss" || human.style === "heavy";
   const breath = Math.sin(human.clock * (robot ? 1.1 : 1.7)) * (robot ? 0.45 : 1);
   const rest = (1 - moveW) * (1 - smooth(0.42, 0.9, aim)) * (1 - kneel);
-  const shift = rest * Math.sin(human.clock * 0.89) * (robot ? 0.013 : 0.027);
+  const shift = still ? still.shift : rest * Math.sin(human.clock * 0.89) * (robot ? 0.013 : 0.027);
   const pivot = yawRate * (heavy ? 0.054 : 0.038);
   const transfer = Math.cos(TAU * (phase - stanceFraction / 2)) * moveW;
   const forwardness = human.dirF * moveW;
 
   // --- pelvis -------------------------------------------------------------
   const bob = moveW * (0.016 + 0.032 * run) * Math.cos(2 * TAU * (phase - stanceFraction / 2));
-  const drop = 0.05 * moveW + 0.05 * run + 0.37 * crouch + 0.05 * stagger + 0.03 * Math.max(0, melee);
+  const drop = (still ? 0.023 : 0) + 0.05 * moveW + 0.05 * run + 0.37 * crouch + 0.05 * stagger + 0.03 * Math.max(0, melee);
   const pelvisPitch = -(0.05 * moveW + 0.2 * run) * human.dirF - 0.16 * crouch - 0.12 * Math.max(0, melee);
   const blade = 0.28 * clamp(aim, 0, 1);
   const twist = Math.sin(TAU * phase) * (0.05 + 0.07 * run) * moveW;
@@ -468,7 +469,7 @@ export function updateHumanShell(human, dt, enemy) {
     aimPitch + upright + 0.28 * stagger - 0.14 * Math.max(0, melee),
   );
   const scan = Math.sin(human.clock * 0.83);
-  const glance = robot ? Math.tanh(scan * 2.5) * 0.24 : scan * 0.14;
+  const glance = still ? 0 : robot ? Math.tanh(scan * 2.5) * 0.24 : scan * 0.14;
   bones.neck.rotation.set(-shift, hyaw - tyaw + blade + glance * rest, -0.1 * stagger);
   bones.head.rotation.set(0, 0, tpitch - hpitch - upright * 0.3);
 
@@ -510,7 +511,7 @@ export function updateHumanShell(human, dt, enemy) {
   const thrust = melee > 0 ? melee * 0.3 : melee * 0.13;
   const cosYaw = Math.cos(tyaw), sinYaw = Math.sin(tyaw);
   // Orbit the mount with the torso turn so the stock stays seated in the shoulder.
-  // In the lobby the rifle rests across the chest. Raising it blends back to
+  // Each seat in the lobby has a resting pose. Raising the gun blends back to
   // the normal shouldered pose, with both hands still following the same IK.
   const portrait = anim.portrait ? lowReady : 0;
   const ox = pose.mount[0] + portrait * 0.055 - REST.chest[0] + thrust - 0.05 * stagger - 0.04 * carry;
@@ -518,6 +519,10 @@ export function updateHumanShell(human, dt, enemy) {
     Math.cos(2 * TAU * phase) * 0.012 * moveW * (1 + run);
   const oz = pose.mount[2] - portrait * 0.092 - REST.chest[2] + 0.04 * carry;
   vMount.set(vChest.x + ox * cosYaw + oz * sinYaw, vChest.y + oy, vChest.z - ox * sinYaw + oz * cosYaw);
+  if (still && portrait) {
+    const [x, y, z] = still.grip;
+    vMount.lerp(vTmp.set(x, y + vChest.y - REST.chest[1], z), portrait);
+  }
   if (brace > 0) {
     vMount.lerp(vTmp.set(0.23 + 0.15 * reach, 0.115 + 0.08 * Math.max(0, -pull), 0.39), brace);
   }
@@ -531,6 +536,10 @@ export function updateHumanShell(human, dt, enemy) {
     tyaw + 0.18 * carry * lowReady + portrait * 1.07,
     aimPitch - 0.4 * lowReady - 0.22 * carry + 0.34 * reloadW + 0.22 * stagger + 0.05 * seat,
   );
+  if (still && portrait) {
+    mountEuler.y = lerp(tyaw, still.yaw, portrait);
+    mountEuler.z = lerp(aimPitch, still.pitch, portrait);
+  }
   if (brace > 0) {
     mountEuler.x = lerp(mountEuler.x, 1.3, brace);
     mountEuler.y = lerp(mountEuler.y, -0.12, brace);
@@ -546,6 +555,9 @@ export function updateHumanShell(human, dt, enemy) {
   vSupport.set(hands.L[0] - hands.R[0], hands.L[1] - hands.R[1], hands.L[2] - hands.R[2]);
   if (portrait) vSupport.lerp(human.rifle.userData.foreLocal, portrait);
   vSupport.applyQuaternion(qMount).add(vMount);
+  if (still?.hand && portrait) {
+    vSupport.lerp(vTmp.fromArray(still.hand).applyQuaternion(qChest).add(vChest), portrait);
+  }
   if (human.reloadW > 0.01) {
     // Support hand: handguard -> magazine -> belt pouch -> magazine -> bolt -> handguard.
     const r = human.reload;
@@ -603,8 +615,8 @@ export function updateHumanShell(human, dt, enemy) {
     const side = leg.side;
     gaitFoot(foot, phase + (side > 0 ? 0 : 0.5), stanceFraction, stride, liftHeight);
     // Shooter's stance: support-side foot leads, firing-side foot braces back.
-    const restX = -side * (0.1 * stance + 0.07 * crouch) + 0.02;
-    const restZ = side * (REST.hipZ + 0.03 * stance + 0.04 * crouch);
+    const restX = -side * (still ? still.step : 0.1 * stance + 0.07 * crouch) + 0.02;
+    const restZ = side * (REST.hipZ + (still ? still.width : 0.03 * stance + 0.04 * crouch));
     const stepF = lerp(human.dirF, side * Math.sign(yawRate), pivotStep);
     const pitch = foot.pitch * moveW * stepF;
     const rollLift = Math.max(0, -pitch) * 0.19 + Math.max(0, pitch) * 0.075;

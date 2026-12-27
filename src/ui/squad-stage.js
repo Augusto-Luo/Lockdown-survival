@@ -7,6 +7,7 @@ import {
   PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
+import { portraitPose } from "./portrait-poses.js";
 import { ARSENAL, buildWeaponModel } from "../weapons/arsenal.js";
 
 // Where each seat stands, per squad: [x, z]. Seat 0 leads from the middle, a step forward; it
@@ -15,7 +16,6 @@ const SPOTS = [
   [[-2.0, 0.5], [-1.2, -0.2], [-3.15, -0.3]],
   [[2.0, 0.5], [1.2, -0.2], [3.15, -0.3]],
 ];
-const TURN_IN = 0.34; // an operator's root faces +Z, the camera; each squad angles toward the other
 // The camera backs off until the line-up (LINE metres wide, captions included) fits what a side
 // panel leaves free, and never comes closer than `near`.
 const CAMERA = { fov: 25, height: 1.34, near: 8.4, lookY: 0.9 };
@@ -231,15 +231,17 @@ export function createSquadStage(onWeapons = () => {}) {
         if (figure.human) figure.human.setStyle(slot.style, team);
         else {
           figure.human = createOperator({ id: slot.key, style: slot.style, team, unarmed: true }, slot.team * 3 + slot.seat);
-          figure.human.group.rotation.y = slot.team ? -TURN_IN : TURN_IN;
           figure.holder.add(figure.human.group);
         }
         figure.style = slot.style;
         figure.tint = slot.color;
         figure.actor.archetype = slot.style;
       }
+      const pose = portraitPose(slot.team, slot.seat);
+      figure.actor.anim.portraitPose = pose;
+      figure.human.group.rotation.y = pose.turn;
       if (figure.weapon !== slot.weapon || figure.failed) equip(figure, slot);
-      if (slot.ready && !figure.slot.ready && figure.seen) figure.salute = 1.1; // weapon up for a moment
+      if (slot.ready && !figure.slot.ready && figure.seen) figure.salute = calm.matches ? 0 : 1.1; // weapon up for a moment
       figure.seen = true;
       figure.slot = slot;
       const colour = new Color(slot.color);
@@ -310,13 +312,13 @@ export function createSquadStage(onWeapons = () => {}) {
       const { actor, human } = figure;
       if (!human) continue;
       const t = time + figure.phase;
+      const pose = actor.anim.portraitPose;
       figure.salute = Math.max(0, figure.salute - dt);
       actor.mode = figure.salute > 0 ? "engage" : "idle";
-      actor.tyaw = Math.sin(t * 0.42) * 0.16;
-      actor.tpitch = Math.sin(t * 0.31) * 0.05;
-      actor.hyaw = Math.sin(t * 0.23) * 0.35;
-      actor.hpitch = Math.sin(t * 0.37) * 0.06;
-      updateHumanShell(human, dt, actor);
+      actor.tyaw = pose.chest;
+      actor.hyaw = pose.look;
+      actor.hpitch = pose.chin;
+      updateHumanShell(human, calm.matches ? 0 : dt, actor);
       if (figure.mark.visible && !calm.matches) figure.mark.rotation.z = -t * 0.6;
     }
     if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
