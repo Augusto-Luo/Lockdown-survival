@@ -3,7 +3,8 @@ const SCALES = { low: 0, balanced: 0.25, high: 0.4 };
 // Render a shallow, local mirror at one elevation: the main pavement outdoors, where it shows in
 // puddles, or a sealed floor indoors (setPlane), where the whole floor is polished. The clipping
 // plane replaces the mirror camera's near plane; it needs no material variants.
-const PAVEMENT = 0.42;
+// The pavement is the one ground level of the play area (tools/map/ground_level.py, Y0).
+const PAVEMENT = 0.46;
 export function createPuddleReflection(THREE, excluded, groundAt) {
   let planeY = PAVEMENT,
     interior = false;

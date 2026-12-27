@@ -5,6 +5,7 @@ Run inside Blender on the stylized blend:
     Blender -b ../lockdown-source/lockdown-marathon.blend --python tools/map/fold.py
 
 Writes ../lockdown-source/lockdown-fold.blend; the stylized blend is left untouched.
+    ... -- --out <other.blend>     write somewhere else (scratch runs)
 
 Fold geometry, in game coordinates (x east, y up, z south):
     west hinge  x = X_W  for z >= Z_N  -> everything at x < X_W stands up as the W wall
@@ -34,7 +35,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(__file__))
 from common import (LEGACY_DIR, OFFSET_X, OFFSET_Y, SOURCE_DIR, load_boundary, point_in_polygon,  # noqa: E402
-                    world_matrix)
+                    script_args, world_matrix)
 from meshdata import candidates  # noqa: E402
 
 FOLD_BLEND = SOURCE_DIR / "lockdown-fold.blend"
@@ -325,7 +326,8 @@ def run():
         # legacy runtime already carried keeps that legacy physics (lockdown_physics = "legacy"), so
         # feet, colliders and floor sources inside the play area stay exactly as on the main map.
         touching = touches_play(lo, hi)
-        legacy = touching and (n in FP or o.get("lockdown_physics") == "legacy")
+        # (not what ground_level.py lifted or draped: its legacy physics lies where it used to be)
+        legacy = touching and (n in FP or o.get("lockdown_physics") == "legacy") and "lockdown_ground" not in o.keys()
         flat = clip(me, None) if None in hit else None
         REPORT["droppedTriangles"] += tris(me) - (tris(flat) if flat else 0)
         props = {k: o[k] for k in o.keys()}
@@ -449,5 +451,7 @@ def run():
 
 if __name__ == "__main__":
     run()
-    bpy.ops.wm.save_as_mainfile(filepath=str(FOLD_BLEND), compress=False)
-    log("saved", FOLD_BLEND)
+    _args = script_args()
+    _out = _args[_args.index("--out") + 1] if "--out" in _args else str(FOLD_BLEND)
+    bpy.ops.wm.save_as_mainfile(filepath=_out, compress=False)
+    log("saved", _out)

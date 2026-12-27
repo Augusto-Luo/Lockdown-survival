@@ -28,6 +28,8 @@ import time
 from collections import defaultdict
 
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(__file__))
 from common import LEGACY_DIR, MAIN_RUNTIME_DIR, MODEL_SOURCE, REPO, RUNTIME_DIR, load_boundary, point_in_polygon  # noqa: E402
@@ -36,6 +38,8 @@ from meshdata import candidates, extract, instance_matrix_game, local_mesh_game,
 from physics_gen import colliders_for, prune_colliders, support_and_ceiling  # noqa: E402
 import palette  # noqa: E402
 import w1_paths as W1  # noqa: E402
+import e2_paths as E2  # noqa: E402
+import buried as BURIED  # noqa: E402
 
 T0 = time.time()
 REVISION_ID = "lockdown-full-campus-marathon-v2"
@@ -178,7 +182,8 @@ for obj in candidates(bpy.context.scene):
     # fold.py trims ground at the hinge; play / touches still follow the untrimmed footprint
     x0, z0, x1, z1 = obj.get("lockdown_play_ref", (lo[0], lo[2], hi[0], hi[2]))
     cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
-    play = stadium or in_play(cx, cz)
+    # ground_level.py: the level sheet banks down a few metres outside the ring; its pieces are play ground
+    play = stadium or in_play(cx, cz) or obj.name.startswith("GL_")
     touches = play or any(in_play(x, z) for x, z in ((x0, z0), (x0, z1), (x1, z0), (x1, z1)))
     if is_tree(obj):
         trees[obj.data.name].append(obj)
@@ -188,7 +193,11 @@ for obj in candidates(bpy.context.scene):
         if max(size) < 0.6 or any(w in obj.name for w in DECOR_SKIP_WORDS):
             continue
     plain = phys_plain.get(obj.name) or data
-    if obj.get("lockdown_physics") == "legacy" and obj.name not in LEGACY_FLOORED and -3.5 <= lo[1] and hi[1] <= 0.75:
+    # judged where the legacy map had it: a station crate that ground_level.py set 8 cm lower with its
+    # pad is still a crate, not ground
+    moved = float(obj.get("lockdown_physics_dy", 0.0))
+    if obj.get("lockdown_physics") == "legacy" and obj.name not in LEGACY_FLOORED \
+            and -3.5 <= lo[1] - moved and hi[1] - moved <= 0.75:
         ground_fill.append((obj.name, plain["pos"], plain["tris"]))   # hidden-face edit of unsupported ground
     del data["keys"]
     # fold.py: trimmed ground keeps its untrimmed original (hidden) as the physics source
@@ -199,9 +208,18 @@ for obj in candidates(bpy.context.scene):
                   "render": not hidden_render,
                   "stadium": stadium,
                   "cap": obj.get("lockdown_collide_max"), "phys": obj.get("lockdown_physics"),
+                  "phys_dy": float(obj.get("lockdown_physics_dy", 0.0)),
                   "fold": obj.get("lockdown_fold")})
 removed = [n for n in FP if n not in kept]
 log(f"kept legacy {len(kept)}, removed/edited legacy {len(removed)}, fresh {len(fresh)}, tree meshes {len(trees)}")
+# buried.py: what the level ground sheet (ground_level.py, GL_*) hides for good leaves the runtime
+_sheet = [f["data"]["pos"][f["data"]["tris"]] for f in fresh if f["name"].startswith("GL_") and f["render"]]
+COVER = BURIED.Cover(np.concatenate(_sheet)) if _sheet and not os.environ.get("LOCKDOWN_KEEP_BURIED") else None
+BURIED_N = {"legacyTriangles": 0, "freshTriangles": 0, "freshObjectsGone": 0, "freshObjectsTrimmed": 0,
+            "floorTriangles": 0}
+if COVER is not None:
+    log(f"ground sheet: {COVER.level_triangles} level triangles, {COVER.level_m2:.0f} m2, open edges "
+        f"{COVER.open_edge_m:.0f} m, buried zone {COVER.safe_m2:.0f} m2")
 log("low-match removed:", [(n, FP[n]["match"]) for n in removed if FP[n]["match"] < 0.6][:40])
 
 # ---------------------------------------------------------------- legacy filtering
@@ -217,6 +235,11 @@ phys_removed_names = set(phys_removed)
 phys_union = np.unique(np.concatenate([legacy_keys(n) for n in phys_removed])) if phys_removed else np.zeros(0, np.int64)
 phys_boxes = [b for b in removed_boxes if b[0] in phys_removed_names]
 log(f"hidden-face edits keeping legacy physics: {len(legacy_phys)}")
+# ground_level.py moves legacy objects up or down as they are (a machine with its pad, a bench with the
+# ground under it). Their legacy colliders, floor sources, ceilings and shelters move by the same amount
+# (lockdown_physics_dy), so nothing about how they play changes but the height.
+PHYS_DY = {f["name"]: f["phys_dy"] for f in fresh if f["name"] in legacy_phys and abs(f["phys_dy"]) > 1e-6}
+log(f"  of which moved with their legacy physics: {len(PHYS_DY)}")
 
 
 def owned_by_removed(tri, union=None, boxes=None):
@@ -244,6 +267,10 @@ def owned_by_removed(tri, union=None, boxes=None):
 # W1 junction posts / stringers: hand-placed in the legacy runtime only (w1_paths.py)
 W1_IDS, W1_BOXES = W1.legacy_drop(legacy_map["colliders"], FP)
 log(f"W1 legacy drops: {len(W1_IDS)} collider ids, {len(W1_BOXES)} boxes")
+# the rail that crossed the cloud ladder at the B08 stair top: same case (e2_paths.py)
+E2_IDS, E2_BOXES = E2.legacy_drop(legacy_map["colliders"], FP)
+W1_IDS, W1_BOXES = W1_IDS | E2_IDS, np.concatenate([W1_BOXES, E2_BOXES])
+log(f"E2 legacy drops: {len(E2_IDS)} collider ids, {len(E2_BOXES)} boxes")
 
 legacy_prims, legacy_instanced = [], []
 cut_tris = w1_tris = 0
@@ -281,12 +308,20 @@ for ni, node in enumerate(legacy.json["nodes"]):
 log(f"legacy visual triangles cut: {cut_tris} (W1 posts / stringers {w1_tris})")
 
 colliders = [c for c in legacy_map["colliders"] if c["id"] not in phys_removed_names and c["id"] not in W1_IDS]
+# a legacy tree's trunk collides as "<tree>_trunk", which no removed name ever matched: the post stayed
+# after its tree had gone (declutter.py removes every tree in the play area). It goes with the tree now.
+live_trees = {o.name for objs in trees.values() for o in objs} | set(kept)
+n_before = len(colliders)
+colliders = [c for c in colliders if not (c["id"].endswith("_trunk") and c["id"][:-len("_trunk")] not in live_trees)]
+log(f"trunk colliders dropped with their trees: {n_before - len(colliders)}")
+colliders = [{**c, "minY": round(c["minY"] + PHYS_DY[c["id"]], 4), "maxY": round(c["maxY"] + PHYS_DY[c["id"]], 4)}
+             if c["id"] in PHYS_DY else c for c in colliders]
 floor_parts, sources, start = [], [], 0
 floors_legacy = np.array(legacy_map["floorTriangles"], dtype=np.float64).reshape(-1, 9)
 for name, s, count, kind in legacy_sources:
     if name in phys_removed_names:
         continue
-    floor_parts.append(floors_legacy[s:s + count])
+    floor_parts.append(floors_legacy[s:s + count] + (np.tile([0.0, PHYS_DY[name], 0.0], 3) if name in PHYS_DY else 0.0))
     sources.append([name, start, count, kind])
     start += count
 def merge_flat(f, angle=math.radians(0.5)):
@@ -338,8 +373,16 @@ for name, pos, tris in ground_fill:
 log(f"legacy ground given support: {int(filled)} objects, {filled_area:.0f} m2")
 ceil_legacy = np.array(legacy_map["ceilingTriangles"], dtype=np.float64).reshape(-1, 9)
 ceil_keep = ~owned_by_removed(ceil_legacy.reshape(-1, 3, 3), phys_union, phys_boxes) if len(ceil_legacy) else np.zeros(0, bool)
+for dy in sorted(set(PHYS_DY.values())):   # ceilings carry no names: they follow by vertex ownership
+    names = [n for n, v in PHYS_DY.items() if v == dy]
+    mine = owned_by_removed(ceil_legacy.reshape(-1, 3, 3), np.unique(np.concatenate([legacy_keys(n) for n in names])),
+                            [b for b in removed_boxes if b[0] in set(names)]) & ceil_keep
+    ceil_legacy[mine] += np.tile([0.0, dy, 0.0], 3)
 ceiling_parts = [ceil_legacy[ceil_keep]]
 shelters = [s for s in legacy_map["shelters"] if s["id"] not in phys_removed_names]
+shelters = [{**s, "min": [s["min"][0], round(s["min"][1] + PHYS_DY[s["id"]], 3), s["min"][2]],
+             "max": [s["max"][0], round(s["max"][1] + PHYS_DY[s["id"]], 3), s["max"][2]]}
+            if s["id"] in PHYS_DY else s for s in shelters]
 log(f"legacy colliders {len(colliders)}/{len(legacy_map['colliders'])}, "
     f"floor sources {len(sources)}/{len(legacy_sources)}, ceilings {int(ceil_keep.sum())}/{len(ceil_legacy)}, "
     f"shelters {len(shelters)}")
@@ -502,7 +545,34 @@ def level_of(cent):
     return lv
 
 
+if COVER is not None:
+    # buried.py: sight lines are tested against everything drawn, as it stands before anything goes
+    _t0 = time.time()
+    _drawn = [f for f in fresh if f["render"]]
+    COVER.occluders(np.concatenate([p["pos"][p["idx"]] for p in legacy_prims]
+                                   + [f["data"]["pos"][f["data"]["tris"]] for f in _drawn]),
+                    sealed=np.concatenate([np.zeros(len(p["idx"]), bool) for p in legacy_prims]
+                                          + [np.full(len(f["data"]["tris"]), f["name"] in BURIED.SEALED) for f in _drawn]))
+    log(f"places to stand under the ground sheet: {COVER.under_m2:.0f} m2; nothing goes within {BURIED.NEAR:.0f} m "
+        f"of them ({float(COVER.near.sum()) * COVER.cell ** 2:.0f} m2)")
+    for p in legacy_prims:
+        gone = COVER.hidden(p["pos"][p["idx"]])
+        BURIED_N["legacyTriangles"] += int(gone.sum())
+        p["idx"] = p["idx"][~gone]
+    for item in fresh:
+        if item["render"] and not item["name"].startswith("GL_"):
+            gone = COVER.hidden(item["data"]["pos"][item["data"]["tris"]])
+            if gone.any():
+                item["shown"] = ~gone
+                BURIED_N["freshTriangles"] += int(gone.sum())
+                BURIED_N["freshObjectsGone" if gone.all() else "freshObjectsTrimmed"] += 1
+    BURIED_N.update({"underTheSheet": COVER.stats["candidates"], "nearAPlaceToStand": COVER.stats["near"],
+                     "inSight": COVER.stats["seen"], "rays": COVER.stats["rays"]})
+    log(f"buried under the ground sheet: {COVER.stats['candidates']} drawn triangles lie under it, "
+        f"{COVER.stats['near']} kept for being near a place to stand under it, {COVER.stats['seen']} kept for being "
+        f"in some line of sight, {COVER.stats['rays']} rays, {time.time() - _t0:.0f} s")
 phys_objects = 0
+SHEET_NAMES = set()
 for item in fresh:
     d, name = item["data"], item["name"]
     pos, tris, nrm, uv, mi, mats = d["pos"], d["tris"], d["normals"], d["uv"], d["mat"], d["mats"]
@@ -511,8 +581,11 @@ for item in fresh:
     cent = pos[tris].mean(1)
     level = level_of(cent)
     sheet = None
+    shown = item.get("shown", np.ones(len(tris), bool))
     for slot in (np.unique(mi) if item["render"] else []):
-        sel = np.flatnonzero(mi == slot)
+        sel = np.flatnonzero((mi == slot) & shown)
+        if not len(sel):
+            continue
         bname = mats[slot]
         cat = category(name, bname)
         if item.get("fold") and cat == "WET":
@@ -571,10 +644,13 @@ for item in fresh:
             new_floors.append(f)
             sources.append([name, start, len(f), "ground" if category(name, None) == "WET" else "slab"])
             start += len(f)
-        if len(c):
+        if len(c) and item["phys"] != "floor":
             new_ceilings.append(c)
-        if item["phys"] == "support":
-            continue   # flush ground patches: support triangles only
+        if item["phys"] == "sheet":
+            SHEET_NAMES.add(name)   # ground_level.py: packed from below after the floors are joined
+        if item["phys"] in ("support", "floor", "sheet"):
+            continue   # flush ground patches: support triangles only; "floor" (ground_level.py, paint
+            #            draped over a gap in the sheet): not even an underside
         boxes = colliders_for(
             pos, tris, name, (lambda x, z, lo, hi: True) if item["play"] else (lambda x, z, lo, hi: in_play(x, z, 2.0)))
         if item["cap"] is not None:   # unreachable upper volumes: bullets use triangles, feet never get there
@@ -662,11 +738,14 @@ def add_instanced(name, mesh_prims, trs):
 
 # legacy tree instances: copied, minus the trees that were deleted or re-exported fresh. A removed
 # tree-sized legacy object whose box centre and base sit on an instance's trunk owns that instance.
+# (a lopsided crown puts the box centre off the trunk: the reach grows with the crown, 0.8 to 1.5 m)
 removed_tree_bases = np.array([[(FP[n]["min"][0] + FP[n]["max"][0]) / 2, FP[n]["min"][1],
-                                (FP[n]["min"][2] + FP[n]["max"][2]) / 2] for n in removed
+                                (FP[n]["min"][2] + FP[n]["max"][2]) / 2,
+                                min(1.5, max(0.8, 0.2 * max(FP[n]["max"][0] - FP[n]["min"][0],
+                                                            FP[n]["max"][2] - FP[n]["min"][2])))] for n in removed
                                if FP[n]["max"][1] - FP[n]["min"][1] > 2.5
                                and max(FP[n]["max"][0] - FP[n]["min"][0], FP[n]["max"][2] - FP[n]["min"][2]) < 30]
-                              ).reshape(-1, 3)
+                              ).reshape(-1, 4)
 dropped_tree_instances = []
 instanced_by_node = defaultdict(list)
 for node, prim in legacy_instanced:
@@ -677,8 +756,9 @@ for group in instanced_by_node.values():
     t_, r_, s_ = (legacy.accessor(inst[k]) for k in ("TRANSLATION", "ROTATION", "SCALE"))
     keep = np.ones(len(t_), bool)
     if len(removed_tree_bases):
-        d = np.abs(t_[:, None, :] - removed_tree_bases[None, :, :])
-        keep = ~((d[:, :, 0] < 0.8) & (d[:, :, 2] < 0.8) & (d[:, :, 1] < 0.5)).any(1)
+        d = np.abs(t_[:, None, :] - removed_tree_bases[None, :, :3])
+        reach = removed_tree_bases[None, :, 3]
+        keep = ~((d[:, :, 0] < reach) & (d[:, :, 2] < reach) & (d[:, :, 1] < 0.5)).any(1)
     dropped_tree_instances += [tuple(round(float(v), 1) for v in t_[i]) for i in np.flatnonzero(~keep)]
     if not keep.any():
         continue
@@ -710,7 +790,10 @@ def decimated_local(obj, ratio):
 
 
 for mesh_name, objs in trees.items():
-    decor_only = not any(in_play(*instance_matrix_game(o)[[0, 2], 3]) for o in objs)
+    # declutter.py takes the trees out of the play area; the same trees further out keep the mesh they
+    # were drawn with (lockdown_tree_detail), so the backdrop does not get coarser for it
+    decor_only = not any(in_play(*instance_matrix_game(o)[[0, 2], 3]) for o in objs) \
+        and not objs[0].data.get("lockdown_tree_detail")
     if decor_only:
         local = decimated_local(objs[0], DECOR_TREE_RATIO)
         decimated_trees += 1
@@ -745,7 +828,83 @@ log(f"{glb_path.name} {size / 1e6:.1f} MB")
 
 # ---------------------------------------------------------------- map.json
 floors = np.concatenate(floor_parts + new_floors) if floor_parts or new_floors else np.zeros((0, 9))
+
+
+def pack_under_sheet(floors, sources, names, gap=0.40, deepest=0.62, spacing=0.5):
+    """ground_level.py lays the level sheet 0.46 over the buried site slab. A step is 0.42: feet on a
+    buried lawn or road rise onto the sheet by themselves, feet on the slab do not, so a body that got
+    there (a side step off the top treads of the cliff stairs, where the old ground was the bare slab)
+    walked about under the ground with its head through it, and the nav bake put 28 000 nodes there.
+    Every floor triangle that lies wholly under the sheet, more than a step and at most `deepest` below
+    it, is packed up to `gap` under the sheet: nothing can stand there any more without coming up.
+    Deeper floors stay (the slab's slopes under the S1 paving, as before). A ceiling would do it too,
+    but the game cannot move a body that has no headroom, and one hop into the sheet's edge would
+    leave a player stuck for good."""
+    sheet = np.zeros(len(floors), bool)
+    for name, s, count, _ in sources:
+        if name in names:
+            sheet[s:s + count] = True
+    if not sheet.any():
+        return 0, 0
+    tri = floors[sheet].reshape(-1, 3)
+    bvh = BVHTree.FromPolygons([Vector(v) for v in tri], [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(tri) // 3)])
+    top = floors[sheet][:, 1::3].max()
+    ys = floors[:, 1::3]
+    rows = np.flatnonzero(~sheet & (ys.max(1) < top - 0.42) & (ys.min(1) >= top - deepest - 1.5))
+    up = Vector((0.0, 1.0, 0.0))
+
+    def above(q):
+        """How far the sheet lies over a point of a buried floor, or None."""
+        hit = bvh.ray_cast(Vector((q[0], q[1] + 0.02, q[2])), up, deepest + 0.1)[0]
+        return None if hit is None else hit.y - q[1]
+
+    packed = 0
+    for r in rows:
+        a, b, c = floors[r].reshape(3, 3)
+        centre = (a + b + c) / 3.0
+        side = max(np.hypot(*(b - a)[[0, 2]]), np.hypot(*(c - a)[[0, 2]]), np.hypot(*(c - b)[[0, 2]]))
+        k = int(min(max(math.ceil(side / spacing), 1), 40))
+        gaps = {}
+        for i in range(k + 1):
+            for j in range(k + 1 - i):
+                q = a + (b - a) * (i / k) + (c - a) * (j / k)
+                # a hair off the triangle's own edges, which the sheet shares
+                g = above(q + (centre - q) * 0.002)
+                if g is None or not 0.42 < g <= deepest:
+                    gaps = None
+                    break
+                gaps[(i, j)] = g
+            if gaps is None:
+                break
+        if gaps is None:
+            continue
+        floors[r, 1] += gaps[(0, 0)] - gap
+        floors[r, 4] += gaps[(k, 0)] - gap
+        floors[r, 7] += gaps[(0, k)] - gap
+        packed += 1
+    return packed, len(rows)
+
+
 ceilings = np.concatenate(ceiling_parts + new_ceilings) if new_ceilings else ceiling_parts[0]
+if COVER is not None:
+    # the sheet is the floor wherever it covers: support within a step under it carries nobody
+    keep_floor = ~COVER.dead_floor(floors.reshape(-1, 3, 3))
+    BURIED_N["sealedFloorTriangles"] = 0
+    for _name, _s, _count, _kind in sources:
+        if _name in BURIED.SEALED:      # nothing gets to it: no support at any depth under the sheet
+            _dead = COVER.dead_floor(floors[_s:_s + _count].reshape(-1, 3, 3), sealed=True)
+            BURIED_N["sealedFloorTriangles"] += int((_dead & keep_floor[_s:_s + _count]).sum())
+            keep_floor[_s:_s + _count] &= ~_dead
+    _sources, _start = [], 0
+    for _name, _s, _count, _kind in sources:
+        _k = int(keep_floor[_s:_s + _count].sum())
+        if _k:
+            _sources.append([_name, _start, _k, _kind])
+            _start += _k
+    BURIED_N["floorTriangles"] = int((~keep_floor).sum())
+    floors, sources = floors[keep_floor], _sources
+_packed = pack_under_sheet(floors, sources, SHEET_NAMES)
+log(f"floors packed up under the ground sheet: {_packed[0]} of {_packed[1]} shallow buried triangles")
 extra = json.loads(bpy.context.scene.get("lockdown_runtime_extra", "{}"))
 shelters.extend(extra.get("shelters", []))
 stadium_items = [f for f in fresh if f["stadium"]]
@@ -758,6 +917,8 @@ if stadium_items and not any(s["id"].startswith("UG_STADIUM") for s in shelters)
 else:
     out_stadium_box = None
 colliders.extend(new_colliders)
+if COVER is not None:
+    log(f"buried under the ground sheet, left out: {BURIED_N}")
 blend_path = bpy.data.filepath
 blend_sha = hashlib.sha256(open(blend_path, "rb").read()).hexdigest()
 out = dict(legacy_map)
@@ -808,6 +969,7 @@ out["build"] = {
         "legacy": legacy_map["build"]["runtimeAdaptation"],
     },
     "prunedColliders": pruned,
+    "buriedUnderGroundSheet": BURIED_N if COVER is not None else None,
     "keptLegacyObjects": len(kept),
     "replacedLegacyObjects": len(removed),
     "freshObjects": len(fresh),

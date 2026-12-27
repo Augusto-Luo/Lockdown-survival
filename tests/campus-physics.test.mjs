@@ -61,10 +61,11 @@ const map=JSON.parse(fs.readFileSync(new URL('../public/campus/map.json',import.
 const campus=createCampusPhysics({},map);
 
 test('raised plazas, courts, roads and lawns carry the feet at their drawn height', () => {
-  // legacy surfaces 0.17-0.4 m above the base slab that once had no support (feet sank into them)
+  // legacy surfaces 0.17-0.4 m above the base slab that once had no support (feet sank into them);
+  // tools/map/ground_level.py now draws all of them at the one ground level, 0.46
   const drawn = {
-    附属运动硬地: [15.25,.4,-93.25], 南门广场: [5.25,.36,86.75], 北区东西道路: [-7.75,.228,-100.75],
-    篮球场南侧步道: [-29.75,.284,21.75], 科技楼北广场: [-36.75,.376,-147.25], 东侧绿廊: [53.75,.167,-93.75], 教学楼前广场: [11.25,.372,32.25],
+    附属运动硬地: [15.25,.46,-93.25], 南门广场: [5.25,.46,86.75], 北区东西道路: [-7.75,.46,-100.75],
+    篮球场南侧步道: [-29.75,.46,21.75], 科技楼北广场: [-36.75,.46,-147.25], 东侧绿廊: [53.75,.46,-93.75], 教学楼前广场: [11.25,.46,32.25],
   };
   for (const [name,[x,y,z]] of Object.entries(drawn)) {
     assert.ok(Math.abs(campus.groundHeight(x,z,y+.3)-y)<.02, `${name}: support ${campus.groundHeight(x,z,y+.3)} under drawn ${y}`);

@@ -29,6 +29,20 @@ Passes (all procedural and deterministic, so the look can be re-tuned and re-run
                crossing handrails cut open, the 5 -> 7.2 m stair that runs into the bridges above it is
                removed, and two short rails close the deck edges it leaves; posts and stringers that only
                the legacy runtime places correctly are dropped by export_runtime.py.
+  ground       ground_level.py: the stack of ground slabs in the play area (site slab, lawns, roads,
+               paths, plazas, courts, paving, machine pads, each at its own height) gets one level sheet
+               over it, and what stands on ground that rose goes up with it. It also runs by itself on
+               the saved lockdown-marathon.blend and changes nothing the second time.
+  e2 paths     e2_paths.py: the upper decks round the E2 relay tower become one walk joined to the
+               ground (the cloud-ladder stair mouths are opened, a door landing, a ramp and a gangway
+               are added, the tower's physics proxy gets a real deck floor). Runs by itself too.
+  declutter    declutter.py: no lamp posts and no trees inside the play boundary or on
+               the ground sheet; those outside stay. Runs by itself too. Both of these come after the
+               ground pass because they read what it built, and both change nothing the second time.
+  tower yard   tower_district.py, the last pass: the court round the E2 relay tower (colour fields and
+               graphics on its walls, deck rail, ducts and cables, ground marks, cover). It comes last
+               because the marks and the cover stand on the level sheet, and the deck rail leaves the
+               openings that e2_paths.py bridges. Runs by itself too and rebuilds its own collection.
 """
 import hashlib
 import json
@@ -1242,6 +1256,29 @@ REGISTRY["recipe"]["facadeDecalQuads"] = {z: dc.count for z, dc in RCP_FD.items(
 
 # ------------------------------------------------------------------ 8. facade colour blocking (whole play area)
 REGISTRY["colour"] = CB.apply(facades, CB_PLAN, log)
+
+# ------------------------------------------------------------------ 9. one ground level (play area)
+import ground_level as GL  # noqa: E402
+bpy.context.view_layer.update()
+_ground = GL.run(say=log)
+REGISTRY["groundLevel"] = {"y0": _ground["y0"], "after": _ground["after"], "changed": _ground["changed"],
+                           "pads": _ground["pads"], "kept": _ground["kept"],
+                           "covers": [{k: c[k] for k in ("name", "top", "area")} for c in _ground["covers"]]}
+
+# ------------------------------------------------------------------ 10. E2 upper decks: one walk (after everything that styles them)
+import e2_paths as E2  # noqa: E402
+REGISTRY["e2Paths"] = E2.apply(log)
+
+# ------------------------------------------------------------------ 11. no lamp posts, no trees in the play area
+import declutter as DECLUTTER  # noqa: E402
+_declutter = DECLUTTER.run(say=log)
+REGISTRY["declutter"] = {"trees": _declutter["trees"], "lamps": _declutter["lamps"]}
+
+# ------------------------------------------------------------------ 12. E2 relay-tower yard: walls, rails, ducts, marks, cover
+import tower_district as TD  # noqa: E402
+bpy.context.view_layer.update()
+_tower = TD.run()
+REGISTRY["towerDistrict"] = {k: _tower[k] for k in ("triangles", "railMetres", "stairFlights", "cover", "riser")}
 
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:

@@ -102,7 +102,7 @@ test('wet deck shaders use fragment height above roof tops while retaining shelt
   assert.match(shader.fragmentShader, /cwSurfaceExposure=mix\(cwGround\.b,1\.,step\(cwGround\.a\+\.1,vCwWorld\.y\)\)/);
   assert.match(shader.fragmentShader, /float cwExposure=cwSurfaceExposure;/);
   assert.match(shader.fragmentShader, /abs\(vCwWorld\.y-cwReflectionPlane\)/, 'the reflection remains limited to the mirror plane');
-  assert.equal(shader.uniforms.cwReflectionPlane.value, 0.42, 'which is the pavement until a hall floor takes it');
+  assert.equal(shader.uniforms.cwReflectionPlane.value, 0.46, 'which is the pavement until a hall floor takes it');
   for (const [x, top] of [[2.5, 9.4], [-2.5, 12.8]]) {
     const field = weather.groundAt(x, 0);
     assert.ok(Math.abs(field.height - 0.4) < 1e-5);

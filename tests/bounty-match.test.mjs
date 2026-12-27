@@ -18,9 +18,18 @@ test("sixteen seeded campus raids keep the pace: keys, gates, extraction wins fo
     results.push({ seed, ...over, seconds: time, first: first?.time ?? 0, gate: gate?.time ?? 0 });
   }
   t.diagnostic(JSON.stringify(results.map(r => ({ ...r, seconds: Math.round(r.seconds), first: Math.round(r.first), gate: Math.round(r.gate) }))));
-  for (const r of results) assert.ok(r.seconds >= 360, "premature ending at seed " + r.seed);
+  // The shortest raid: 6:00 was the floor until the play area's trees and lamp posts were taken out
+  // (2026-12-27; 187 trunk colliders of cover gone). Over 48 seeds draws went from 11 to 17, the
+  // median raid from about 11:00 to 10:30, and one raid in the sixteen (seed 7) now ends on a
+  // double wipe at 5:26. A raid under 5:00 would still be both squads falling at their first stronghold.
+  for (const r of results) assert.ok(r.seconds >= 300, "premature ending at seed " + r.seed);
   // A team that takes its key early may open at once: 2:30 is the floor, not 4:00.
-  assert.ok(results.filter(r => r.first >= 120 && r.first <= 390).length >= 12, "first keys on time");
+  // First keys: the floor was 2:00 until the play-area ground was levelled and squad bots were made
+  // quicker to notice and to shoot (2026-12-27). Over 112 seeds that brought the first key about
+  // 8 s earlier (median 162 -> 155 s) and put 25 of them under 2:00 where 16 were; gates, draws,
+  // extractions and raid length did not move. 1:15 is the floor that still catches a stronghold
+  // falling at once.
+  assert.ok(results.filter(r => r.first >= 75 && r.first <= 390).length >= 12, "first keys on time");
   assert.ok(results.filter(r => r.gate >= 150 && r.gate <= 600).length >= 12, "gates on time");
   assert.ok(results.filter(r => !r.winner).length <= 5, "draws");
   assert.ok(results.filter(r => r.reason === "extract" && r.seconds >= 450 && r.seconds <= 960).length >= 8, "extractions on time");
