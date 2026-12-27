@@ -39,10 +39,12 @@ Passes (all procedural and deterministic, so the look can be re-tuned and re-run
   declutter    declutter.py: no lamp posts and no trees inside the play boundary or on
                the ground sheet; those outside stay. Runs by itself too. Both of these come after the
                ground pass because they read what it built, and both change nothing the second time.
-  tower yard   tower_district.py, the last pass: the court round the E2 relay tower (colour fields and
-               graphics on its walls, deck rail, ducts and cables, ground marks, cover). It comes last
+  tower yard   tower_district.py, last but one: the court round the E2 relay tower (colour fields and
+               graphics on its walls, deck rail, ducts and cables, ground marks, cover). It comes late
                because the marks and the cover stand on the level sheet, and the deck rail leaves the
                openings that e2_paths.py bridges. Runs by itself too and rebuilds its own collection.
+  west works   west_works.py, the last pass: B09's and B09b's outside, the production hall on B11's site
+               and the upper walk that joins them. Reuses the tower yard's kit. Runs by itself too.
 """
 import hashlib
 import json
@@ -1279,6 +1281,12 @@ import tower_district as TD  # noqa: E402
 bpy.context.view_layer.update()
 _tower = TD.run()
 REGISTRY["towerDistrict"] = {k: _tower[k] for k in ("triangles", "railMetres", "stairFlights", "cover", "riser")}
+
+# ------------------------------------------------------------------ 13. west works: B09's outside, the hall on B11's site, the upper walk
+import west_works as WW  # noqa: E402
+bpy.context.view_layer.update()
+_west = WW.run()
+REGISTRY["westWorks"] = {k: _west[k] for k in ("triangles", "removed", "decalsRemoved")}
 
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:

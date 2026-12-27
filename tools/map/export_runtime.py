@@ -38,6 +38,7 @@ from meshdata import candidates, extract, instance_matrix_game, local_mesh_game,
 from physics_gen import colliders_for, prune_colliders, support_and_ceiling  # noqa: E402
 import palette  # noqa: E402
 import w1_paths as W1  # noqa: E402
+import west_works as WW  # noqa: E402
 import e2_paths as E2  # noqa: E402
 import buried as BURIED  # noqa: E402
 
@@ -271,6 +272,10 @@ log(f"W1 legacy drops: {len(W1_IDS)} collider ids, {len(W1_BOXES)} boxes")
 E2_IDS, E2_BOXES = E2.legacy_drop(legacy_map["colliders"], FP)
 W1_IDS, W1_BOXES = W1_IDS | E2_IDS, np.concatenate([W1_BOXES, E2_BOXES])
 log(f"E2 legacy drops: {len(E2_IDS)} collider ids, {len(E2_BOXES)} boxes")
+# posts of the gangway rails that west_works.py rebuilt: same case
+WW_IDS, WW_BOXES = WW.legacy_drop(legacy_map["colliders"])
+W1_IDS, W1_BOXES = W1_IDS | WW_IDS, np.concatenate([W1_BOXES, WW_BOXES])
+log(f"West legacy drops: {len(WW_IDS)} collider ids, {len(WW_BOXES)} boxes")
 
 legacy_prims, legacy_instanced = [], []
 cut_tris = w1_tris = 0

@@ -1,24 +1,24 @@
 {
   "source": {
-    "sha256": "3db12f906a52d6aaf82a9e20c8607000fe4d02e1b88e7174b35b3c2ff99ee943",
-    "bytes": 63732272,
-    "triangles": 1086089,
-    "vertices": 1545066,
-    "primitives": 984,
-    "materials": 309,
-    "imageBytes": 6729211
+    "sha256": "9f7b20bf55f30c682189d74abc8b892462fb72b1e2b9e9955ac1f12110a55d17",
+    "bytes": 66698616,
+    "triangles": 1143593,
+    "vertices": 1616069,
+    "primitives": 1021,
+    "materials": 333,
+    "imageBytes": 6981158
   },
   "output": {
-    "sha256": "ffa0576915f733440a03b8c83ed1bb7dcde97e1e6c586c7ea87e1a66c81fd808",
-    "bytes": 17735248,
-    "triangles": 1086089,
-    "vertices": 1219629,
-    "primitives": 542,
-    "staticBatches": 404,
+    "sha256": "a012bc63d9b4f8eff40eb37fdef8195dc1f7a143aaf7043f72a94fcbbb34beee",
+    "bytes": 18687140,
+    "triangles": 1143593,
+    "vertices": 1290632,
+    "primitives": 569,
+    "staticBatches": 431,
     "treeParts": 24,
     "treeCopiesDropped": 114,
-    "materials": 89,
-    "imageBytes": 4399870
+    "materials": 95,
+    "imageBytes": 4498220
   },
   "sunReach": {
     "cast": {
@@ -49,16 +49,16 @@
   "positionStepMillimetres": 0.1221,
   "normalBits": 16,
   "worstNormalDegrees": 0.00455,
-  "zeroNormalsInSource": 264,
+  "zeroNormalsInSource": 232,
   "streamBytes": {
-    "position": 6746928,
-    "normal": 2458808,
-    "colour": 178578,
-    "pbr": 89264,
-    "index": 1055516,
-    "uv": 1879259,
+    "position": 7194679,
+    "normal": 2579929,
+    "colour": 189181,
+    "pbr": 94866,
+    "index": 1114300,
+    "uv": 2030245,
     "instances": 10360,
-    "images": 4399870
+    "images": 4498220
   },
   "mergedMaterials": [
     {
@@ -139,12 +139,12 @@
         "DRY_MX_UG_软管黑",
         "DRY_DECOR_mid",
         "DRY_V09_入口浅色混凝土",
-        "DRY_M24_珊瑚红服务设施",
         "DRY_MX_石墨模块",
         "DRY_PK14_白色车位线",
         "DRY_M42_信号塔深色混凝土",
         "DRY_W13_深灰瓷砖分缝",
         "DRY_MX_酸性涂装",
+        "DRY_M24_珊瑚红服务设施",
         "DRY_HERO_cable_lime",
         "DRY_MX_UG_机械臂绿",
         "DRY_SH22_浅暖灰墙檐",
@@ -345,21 +345,21 @@
       ]
     },
     {
-      "name": "DRY_MIX13_RCP_深色钢结构",
+      "name": "DRY_MIX13_RCP_哑光黑涂装",
       "members": [
-        "DRY_RCP_深色钢结构",
         "DRY_RCP_哑光黑涂装",
+        "DRY_RCP_深色钢结构",
         "DRY_RCP_中灰涂装",
         "DRY_RCP_石墨涂装",
         "DRY_RCP_白色面板",
+        "DRY_RCP_信号橙涂装",
+        "DRY_RCP_警示黄涂装",
         "DRY_RCP_品红涂装",
         "DRY_RCP_拉丝金属",
-        "DRY_RCP_警示黄涂装",
-        "DRY_RCP_信号橙涂装",
         "DRY_RCP_浅灰涂装",
         "DRY_RCP_骨白涂装",
-        "DRY_RCP_荧光绿涂装",
-        "DRY_RCP_朱红涂装"
+        "DRY_RCP_朱红涂装",
+        "DRY_RCP_荧光绿涂装"
       ]
     },
     {
@@ -369,6 +369,16 @@
         "DRY_RCP_海军蓝涂装",
         "DRY_RCP_霜灰涂装",
         "DRY_RCP_青蓝涂装"
+      ]
+    },
+    {
+      "name": "DRY_MIX5_WW_红色软管",
+      "members": [
+        "DRY_WW_红色软管",
+        "DRY_WW_橡胶黑",
+        "DRY_WW_球罐白",
+        "DRY_RCP_线缆",
+        "DRY_WW_深色窗带"
       ]
     },
     {
@@ -401,10 +411,42 @@
       ]
     },
     {
-      "name": "WET_MIX2_RCP_白色面板",
+      "name": "WET_MIX3_RCP_白色面板",
       "members": [
         "WET_RCP_白色面板",
-        "WET_RCP_哑光黑涂装"
+        "WET_RCP_哑光黑涂装",
+        "WET_RCP_朱红涂装"
+      ]
+    },
+    {
+      "name": "DRY_MIX10_WW_acid",
+      "members": [
+        "DRY_WW_acid",
+        "DRY_WW_pipe",
+        "DRY_WW_bone",
+        "DRY_WW_dark",
+        "DRY_WW_grey",
+        "DRY_WW_night",
+        "DRY_WW_blue",
+        "DRY_WW_orange",
+        "DRY_WW_concrete",
+        "DRY_WW_teal"
+      ]
+    },
+    {
+      "name": "DRY_MIX2_WW_perf",
+      "members": [
+        "DRY_WW_perf",
+        "DRY_WW_perfdark"
+      ]
+    },
+    {
+      "name": "WET_MIX4_WW_blue",
+      "members": [
+        "WET_WW_blue",
+        "WET_WW_concrete",
+        "WET_WW_grey",
+        "WET_WW_bone"
       ]
     }
   ]
