@@ -43,8 +43,11 @@ Passes (all procedural and deterministic, so the look can be re-tuned and re-run
                graphics on its walls, deck rail, ducts and cables, ground marks, cover). It comes late
                because the marks and the cover stand on the level sheet, and the deck rail leaves the
                openings that e2_paths.py bridges. Runs by itself too and rebuilds its own collection.
-  west works   west_works.py, the last pass: B09's and B09b's outside, the production hall on B11's site
+  west works   west_works.py, last but one: B09's and B09b's outside, the production hall on B11's site
                and the upper walk that joins them. Reuses the tower yard's kit. Runs by itself too.
+  link works   link_works.py, the last pass: the hall grows into its neighbours (B09b's lower floors, B09's
+               second floor, B08b's dispatch room), B12 becomes the transport gallery between them, and
+               B10's column floor and the research station's old site become stores. Runs by itself too.
 """
 import hashlib
 import json
@@ -1287,6 +1290,12 @@ import west_works as WW  # noqa: E402
 bpy.context.view_layer.update()
 _west = WW.run()
 REGISTRY["westWorks"] = {k: _west[k] for k in ("triangles", "removed", "decalsRemoved")}
+
+# ------------------------------------------------------------------ 14. link works: the transport gallery and the rooms it serves
+import link_works as LW  # noqa: E402
+bpy.context.view_layer.update()
+_link = LW.run()
+REGISTRY["linkWorks"] = {k: _link[k] for k in ("triangles", "removed", "decalsRemoved")}
 
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:

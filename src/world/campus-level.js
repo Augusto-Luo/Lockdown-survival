@@ -279,14 +279,14 @@ export function createCampusRaidPoints(query) {
     { id: "walkway", label: "教学区东西步道", short: "Y", x: 19, z: -55.3 },
     { id: "south-gate", label: "南门", short: "1", x: 25.5, z: 95 },
     { id: "avenue-north", label: "中央大道北段", short: "2", x: -30.5, z: -110 },
-    { id: "first-main", label: "一教主楼东侧", short: "3", x: -16.5, z: 52 },
+    { id: "first-main", label: "一教主楼东侧", short: "3", x: -18, z: 64 },
     { id: "east-wing", label: "三教东翼", short: "4", x: 55.5, z: -20 },
     { id: "third-north", label: "三教东北角", short: "5", x: 77.5, z: -38 },
     { id: "treeline-mid", label: "东缘林带中段", short: "6", x: 109.5, z: 52 },
     { id: "garden-west", label: "南门花园西段", short: "7", x: -66.5, z: 106 },
     { id: "treeline-south", label: "东缘林带南端", short: "8", x: 113.5, z: 106 },
-    // N1's own insertion, on its east tip: ten of its eleven stronghold spots stay 60 m away.
-    { id: "station-tip", label: "研究站东角", short: "9", x: 70, z: -108 },
+    // N1's own insertion, on the freight yard's east side: ten of its eleven stronghold spots stay 60 m away.
+    { id: "station-tip", label: "北场东角", short: "9", x: 70, z: -108 },
   ].map((point) => {
     const pos = chooseOpen(point.x, point.z, point.maxY);
     if (!pos) return null;
@@ -367,13 +367,13 @@ export function createCampusRaidPoints(query) {
   const containerModel = { supply: "military", military: "military", salvage: "recycling", medical: "health", ammo: "ammo" };
   const occupied = [...playerStarts, ...gates].map((point) => point.pos);
   for (const [id, label, tier, x, z, maxY = 1] of [
-    // N1 research station, around the auditorium footprint.
-    ["north-medical", "研究站医疗箱", "medical", 10, -138],
-    ["station-ammo", "研究站弹药箱", "ammo", 34, -127],
+    // N1 freight yard, on the research station's old site.
+    ["north-medical", "北场医疗箱", "medical", 10, -138],
+    ["station-ammo", "北场弹药箱", "ammo", 34, -127],
     ["station-yard", "南广场回收箱", "salvage", -8, -116],
-    ["station-east", "研究站东侧军规箱", "military", 51, -109],
-    // N2 courts and C1 central spine.
-    ["court-supply", "球场补给箱", "supply", 23, -88],
+    ["station-east", "北场东侧军规箱", "military", 51, -109],
+    // N2 research station and courts, C1 central spine.
+    ["court-supply", "研究站补给箱", "supply", 23, -88],
     ["pine-medical", "松林医疗箱", "medical", 59, -74],
     ["boulevard-ammo", "教学步道弹药箱", "ammo", 35, -55],
     ["ctrl-military", "CTRL 地标军规箱", "military", -33, -99],

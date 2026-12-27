@@ -19,8 +19,10 @@ and build() after the hidden-face pass.
 """
 import json
 import math
+import os
 import re
 import struct
+import sys
 
 import bmesh
 import bpy
@@ -28,6 +30,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import OFFSET_X, OFFSET_Y, WORKSPACE, point_in_polygon
 from meshdata import candidates, extract
 import palette
@@ -43,7 +46,10 @@ N1_BLOCKS = ("B05_科技楼", "B05b_科技楼 · 东翼")
 E2_REMOVE = ("V38_云梯_B07至B08",)               # diagonal skybridge across the 二教 court
 E2_LAWN = "二教学楼椭圆庭园"
 COURT = "二教学楼内院"
-N1_SITE = (26.0, -132.0, 20.0)   # x, z, yaw°
+N1_SITE = (28.0, -73.5, -8.0)    # x, z, yaw°: on the antenna yard north of B07. At this yaw every part of the
+                                 # station keeps 2.3 m or more from B07's roofs, the masts and the dishes
+N1_SCALE = 1.6
+N1_NAME = "HERO_N1_研究站"
 TOWER_SHIFT = (-1.0, 1.45)       # tower origin from the court centre along U (north) and V (east):
                                  # the deck sits 3 m north of centre, the west tripod foot clears the
                                  # B08b body (which starts 4.8 m up) and the east feet stay in the court
@@ -259,13 +265,13 @@ def _canon_materials(objs, gj, tag, shared):
 class Hero:
     """One placed GLB: visual objects baked to world space, its collision proxy and local frame."""
 
-    def __init__(self, key, glb, name, origin, yaw, coll, shared, tag):
+    def __init__(self, key, glb, name, origin, yaw, coll, shared, tag, scale=1.0):
         self.key, self.name = key, name
         self.origin = np.asarray(origin, float)            # game space (x, y, z)
-        self.yaw = yaw
+        self.yaw, self.scale = yaw, scale
         self.ex = np.array([math.cos(yaw), 0.0, -math.sin(yaw)])
         self.ez = np.array([math.sin(yaw), 0.0, math.cos(yaw)])
-        P = Matrix.Translation(Vector(g2b(self.origin).tolist())) @ Matrix.Rotation(yaw, 4, "Z")
+        P = Matrix.Translation(Vector(g2b(self.origin).tolist())) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Scale(scale, 4)
         path = GLB_DIR / f"{glb}.glb"
         objs, imgs = _import(path, coll)
         _canon_images(imgs)
@@ -289,7 +295,7 @@ class Hero:
         for o in cobjs[1:]:
             bpy.data.objects.remove(o)
         proxy = cobjs[0]
-        pts = self._parts_local(proxy)
+        pts = [p * scale for p in self._parts_local(proxy)]
         self.local_parts = np.array([(p.min(0), p.max(0)) for p in pts])
         obbs = [self._obb(p) for p in pts]
         self.obb_c = np.array([o[0] for o in obbs])
@@ -447,15 +453,15 @@ def reanchor_cables(hero, caster):
     co = b2g(co_b)
     mats = [s.material.name if s.material else "" for s in hero.body.material_slots]
     pmat = np.array([p.material_index for p in me.polygons])
-    y0 = hero.origin[1]
+    y0, k = hero.origin[1], hero.scale
     cables, blocks = [], []
     for fs, vs in parts:
         p = co[vs]
         lo, hi = p.min(0), p.max(0)
         name = mats[pmat[fs[0]]]
-        if name.startswith("HERO_cable") and len(fs) <= 12 and np.linalg.norm(hi - lo) > 10 and lo[1] < y0 + 2.5:
+        if name.startswith("HERO_cable") and len(fs) <= 12 and np.linalg.norm(hi - lo) > 10 and lo[1] < y0 + 2.5 * k:
             cables.append(vs)
-        elif hi[1] < y0 + 1.6 and max(hi - lo) < 3.5:
+        elif hi[1] < y0 + 1.6 * k and max(hi - lo) < 3.5 * k:
             blocks.append((vs, lo, hi))
     moved, report = set(), []
     for vs in cables:
@@ -468,8 +474,8 @@ def reanchor_cables(hero, caster):
         top, bot = c + axis * s.min(), c + axis * s.max()
         L = float(np.linalg.norm(bot - top))
         d = (bot - top) / L
-        anchor = next((b for b in blocks if b[1][0] - 1.2 <= bot[0] <= b[2][0] + 1.2
-                       and b[1][2] - 1.2 <= bot[2] <= b[2][2] + 1.2 and not set(b[0].tolist()) & moved), None)
+        anchor = next((b for b in blocks if b[1][0] - 1.2 * k <= bot[0] <= b[2][0] + 1.2 * k
+                       and b[1][2] - 1.2 * k <= bot[2] <= b[2][2] + 1.2 * k and not set(b[0].tolist()) & moved), None)
         if anchor is None:
             continue
         avs, alo, ahi = anchor
@@ -497,8 +503,7 @@ def reanchor_cables(hero, caster):
                            "at": [round(float(v), 1) for v in a_base]})
             continue
         H, n, owner, dist = hit
-        k = max(-float(d @ n), 0.25)
-        E = H - d * (h_att / k)
+        E = H - d * (h_att / max(-float(d @ n), 0.25))
         scale = float(np.linalg.norm(E - top)) / L
         rel = (co[vs] - top) @ d
         co[vs] += d[None] * (rel * (scale - 1.0))[:, None]
@@ -971,6 +976,40 @@ def _collection():
     return coll
 
 
+def place_station(coll, shared, caster):
+    x, z, yaw = N1_SITE
+    y = caster.ground(x, z)
+    station = Hero("N1", "research-station-v2", N1_NAME, (x, y, z), math.radians(yaw), coll, shared, "RS", N1_SCALE)
+    return station, {"glb": "research-station-v2.glb", "at": [x, round(y, 2), z], "yaw": yaw, "scale": N1_SCALE,
+                     "cables": reanchor_cables(station, caster)}
+
+
+def move_station(log):
+    """The station alone, on a styled blend that already has it: taken down and put up again at N1_SITE."""
+    coll = bpy.data.collections[HERO_COLL]
+    old = [o for o in coll.objects if o.name.startswith(N1_NAME)]
+    shared = {}
+    for o in old:                                       # the new import takes over the old one's materials
+        for m in (s.material for s in o.material_slots):
+            if m is not None:
+                m.name = m.name + "~old"
+        me = o.data
+        bpy.data.objects.remove(o)
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+    for m in [m for m in bpy.data.materials if m.name.endswith("~old")]:
+        if m.users == 0:
+            bpy.data.materials.remove(m)
+        else:
+            m.name = m.name[:-4]                        # shared with the relay tower
+    bpy.context.view_layer.update()
+    caster = Caster([(np.array([-90.0, -10, -200]), np.array([150.0, 120, 30]))])
+    station, report = place_station(coll, shared, caster)
+    report["overlaps"] = clear_overlaps([station.proxy], log)
+    log("station:", json.dumps(report, ensure_ascii=False))
+    return report
+
+
 def build(log):
     coll = _collection()
     C, U, V = court_frame()
@@ -979,11 +1018,7 @@ def build(log):
     shared = {}
     report = {}
     # --- N1 research station
-    x, z, yaw = N1_SITE
-    y = caster.ground(x, z)
-    station = Hero("N1", "research-station-v2", "HERO_N1_研究站", (x, y, z), math.radians(yaw), coll, shared, "RS")
-    report["N1"] = {"glb": "research-station-v2.glb", "at": [x, round(y, 2), z], "yaw": yaw,
-                    "cables": reanchor_cables(station, caster)}
+    station, report["N1"] = place_station(coll, shared, caster)
     # --- E2 relay tower
     o2 = C + TOWER_SHIFT[0] * U + TOWER_SHIFT[1] * V
     y_g = caster.ground(o2[0], o2[1])
@@ -1047,3 +1082,12 @@ def build(log):
         f"{report['E2']['yaw']}°, scaffold {runs}, gangways {gws}, struts {len(struts)}, "
         f"cables N1 {len(report['N1']['cables'])} E2 {len(cables)}, {tris} triangles")
     return report
+
+
+if __name__ == "__main__":
+    # Blender -b lockdown-marathon.blend --python tools/map/heroes.py [-- --out x.blend]: moves the station only
+    from common import STYLED_BLEND, script_args
+    args = script_args()
+    out = args[args.index("--out") + 1] if "--out" in args else None
+    move_station(lambda *a: print("[heroes]", *a, flush=True))
+    bpy.ops.wm.save_as_mainfile(filepath=out or str(STYLED_BLEND), compress="--out" not in args)

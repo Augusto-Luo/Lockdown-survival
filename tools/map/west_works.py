@@ -114,47 +114,6 @@ def trim_v39():
                     p.co = (*q, 1.0) if len(p.co) == 4 else q
 
 
-# The gangway ran into the solid side walls of the link wing (their name promises an opening, the mesh had
-# none). Openings in the wing's frame: x range, height range, z range of the wall they go through.
-FW = Frame((-26.41, 47.87), (0.9775, -0.2110))
-WING = "V25_连廊平整墙_北西翼_墙体实开洞"
-WING_CUTS = (((-0.35, 2.4), (8.46, 11.1), (-0.5, 0.75)), ((1.6, 10.4), (8.46, 11.3), (2.6, 3.8)))
-
-
-def open_wing(report):
-    o = bpy.data.objects[WING]
-    if o.get("lockdown_west_cut"):
-        return
-    dg = bpy.context.evaluated_depsgraph_get()
-    o.data = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg)      # its bevels, applied
-    o.modifiers.clear()
-    M = world_matrix(o)
-    Minv, M3t = M.inverted(), M.to_3x3().transposed()
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    n = 0
-    for (x0, x1), (y0, y1), (z0, z1) in WING_CUTS:
-        def mine():
-            return [f for f in bm.faces if any(z0 < FW.local(TD._game(M, v.co))[2] < z1 for v in f.verts)]
-        for x in (x0, x1):
-            TD._cut(bm, mine(), *TD.CB._to_local(Minv, M3t, FW(x, 0, 0), FW.x))
-        for y in (y0, y1):
-            TD._cut(bm, mine(), *TD.CB._to_local(Minv, M3t, (0, y, 0), (0, 1, 0)))
-        dead = []
-        for f in bm.faces:
-            q = FW.local(TD._game(M, f.calc_center_median()))
-            if x0 < q[0] < x1 and y0 < q[1] < y1 and z0 < q[2] < z1:
-                dead.append(f)
-        n += len(dead)
-        bmesh.ops.delete(bm, geom=dead, context="FACES")
-    bm.to_mesh(o.data)
-    bm.free()
-    if "lockdown_physics" in o:
-        del o["lockdown_physics"]                               # colliders from the opened mesh
-    o["lockdown_west_cut"] = 1
-    report["wingFacesCut"] = n
-
-
 # this district is full of elevens: a 1 with feet, so that none of them reads as a 7
 ONE = [(1.5, 0, 2.8, 6), (0.3, 4.7, 1.2, 6), (0.2, 0, 1.2, 1.2), (3.1, 0, 4.1, 1.2)]
 
@@ -294,6 +253,9 @@ LOW = Path([xz(F9, 16.8, 0.1), xz(F9, 16.8, -3.3), xz(F9, -3.2, -3.3), xz(F9, -3
 TOP = Path([xz(F9, 14.4, 10.3), xz(F9, 14.4, -0.95), xz(F9, -1.0, -0.95), xz(F9, -1.0, 11.0)], [0, 1.6, 1.6, 0])
 S_FRONT = 1.4 + math.pi                                       # LOW: where the north front begins
 S_WEST = S_FRONT + 16.0 + math.pi                             # and the west side (local z = -1.3)
+LBRIDGE_X = (33.1, 35.8)                                    # in FB: opening of B09b's front for the bridge to B09
+LBRIDGE_Z = (28.15, 30.85)                                  # in F9: opening of B09's west side for the same bridge
+B09_DOOR = (0.45, 3.25, 8.5, 11.15, 0.6)                      # in local z: from the walk into the building
 BRIDGE_Z = (0.15, 2.85)                                       # local z of the bridge's clear width
 
 
@@ -349,7 +311,10 @@ def b09(Y):
     q.rect(-13.2, 9.75, -0.1, 9.82, acid, -0.03)
     for i in range(4):
         q.code(f"0{i + 1}", -12.9 + 3.3 * i, 8.86, 0.55, white, 0.012)
-    F9.plane(Y.skin, "W", -0.12).rect(-0.12, FLOOR2, 4.2, 11.5, M["w_bone"], 0)
+    p = F9.plane(Y.skin, "W", -0.12)
+    pierced(Y.skin, p, -0.12, 4.2, FLOOR2, 11.5, [B09_DOOR], M["w_bone"])
+    ring(Y.gear, p, B09_DOOR, 0.24, 0.1, -1.2, k, lo=FLOOR2)
+    ring(Y.light, p, B09_DOOR, 0.05, 0.115, 0.102, M["glow"], lo=FLOOR2, grow=0.24, closed=False)
     F9.plane(Y.skin, "N", 4.2).rect(0.1, FLOOR2, 2.9, 11.5, M["w_dark"], 0)
     e = F9.plane(Y.plate, "N", 4.2)
     e.slab(0.5, 8.9, 2.5, 10.9, 0.12, M["w_blue"], k)
@@ -451,7 +416,10 @@ def b09(Y):
     slab = Path([a, b], [0, 0])
     p = slab.plane(Y.skin, 0.0)
     L = slab.len
-    pierced(Y.skin, p, 0, L, 5.2, 23.4, [], M["w_rust"], uvbox=(0, 5.2, L, 23.4))
+    h = (LBRIDGE_Z[0] - 18.6, LBRIDGE_Z[1] - 18.6, FLOOR2, 11.15, 0.6)
+    pierced(Y.skin, p, 0, L, 5.2, 23.4, [h], M["w_rust"], uvbox=(0, 5.2, L, 23.4))
+    ring(Y.gear, p, h, 0.3, 0.25, -1.9, k, lo=FLOOR2)
+    ring(Y.light, p, h, 0.06, 0.27, 0.252, M["glow"], lo=FLOOR2, grow=0.3, closed=False)
     for q in ([(0, 23.4), (L, 23.4)], [(L, 5.2), (0, 5.2)]):    # top and foot
         Y.skin.face([p.at(*q[0], 0), p.at(*q[1], 0), p.at(*q[1], -1.3), p.at(*q[0], -1.3)], M["w_pipe"])
     Y.skin.face([p.at(0, 5.2, -1.3), p.at(0, 5.2, 0), p.at(0, 23.4, 0), p.at(0, 23.4, -1.3)], M["w_pipe"])
@@ -502,15 +470,15 @@ def b09(Y):
         F9.box(Y.gear, -2.7, -0.8, Y0, 0.85, z - 0.25, z + 0.25, M["orange"])
 
     # ---- east face: belt under the gangway, lamps over it
-    belt = Path([xz(F9, 14.05, 11.4), xz(F9, 14.05, 0.12)], [0, 0])
+    belt = Path([xz(F9, 14.05, 9.2), xz(F9, 14.05, 0.12)], [0, 0])
     prof = [(-0.4, 4.95), (-0.1, 5.02), (0, 5.3), (0, 7.55), (-0.1, 7.85), (-0.4, 7.95)]
     sweep(Y.skin, belt, prof, M["w_acid"])
     W.cap(Y.skin, belt, 0, prof, -0.5, M["w_night"])
     Y.three_pipes(belt, 0.1, belt.len, (5.62, 6.06, 6.5), "w_acid")
     p = F9.plane(Y.plate, "E", 13.75)
-    for z in (1.0, 5.5, 10.0):
+    for z in (1.0, 5.5):
         F9.box(Y.light, 13.66, 13.76, 12.6, 12.75, z, z + 3.2, M["lamp"])
-    F9.box(Y.gear, 13.6, 13.9, 12.75, 12.9, 0.3, 13.6, k)
+    F9.box(Y.gear, 13.6, 13.9, 12.75, 12.9, 0.3, 9.2, k)
 
     # ---- soffit and the bearing walls below
     body = [(-42.61, 38.5), (-29.34, 35.58), (-20.75, 72.4), (-33.78, 75.0), (-38.66, 56.6)]
@@ -550,7 +518,6 @@ def b09_paint(Y, report):
     p.code("B09", 1.2, 11.0, 5.0, k)
     p.stripes(0.4, 5.6, 11.0, 8.8, k, 0.7, 1.5)
     p.rect(1.2, 17.0, 10.4, 17.35, k)
-    p.dots(14.0, 10.5, 14, 6, 0.7, 0.06, 0.26, Y.M["acid"])
     p = walls[1].plane(Y.plate, walls[1].out)
     p.code("09", 8.75, 11.0, 2.8, k)
 
@@ -560,14 +527,22 @@ def b09b(Y):
     M = Y.M
     k = M["black"]
     low = Path([xz(FB, 38.7, 7.0), xz(FB, 38.7, -2.5), xz(FB, -2.6, -2.5)], [0, 2.0, 0])
-    prof, mats, _ = pod_profile(M, 4.95, 13.4, (8.7, 10.7), (11.5, 12.25), "w_bone", crown=1.05)
-    sweep(Y.skin, low, prof, mats)
+    prof, mats, _ = pod_profile(M, 4.95, 13.4, (8.7, 10.7), (11.5, 12.25), "w_bone", crown=1.05, cuts=(FLOOR2, 11.15))
+    b0, b1 = (7.5 + math.pi + 36.7 - x for x in reversed(LBRIDGE_X))
+    ss = sorted(set(np.round(np.concatenate([low.s, [b0, b1]]), 5)))
+    a = [low.at(s) for s in ss]
+    low.p, low.n, low.s = np.array([v[0] for v in a]), np.array([v[1] for v in a]), np.array(ss)
+    hole = [j for j in range(len(prof) - 1) if prof[j][1] > FLOOR2 - 0.01 and prof[j + 1][1] < 11.16]
+    sweep(Y.skin, low, prof, mats, skip=lambda j, s: j in hole and b0 < s < b1)
+    h, p = (*(s - (7.5 + math.pi) for s in (b0, b1)), FLOOR2, 11.15, 0.6), low.plane(Y.skin, 7.5 + math.pi)
+    ring(Y.gear, p, h, 0.3, 0.2, -0.5, k, lo=FLOOR2)
+    ring(Y.light, p, h, 0.06, 0.22, 0.202, M["glow"], lo=FLOOR2, grow=0.3, closed=False)
     W.cap(Y.skin, low, 0, prof, -1.7, M["w_night"])
     inner = [xz(FB, -2.6, 0.05), xz(FB, 37.0, 0.05), xz(FB, 37.0, 7.0)]
     flat(Y.skin, W.outline(low, -0.35, inner), 4.95, M["w_concrete"], up=False)
     flat(Y.skin, W.outline(low, -1.05, inner), 13.4, M["w_bone"])
     s0 = 7.5 + math.pi                                         # start of the front (local x = 36.7)
-    mullions(Y, low, 8.7, 10.7, [s0 + 3.9 * i for i in range(10)] + [2.0, 5.4])
+    mullions(Y, low, 8.7, 10.7, [s0 + 3.9 * i for i in range(10) if not b0 - 0.4 < s0 + 3.9 * i < b1 + 0.4] + [2.0, 5.4])
     Y.three_pipes(low, 0.2, low.len, (5.62, 6.06, 6.5), "w_acid")
     for i, s in enumerate((9.2, 20.8, 32.6)):
         Y.bundle(low, s0 + s, 7.1, 12.1, "w_acid", over=0.9)
@@ -624,9 +599,12 @@ def b09b(Y):
     q = rest.plane(Y.plate, 0.0)
     q.stripes(0.8, 14.6, 5.0, 17.4, M["acid"], 0.5, 1.1, out=0.015)
     q.code("02", 6.2, 14.6, 2.6, M["acid"], 0.015)
-    # physics: the front keeps bodies and bullets out of the classrooms
-    Y.block(FB, -2.5, 38.6, 4.95, 13.3, -2.4, 0.3)
-    Y.block(FB, 37.0, 38.6, 4.95, 13.3, 0.3, 7.0)
+    # physics: the ground-floor soffit, the front wall round the bridge's opening (inside: link_works.py)
+    Y.block(FB, -2.5, 38.6, 4.95, 8.2, -2.4, 0.3)
+    for x0, x1, y0, y1 in ((-2.5, LBRIDGE_X[0], 8.2, 13.3), (LBRIDGE_X[1], 38.6, 8.2, 13.3), (*LBRIDGE_X, 11.15, 13.3)):
+        Y.block(FB, x0, x1, y0, y1, -2.4, -2.1)
+    Y.block(FB, -2.5, 38.6, 11.7, 13.3, -2.1, 0.3)
+    Y.block(FB, 38.25, 38.6, 4.95, 13.3, -2.1, 7.0)
     Y.block(FB, -2.5, 37.8, 13.3, 24.4, -0.8, 0.3)
 
 
@@ -936,7 +914,13 @@ def bridge(Y):
     M = Y.M
     k = M["black"]
     a, u, L, _ = bridge_axis()
-    F = Frame((a[0], a[2]), (u[0], u[2]))                       # x towards the hall, z = north side positive?
+    span(Y, Frame((a[0], a[2]), (u[0], u[2])), L)
+
+
+def span(Y, F, L, pipes=True):
+    """Ring bridge of length L along F's x, 2.7 m wide, its deck at FLOOR2."""
+    M = Y.M
+    k = M["black"]
     w = 1.35
     F.box(Y.deck, 0, L, FLOOR2 - 0.05, FLOOR2, -w, w, M["w_perfdark"], faces=("top",))
     F.box(Y.deck, -0.1, L + 0.1, FLOOR2 - 0.42, FLOOR2 - 0.05, -w - 0.1, w + 0.1, M["w_dark"], faces=("bottom", "pz", "nz"))
@@ -963,7 +947,7 @@ def bridge(Y):
     for z in (-w - 0.05, w + 0.05):
         Y.bar.box(F(L / 2, FLOOR2 + 0.55, z), (L + 0.3, 1.1, 0.1), k, F.yaw)
     F.box(Y.walk, 0, L, 11.2, 11.32, -0.9, 0.9, k)
-    for z in (-1.75, 1.75):                                     # service lines outside
+    for z in (-1.75, 1.75) if pipes else ():                    # service lines outside
         tube(Y.cable, [F(-0.3, 8.35, z), F(L + 0.6, 8.35, z)], 0.13, M["rubber"], 8)
         tube(Y.cable, [F(-0.3, 8.02, z * 0.93), F(L + 0.6, 8.02, z * 0.93)], 0.09, M["hose"] if z < 0 else M["w_acid"], 7)
 
@@ -985,14 +969,14 @@ def beam(mesh, a, b, w, d, mat):
 
 
 # ------------------------------------------------------------------ inside the hall
-def rack(Y, x, z, num):
+def rack(Y, x, z, num, F=F11):
     """Hanging rack: dark eight-sided frame with two columns of white vessels and their red hoses."""
     M = Y.M
     k = M["w_dark"]
     y0, y1, hw, t = 1.55, 7.35, 1.28, 0.3
     out = [(-0.45, y0 - 0.45), (0.45, y0 - 0.45), (0.45, y0 - 0.15), (hw, y0 + 0.55), (hw, y1 - 0.55), (0.5, y1 + 0.1), (0.5, y1 + 0.5), (-0.5, y1 + 0.5), (-0.5, y1 + 0.1), (-hw, y1 - 0.55), (-hw, y0 + 0.55), (-0.45, y0 - 0.15)]
     hx, hy0, hy1 = 1.0, y0 + 0.62, y1 - 0.62
-    P = {s: F11.plane(Y.gear, s, x + (t if s == "E" else -t), z) for s in "EW"}
+    P = {s: F.plane(Y.gear, s, x + (t if s == "E" else -t), z) for s in "EW"}
     for s, p in P.items():
         for poly in ([(-hw, y0 + 0.55), (hw, y0 + 0.55), (hw, hy0), (-hw, hy0)], [(-hw, hy0), (-hx, hy0), (-hx, hy1), (-hw, hy1)], [(hx, hy0), (hw, hy0), (hw, hy1), (hx, hy1)],
                      [(-hw, hy1), (hw, hy1), (hw, y1 - 0.55), (-hw, y1 - 0.55)], [(-0.45, y0 - 0.45), (0.45, y0 - 0.45), (0.45, y0 - 0.15), (-0.45, y0 - 0.15)],
@@ -1008,27 +992,27 @@ def rack(Y, x, z, num):
     hole = [(-hx, hy0), (hx, hy0), (hx, hy1), (-hx, hy1)]
     for a, b in zip(hole, hole[1:] + hole[:1]):
         Y.gear.face([p.at(*b, 0), p.at(*b, -2 * t), p.at(*a, -2 * t), p.at(*a, 0)], k)
-    F11.box(Y.gear, x - 0.12, x + 0.12, y1 + 0.5, 11.3, z - 0.12, z + 0.12, M["black"])
-    F11.box(Y.gear, x - 0.3, x + 0.3, 11.2, 11.5, z - 0.4, z + 0.4, M["orange"])
-    F11.box(Y.gear, x - 0.35, x + 0.35, 0.86, 1.12, z - 0.35, z + 0.35, M["w_pipe"])
+    F.box(Y.gear, x - 0.12, x + 0.12, y1 + 0.5, 11.3, z - 0.12, z + 0.12, M["black"])
+    F.box(Y.gear, x - 0.3, x + 0.3, 11.2, 11.5, z - 0.4, z + 0.4, M["orange"])
+    F.box(Y.gear, x - 0.35, x + 0.35, 0.86, 1.12, z - 0.35, z + 0.35, M["w_pipe"])
     rows = 4
     for i in range(rows):
         y = hy0 + (hy1 - hy0) * (i + 0.5) / rows
         for s in (-0.49, 0.49):
-            c = F11(x, y, z + s)
+            c = F(x, y, z + s)
             W.ball(Y.stock, c, 0.475, M["ball"], 8, 14)
             W.lathe(Y.stock, c - UP * 0.03, c + UP * 0.03, [(0, 0.47, None), (0, 0.487, None), (0.06, 0.487, None), (0.06, 0.47, None)], M["w_pipe"], 18)
-            F11.box(Y.gear, x - 0.09, x + 0.09, y - 0.05, y + 0.05, *sorted((z + s * 1.93, z + s * 2.06)), M["black"])
+            F.box(Y.gear, x - 0.09, x + 0.09, y - 0.05, y + 0.05, *sorted((z + s * 1.93, z + s * 2.06)), M["black"])
             for f in "EW":
-                q = F11.plane(Y.stock, f, x + (0.488 if f == "E" else -0.488), z + s)
+                q = F.plane(Y.stock, f, x + (0.488 if f == "E" else -0.488), z + s)
                 for a, b in ((-2, 2), (0, 2), (1, 2), (2, 2), (-2, 1), (0, 1), (2, 1), (-2, 0), (-1, 0), (0, 0), (2, 0), (-1, -2), (1, -2), (2, -2)):   # dot-matrix lot marks
                     q.rect(a * 0.068 - 0.026, b * 0.068 + 0.02, a * 0.068 + 0.026, b * 0.068 + 0.072, M["hose"], 0)
             if i % 2 == 0:
                 e = 1 if s > 0 else -1
                 for f in (-1, 1):
-                    tube(Y.cable, TD._spline([F11(x + f * 0.34, y - 0.25, z + s * 0.8), F11(x + f * 0.52, y - 0.7, z + s * 1.1), F11(x + f * 0.46, (y + 1.6) / 2, z + s * 1.2),
-                                              F11(x + f * 0.42, 1.75, z + e * 0.72), F11(x + f * 0.42, 1.25, z + e * 0.42), F11(x + f * 0.3, 0.98, z + e * 0.2)], 6), 0.032, M["hose"], 6)
-    Y.block(F11, x - t, x + t, 0.86, y1 + 0.2, z - hw, z + hw, Y.cover)
+                    tube(Y.cable, TD._spline([F(x + f * 0.34, y - 0.25, z + s * 0.8), F(x + f * 0.52, y - 0.7, z + s * 1.1), F(x + f * 0.46, (y + 1.6) / 2, z + s * 1.2),
+                                              F(x + f * 0.42, 1.75, z + e * 0.72), F(x + f * 0.42, 1.25, z + e * 0.42), F(x + f * 0.3, 0.98, z + e * 0.2)], 6), 0.032, M["hose"], 6)
+    Y.block(F, x - t, x + t, 0.86, y1 + 0.2, z - hw, z + hw, Y.cover)
 
 
 def shelf(Y, F, x0, x1, z0, z1, y0, h, seed):
@@ -1111,11 +1095,11 @@ def crate(Y, F, x, z, y, w, h, d, key, num=None):
     Y.block(F, x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, Y.cover)
 
 
-def machine(Y, x, z):
+def machine(Y, x, z, F=F11, num="11"):
     """Blue tracked hauler under repair: chassis, wheels, boom, white cowl."""
     M = Y.M
     k = M["black"]
-    b = (lambda *a, m="w_blue": F11.box(Y.gear, *a, M[m]))
+    b = (lambda *a, m="w_blue": F.box(Y.gear, *a, M[m]))
     y = Y0 + 0.024
     b(x - 1.0, x + 1.0, y + 0.55, y + 1.0, z - 1.9, z + 1.9, m="w_dark")
     b(x - 1.15, x + 1.15, y + 1.0, y + 1.75, z - 1.7, z + 0.5)
@@ -1125,15 +1109,32 @@ def machine(Y, x, z):
     b(x - 0.5, x + 0.5, y + 1.5, y + 2.0, z + 0.7, z + 1.6, m="w_dark")
     for s in (-1, 1):
         for dz in (-1.3, 1.3):
-            tyre(Y, F11(x + s * 1.25, y + 0.62, z + dz), F11.x, 0.62, 0.46)
-        F11.box(Y.gear, x + s * 1.16 - 0.03, x + s * 1.16 + 0.03, y + 1.15, y + 1.3, z - 1.6, z + 0.4, M["acid"])
-    beam(Y.gear, F11(x, y + 2.0, z + 0.9), F11(x, y + 3.6, z - 0.5), 0.36, 0.42, M["w_blue"])
-    beam(Y.gear, F11(x, y + 3.5, z - 0.6), F11(x, y + 3.1, z + 1.7), 0.3, 0.34, M["w_teal"])
-    F11.box(Y.gear, x - 0.3, x + 0.3, y + 2.5, y + 3.2, z + 1.55, z + 1.9, k)
-    p = F11.plane(Y.plate, "W", x - 1.15)
-    p.code("11", z - 1.5, y + 1.15, 0.42, M["white"], 0.015)
+            tyre(Y, F(x + s * 1.25, y + 0.62, z + dz), F.x, 0.62, 0.46)
+        F.box(Y.gear, x + s * 1.16 - 0.03, x + s * 1.16 + 0.03, y + 1.15, y + 1.3, z - 1.6, z + 0.4, M["acid"])
+    beam(Y.gear, F(x, y + 2.0, z + 0.9), F(x, y + 3.6, z - 0.5), 0.36, 0.42, M["w_blue"])
+    beam(Y.gear, F(x, y + 3.5, z - 0.6), F(x, y + 3.1, z + 1.7), 0.3, 0.34, M["w_teal"])
+    F.box(Y.gear, x - 0.3, x + 0.3, y + 2.5, y + 3.2, z + 1.55, z + 1.9, k)
+    p = F.plane(Y.plate, "W", x - 1.15)
+    p.code(num, z - 1.5, y + 1.15, 0.42, M["white"], 0.015)
     p.stripes(z - 0.5, y + 1.05, z + 0.4, y + 1.35, M["white"], 0.12, 0.25, out=0.015)
-    Y.block(F11, x - 1.45, x + 1.45, y, y + 2.4, z - 1.9, z + 1.9, Y.cover)
+    Y.block(F, x - 1.45, x + 1.45, y, y + 2.4, z - 1.9, z + 1.9, Y.cover)
+
+
+def press(Y, x, z, y, F=F11, num="W1"):
+    """Dark rounded machine with a white trim, 2.4 x 3.4 m; (x, z) is its north-west corner."""
+    M = Y.M
+    k = M["black"]
+    pod = Path([xz(F, x + 1.1, z + 3.4), xz(F, x + 2.4, z + 3.4), xz(F, x + 2.4, z), xz(F, x, z), xz(F, x, z + 3.4), xz(F, x + 1.1, z + 3.4)], [0, 0.45, 0.45, 0.45, 0.45, 0])
+    prof = [(-0.1, y), (0, y + 0.1), (0, y + 0.55), (0.04, y + 0.57), (0.04, y + 0.75), (0, y + 0.77), (0, y + 1.7), (-0.12, y + 1.95), (-0.4, y + 2.05)]
+    sweep(Y.skin, pod, prof, [M["w_night"], M["w_night"], M["white"], M["white"], M["white"], M["w_night"], M["w_night"], M["w_night"]])
+    flat(Y.skin, [tuple(v) for v in pod.ring(-0.4)][:-1], y + 2.05, M["w_night"])
+    q = F.plane(Y.plate, "W", x)
+    q.ring(z + 1.7, y + 1.2, 0.4, 0.43, M["white"], step=15, out=0.015)
+    q.code("+", z + 1.6, y + 1.05, 0.3, M["white"], 0.015)
+    q.code(num, z + 0.55, y + 1.3, 0.34, M["white"], 0.015)
+    for d in (0.8, 1.7, 2.6):
+        F.box(Y.gear, x + 0.5, x + 1.9, y + 2.05, y + 2.25, z + d - 0.32, z + d + 0.32, k)
+    Y.block(F, x, x + 2.4, y, y + 2.1, z, z + 3.4, Y.cover)
 
 
 def hall_inside(Y):
@@ -1160,18 +1161,7 @@ def hall_inside(Y):
     for i in range(6):
         q.rect(-20.1 + 1.2 * i, 2.6, -19.2 + 1.2 * i, 3.5, M["teal" if i % 2 else "acid"], 0.012)
     # NE bay: dark rounded machine with a white trim; SE bay: hauler
-    pod = Path([xz(F11, 15.9, 8.9), xz(F11, 18.3, 8.9), xz(F11, 18.3, 5.4), xz(F11, 15.9, 5.4), xz(F11, 15.9, 8.9)][::-1], [0, 0.45, 0.45, 0.45, 0])
-    pod = Path([xz(F11, 17.1, 8.8), xz(F11, 18.4, 8.8), xz(F11, 18.4, 5.4), xz(F11, 16.0, 5.4), xz(F11, 16.0, 8.8), xz(F11, 17.1, 8.8)], [0, 0.45, 0.45, 0.45, 0.45, 0])
-    prof = [(-0.1, y), (0, y + 0.1), (0, y + 0.55), (0.04, y + 0.57), (0.04, y + 0.75), (0, y + 0.77), (0, y + 1.7), (-0.12, y + 1.95), (-0.4, y + 2.05)]
-    sweep(Y.skin, pod, prof, [M["w_night"], M["w_night"], M["white"], M["white"], M["white"], M["w_night"], M["w_night"], M["w_night"]])
-    flat(Y.skin, [tuple(v) for v in pod.ring(-0.4)][:-1], y + 2.05, M["w_night"])
-    q = F11.plane(Y.plate, "W", 16.0)
-    q.ring(7.1, y + 1.2, 0.4, 0.43, M["white"], step=15, out=0.015)
-    q.code("+", 7.0, y + 1.05, 0.3, M["white"], 0.015)
-    q.code("W1", 5.95, y + 1.3, 0.34, M["white"], 0.015)
-    for z in (6.2, 7.1, 8.0):
-        F11.box(Y.gear, 16.5, 17.9, y + 2.05, y + 2.25, z - 0.32, z + 0.32, k)
-    Y.block(F11, 16.0, 18.4, y, y + 2.1, 5.4, 8.8, Y.cover)
+    press(Y, 16.0, 5.4, y)
     machine(Y, 17.4, 24.4)
     # hoses across the floor, from the machine to the racks and out to the lane
     for pts, r, m in (([(16.0, 8.2), (15.2, 10.4), (13.2, 11.6), (12.6, 14.6), (13.6, 17.6), (12.8, 20.4), (13.4, 22.6)], 0.13, "rubber"),
@@ -1375,6 +1365,10 @@ def roofs(Y):
     F11.box(Y.gear, 9.9, 10.7, TOPY + 0.02, TOPY + 0.1, 0.5, HZ - 0.5, M["w_grey"], faces=("top", "px", "nx", "pz", "nz"))
 
 
+GANG_E = (-25.29, 44.98)                                     # where the gangway's east rail meets the gallery's north wall
+
+
+
 # ------------------------------------------------------------------ the old gangways' rails, cut at the joints
 def gangways(Y):
     y = FLOOR2
@@ -1385,25 +1379,18 @@ def gangways(Y):
     Y.deck_box(F9, 13.65, 16.55, -0.1, 0.95, y)
     e = F9(16.5, 0, 0.8)
     Y.railing(G((-21.95, 34.98), (e[0], e[2])))                                    # north edge up to the portal
-    Y.railing(G((-19.98, 35.29), (-20.61, 36.36), (-27.10, 37.46), (-24.36, 48.95), (-20.70, 48.99)))
-    Y.railing(G((-25.75, 50.40), (-25.09, 50.57), (-20.80, 50.86)))
+    Y.railing(G((-19.98, 35.29), (-20.61, 36.36), (-27.10, 37.46), GANG_E))         # up to the link gallery
     # the slanted deck along B09's east wall was drawn but never carried anybody: give it a floor
-    a, b = np.array([-28.08, y, 36.79]), np.array([-25.05, y, 49.78])
+    a, b = np.array([-28.08, y, 36.79]), np.array([-26.10, y, 45.30])
     d = b - a
     Y.walk.box((a + b) / 2 - UP * 0.12, (float(np.linalg.norm(d)), 0.24, 1.56), M["black"], math.atan2(-d[2], d[0]))
-    for ((x0, x1), (_, y1), _), z, t in zip(WING_CUTS, (0.0, 3.4), (0.42, 0.42)):     # portals in the link wing
-        P = FW.plane(Y.gear, "S", z if z else t)
-        h = (max(x0, -0.1), x1, y, y1, 0.02)
-        ring(Y.gear, P, h, 0.26, 0.1, -t - 0.1, M["black"], lo=y)
-        ring(Y.light, P, h, 0.06, 0.115, 0.102, M["glow"], lo=y, grow=0.26, closed=False)
-        ring(Y.light, P, h, 0.06, -t - 0.115, -t - 0.102, M["glow"], lo=y, grow=0.26)
 
 
-def assemble(Y, report):
+def assemble(Y, report, pre=PRE):
     made = []
 
     def add(mesh, role, smooth=True, angle=38.0):
-        o = mesh.smooth(f"{PRE}_{role}", Y.c, angle) if smooth else mesh.build(f"{PRE}_{role}", Y.c)
+        o = mesh.smooth(f"{pre}_{role}", Y.c, angle) if smooth else mesh.build(f"{pre}_{role}", Y.c)
         if o is not None:
             o["lockdown_physics"] = "none"
             made.append(o)
@@ -1419,7 +1406,7 @@ def assemble(Y, report):
     add(Y.gear, "钢构与设备")
     stock = add(Y.stock, "车间物料")
     add(Y.floor, "车间地面涂装贴花", False)
-    b = Y.d.build(f"{PRE}_警示贴花", Y.c)
+    b = Y.d.build(f"{pre}_警示贴花", Y.c)
     if b is not None:
         b["lockdown_physics"] = "none"
         made.append(b)
@@ -1435,17 +1422,17 @@ def assemble(Y, report):
 
 
 def shelters():
-    """Rain covers: axis boxes inside the turned roofs."""
+    """Rain covers: axis boxes over the turned roofs. Few of them: the rain shader holds 64 for the whole map."""
     out = []
-    for F, x0, x1, z0, z1, nx, nz, top, tag in ((F11, 0.0, HX, 0.0, HZ, 3, 4, TOPY, "WW_车间屋面"), (F9, -3.0, 16.6, -3.2, 0.0, 4, 1, 13.6, "WW_舱体屋面")):
+    for F, x0, x1, z0, z1, nx, nz, top, tag in ((F11, 0.0, HX, 0.0, HZ, 3, 2, TOPY, "WW_车间屋面"), (F9, -3.0, 16.6, -3.2, 0.0, 4, 1, 13.6, "WW_舱体屋面")):
         for i in range(nx):
             for j in range(nz):
                 a, b = x0 + (x1 - x0) * i / nx, x0 + (x1 - x0) * (i + 1) / nx
                 c, d = z0 + (z1 - z0) * j / nz, z0 + (z1 - z0) * (j + 1) / nz
                 p = np.array([F(x, 0, z) for x in (a, b) for z in (c, d)])
-                lo, hi = np.sort(p[:, 0]), np.sort(p[:, 2])
-                out.append({"id": f"{tag}_{i}{j}", "min": [round(float((lo[0] + lo[1]) / 2), 3), 0.1, round(float((hi[0] + hi[1]) / 2), 3)],
-                            "max": [round(float((lo[2] + lo[3]) / 2), 3), top, round(float((hi[2] + hi[3]) / 2), 3)], "authoredLight": True})
+                lo, hi = p.min(0), p.max(0)
+                out.append({"id": f"{tag}_{i}{j}", "min": [round(float(lo[0]), 3), 0.1, round(float(lo[2]), 3)],
+                            "max": [round(float(hi[0]), 3), top, round(float(hi[2]), 3)], "authoredLight": True})
     return out
 
 
@@ -1465,7 +1452,6 @@ def run():
     bpy.context.view_layer.update()
     clear(report)
     trim_v39()
-    open_wing(report)
     bpy.context.view_layer.update()
     Y = Works(old)
     b09(Y)

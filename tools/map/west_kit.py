@@ -315,7 +315,7 @@ def pierced(mesh, P, s0, s1, lo, hi, holes, mat, flip=False, extra=(), out=0.0, 
         for t in np.radians(np.arange(0, 90.1, 15)):
             k = r * (1 - math.cos(t))
             br |= {round(a + k, 4), round(b - k, 4)}
-    br = sorted(b for b in br if s0 - 1e-6 <= b <= s1 + 1e-6)
+    br = sorted(b for b in br if s0 - 1e-4 <= b <= s1 + 1e-4)
     for sa, sb in zip(br, br[1:]):
         if sb - sa < 1e-3:
             continue

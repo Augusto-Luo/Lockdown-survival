@@ -1,5 +1,8 @@
 import * as THREE from "../vendor/three-r180.js";
 import { createWeather } from "../campus-weather/weather.js";
+import { createRoomSun } from "../campus-weather/room-sun.js";
+import { isGlassName } from "../campus-weather/material-kinds.js";
+import { INTERIOR_ROOMS } from "./interior-rooms.js";
 
 export async function createCampusWeather(context) {
   const render = context.render;
@@ -12,6 +15,13 @@ export async function createCampusWeather(context) {
   let quality = tier(),
     disposed = false,
     reflections = true;
+  const roomSun = createRoomSun({
+    THREE,
+    renderer: render.renderer,
+    rooms: INTERIOR_ROOMS,
+    direction: context.campusLighting.dir,
+    size: quality === "low" ? [2048, 1024] : [4096, 2048],
+  });
   const weather = createWeather({
     THREE,
     renderer: render.renderer,
@@ -20,9 +30,14 @@ export async function createCampusWeather(context) {
     sun: render.sun,
     sky: render.sky,
     shelters: context.level.mapConfig.shelters,
+    roomSun,
     quality,
   });
   const materialStats = weather.applyMaterials(context.level.root);
+  const roomSunStats = roomSun.render(
+    context.level.root,
+    (m) => !m.transparent && m.userData.weatherProfile !== "decal" && !isGlassName(m.name || ""),
+  );
   const removePass = render.addPrePass((renderer, scene, camera, frame) => {
     if (disposed || !reflections) return;
     // The mirror stands on the street, or on the bunker's polished floor while the camera is down there.
@@ -37,7 +52,7 @@ export async function createCampusWeather(context) {
       });
     }
   });
-  console.info("[campus] rain", materialStats);
+  console.info("[campus] rain", materialStats, "room sun", roomSunStats);
   return {
     root: null,
     rain: weather,
@@ -81,6 +96,7 @@ export async function createCampusWeather(context) {
       disposed = true;
       removePass?.();
       weather.dispose();
+      roomSun.dispose();
     },
   };
 }

@@ -3,8 +3,8 @@
  "zones": [
   {
    "code": "N1",
-   "name": "研究站组团",
-   "tag": "Research station",
+   "name": "北场货运区",
+   "tag": "North freight yard",
    "color": "magenta",
    "src": "research-station-v2.glb (替换 B05 / B05b) · 11_报告厅 (B06)",
    "poly": [
@@ -40,8 +40,8 @@
   },
   {
    "code": "N2",
-   "name": "北侧球场与天线场",
-   "tag": "North court & antenna yard",
+   "name": "研究站与天线场",
+   "tag": "Research station & antenna yard",
    "color": "cobalt",
    "src": "附属运动硬地_2 · MX_N2 天线场（原 VT20_02 三教北侧松林 · 东侧绿廊，改铺 M37 沥青）",
    "poly": [
@@ -441,12 +441,12 @@
  "sites": [
   {
    "id": "N1-01",
-   "zone": "N1",
+   "zone": "N2",
    "name": "研究站",
    "src": "research-station-v2.glb · 替换 B05_科技楼 与 B05b_科技楼 · 东翼（原 N1-02 并入）",
    "at": [
-    26,
-    -132
+    28,
+    -73.5
    ]
   },
   {

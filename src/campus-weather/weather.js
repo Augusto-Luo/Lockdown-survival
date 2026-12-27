@@ -95,6 +95,7 @@ export function createWeather({
   sun,
   sky,
   shelters: initialShelters = [],
+  roomSun = null, // src/campus-weather/room-sun.js: keeps the sun out of rooms beyond its shadow map
   quality = "balanced",
 }) {
   let rainy = true,
@@ -351,6 +352,59 @@ export function createWeather({
     }
     bakeField();
   }
+  // vCwWorld and vCwNormal: where a fragment is on the map and which way it faces
+  function worldVaryings(vertexShader, declare = "", assign = "") {
+    return vertexShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vCwWorld;varying vec3 vCwNormal;${declare}`)
+      .replace(
+        "#include <worldpos_vertex>",
+        `#include <worldpos_vertex>
+        vec4 cwWorld=vec4(transformed,1.);
+        #ifdef USE_BATCHING
+          cwWorld=batchingMatrix*cwWorld;
+        #endif
+        #ifdef USE_INSTANCING
+          cwWorld=instanceMatrix*cwWorld;
+        #endif
+        vCwWorld=(modelMatrix*cwWorld).xyz;
+        vCwNormal=inverseTransformDirection(transformedNormal,viewMatrix);
+        ${assign}`,
+      );
+  }
+  function sunThroughRooms(fragmentShader) {
+    return fragmentShader.replace(
+      "#include <lights_fragment_begin>",
+      `float cwSunIn=cwRoomSun(vCwWorld,normalize(vCwNormal));\n${THREE.ShaderChunk.lights_fragment_begin.replace(
+        "getDirectionalLightInfo( directionalLight, directLight );",
+        "getDirectionalLightInfo( directionalLight, directLight );directLight.color*=cwSunIn;",
+      )}`,
+    ).replace(
+      "#include <lights_fragment_maps>",
+      `#include <lights_fragment_maps>
+        #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+          radiance*=mix(1.,.35,cwIndoors);
+        #endif`,
+    );
+  }
+  // For surfaces the rain leaves alone (decals, glass): the rooms' sun and nothing else.
+  function patchSunOnly(material) {
+    if (!roomSun) return;
+    const oldCompile = material.onBeforeCompile;
+    const oldCache = material.customProgramCacheKey?.bind(material);
+    material.onBeforeCompile = (shader) => {
+      oldCompile?.call(material, shader, renderer);
+      Object.assign(shader.uniforms, roomSun.uniforms);
+      shader.vertexShader = worldVaryings(shader.vertexShader);
+      shader.fragmentShader = sunThroughRooms(
+        shader.fragmentShader.replace(
+          "#include <common>",
+          `#include <common>\nvarying vec3 vCwWorld,vCwNormal;${roomSun.glsl}`,
+        ),
+      );
+    };
+    material.customProgramCacheKey = () => `${oldCache?.() || ""}:campus-rooms`;
+    material.needsUpdate = true;
+  }
   function patchMaterial(material, isGround) {
     if (
       !material ||
@@ -376,6 +430,7 @@ export function createWeather({
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -1;
       material.envMapIntensity = 0.55;
+      patchSunOnly(material);
       return;
     }
     if (isLeafName(name)) {
@@ -388,6 +443,7 @@ export function createWeather({
       material.metalness = 0.48;
       material.envMapIntensity = 1.5;
       material.transmission = 0;
+      patchSunOnly(material);
       return;
     }
     material.envMapIntensity = isGround ? 1.5 : 0.75;
@@ -401,6 +457,7 @@ export function createWeather({
     // A material of the sealed hall, lit by the hall's own probe and never wet:
     // [ambient tint, ambient gain, reflection gain, reflection tint].
     const hall = material.userData.hallLight || null;
+    const sunny = !!roomSun && !hall;
     const oldCompile = material.onBeforeCompile;
     const oldCache = material.customProgramCacheKey?.bind(material);
     material.onBeforeCompile = (shader) => {
@@ -409,6 +466,7 @@ export function createWeather({
         shader.uniforms,
         common,
         isGround ? reflection.uniforms : {},
+        sunny ? roomSun.uniforms : {},
         panels
           ? {
               cwPanelMap: { value: panels.map },
@@ -418,23 +476,10 @@ export function createWeather({
           : {},
         hall ? { cwHall: { value: new THREE.Vector4(...hall) }, cwHallMirror: { value: material.userData.hallMirror ?? 0 } } : {},
       );
-      shader.vertexShader = shader.vertexShader.replace(
-        "#include <common>",
-        `#include <common>\nvarying vec3 vCwWorld;varying vec3 vCwNormal;${vertexPBR ? "attribute vec4 _pbr;varying vec2 vCwPbr;" : ""}`,
-      );
-      shader.vertexShader = shader.vertexShader.replace(
-        "#include <worldpos_vertex>",
-        `#include <worldpos_vertex>
-        vec4 cwWorld=vec4(transformed,1.);
-        #ifdef USE_BATCHING
-          cwWorld=batchingMatrix*cwWorld;
-        #endif
-        #ifdef USE_INSTANCING
-          cwWorld=instanceMatrix*cwWorld;
-        #endif
-        vCwWorld=(modelMatrix*cwWorld).xyz;
-        vCwNormal=inverseTransformDirection(transformedNormal,viewMatrix);
-        ${vertexPBR ? "vCwPbr=_pbr.xy;" : ""}`,
+      shader.vertexShader = worldVaryings(
+        shader.vertexShader,
+        vertexPBR ? "attribute vec4 _pbr;varying vec2 vCwPbr;" : "",
+        vertexPBR ? "vCwPbr=_pbr.xy;" : "",
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <common>",
@@ -444,8 +489,9 @@ export function createWeather({
         ${panels ? "uniform sampler2D cwPanelMap;uniform vec4 cwPanelFrame;uniform vec3 cwPanelTune;" : ""}
         ${hall ? "uniform vec4 cwHall;uniform float cwHallMirror;" : ""}
         ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight,cwReflectionPlane;" : ""}
-        ${noiseGLSL}`,
+        ${noiseGLSL}${sunny ? roomSun.glsl : ""}`,
       );
+      if (sunny) shader.fragmentShader = sunThroughRooms(shader.fragmentShader);
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -551,7 +597,7 @@ export function createWeather({
         );
     };
     material.customProgramCacheKey = () =>
-      `${oldCache?.() || ""}:campus-weather-v6:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}${panels ? ":panels" : ""}${hall ? ":hall" : ""}`;
+      `${oldCache?.() || ""}:campus-weather-v6:${isGround ? "ground" : authoredCoating ? "coated" : recipePaint ? "recipe" : paintedFacade ? "paint" : "wall"}${vertexPBR ? ":vpbr" : ""}${panels ? ":panels" : ""}${hall ? ":hall" : ""}${sunny ? ":rooms" : ""}`;
     material.needsUpdate = true;
   }
   function applyMaterials(root) {
