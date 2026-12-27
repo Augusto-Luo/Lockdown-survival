@@ -29,7 +29,7 @@
 
 ## Marathon Skin for DeepSeek Harness（界面皮肤参考）
 
-- 用途：大厅、入口和局内界面的配色变量、形状语言、转场与动效时序参考并改写自该项目的 CSS/JS（`src/ui/acid.css`、`src/ui/acid-hud.css`、`src/ui/shutter.js`）；大厅左栏与弹窗改编自该项目的 `sidebar-next.css` / `sidebar-next.js`、`chrome.css` 和 `accepted-motion.css` / `accepted-motion.js`（错位色条、命令盒、SYS 抽屉、亮头弹窗、遮板时序、按钮角标与按压动效；对应 `src/ui/lobby-rail.js`、`src/ui/lobby-rail.css`、`src/ui/flyout.js`、`src/ui/press-fx.js`、`src/ui/mode-shift.js`，配色、图标与文字是本项目自己的）；界面音效的切片时间表取自其 `src/sound.js`（`src/audio/interface-clips.js`）；出击序列 `src/ui/deploy-intro.js` 改编自该项目的 `src/zone-intro.js`（节拍、蛇形碎裂、剥落和辉光的画法；地图、卡片、标记、文字与配色是本项目自己的，没有使用它的徽标、名称和音频）；入口的 ASCII 背景 `src/ui/ascii-map.js` 沿用了 `src/zone-intro.js` 的整数哈希、成簇显现顺序和乱码字符集，行撕裂取自其 `acid-term-tear` 关键帧（三段短片、字符阶梯、配色和时序是本项目自己的）；两款字体原样取自该项目。
+- 用途：大厅、入口和局内界面的配色变量、形状语言、转场与动效时序参考并改写自该项目的 CSS/JS（`src/ui/acid.css`、`src/ui/acid-hud.css`、`src/ui/shutter.js`）；大厅左栏与弹窗改编自该项目的 `sidebar-next.css` / `sidebar-next.js`、`chrome.css` 和 `accepted-motion.css` / `accepted-motion.js`（错位色条、命令盒、SYS 抽屉、亮头弹窗、遮板时序、按钮角标与按压动效；对应 `src/ui/lobby-rail.js`、`src/ui/lobby-rail.css`、`src/ui/flyout.js`、`src/ui/press-fx.js`、`src/ui/mode-shift.js`，配色、图标与文字是本项目自己的）；界面音效的切片时间表取自其 `src/sound.js`（`src/audio/interface-clips.js`）；出击序列 `src/ui/deploy-intro.js` 改编自该项目的 `src/zone-intro.js`（节拍、蛇形碎裂、剥落和辉光的画法；地图、卡片、标记、文字与配色是本项目自己的，没有使用它的徽标、名称和音频）；两款字体原样取自该项目。
 - 文件：`public/fonts/industrial-grid.woff2`（Industrial GRID）、`public/fonts/industrial-signal.woff2`（Industrial SIGNAL）、`public/audio/interface.ogg`（界面音效，原文件 `assets/interface.ogg`）、`public/audio/zone-entry.ogg`（精英与 Boss 出场时的机械底音，原文件 `assets/zone-entry.ogg`）。两个文件均原样保存，游戏运行时截取片段并混音。
 - 许可：MIT（Copyright (c) 2026 yasneg616）
 - 许可全文：`licenses/marathon-skin-MIT.txt`

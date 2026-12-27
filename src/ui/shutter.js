@@ -81,22 +81,3 @@ export async function shutterSwap(host, options, swap) {
     await cover.open();
   }
 }
-
-// Text locks left to right; the unlocked tail shows random glyphs. For the Latin caption lines
-// only: the real text is the element's label throughout.
-const GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/%+";
-export function decode(element, text, ms = 260) {
-  if (!element) return;
-  element.setAttribute("aria-label", text);
-  if (calm()) {
-    element.textContent = text;
-    return;
-  }
-  const start = performance.now();
-  const step = () => {
-    const locked = Math.floor(Math.min(1, (performance.now() - start) / ms) * text.length);
-    element.textContent = text.slice(0, locked) + [...text.slice(locked)].map((c) => (c === " " ? " " : GLYPHS[(Math.random() * GLYPHS.length) | 0])).join("");
-    if (locked < text.length) setTimeout(step, 33);
-  };
-  step();
-}
