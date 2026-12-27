@@ -22,6 +22,7 @@ import { createWeapon } from "../weapons/weapon.js";
 import { createEnemies } from "../enemies/enemies.js";
 import { createHUD } from "../ui/hud.js";
 import { createRaidFlow } from "../raid/raid.js";
+import { mountCoords } from "../ui/coords.js";
 import { createFront } from "../raid/front.js";
 import { ARSENAL, hasWeaponSource, weaponUrl } from "../weapons/arsenal.js";
 import { hold, holdInTurn, onProgress, progressOf } from "./preload.js";
@@ -162,6 +163,7 @@ async function startGame() {
     await initializeSystem("enemies", "enemies", () => createEnemies(context));
     await initializeSystem("hud", "hud", () => createHUD(context));
     const flow = createRaidFlow(context, front);
+    mountCoords(context); // X / Y / Z and heading under the minimap, F4 (the one line this feature costs)
     // The saved field of view was applied when the menus were made, before there was a player.
     front.menus.applySettings?.("fov");
     // The HUD belongs under the menus and the lobby, as when everything was made at boot.
