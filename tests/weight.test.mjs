@@ -45,8 +45,8 @@ test("starting kits run free or nearly free; a second gun or a heavy plate costs
 test("a pack full of meds, ammo and armour repair barely slows anyone down", () => {
   const bag = [
     { id: "bandage", qty: 4 }, { id: "bandage", qty: 4 }, { id: "medkit", qty: 2 }, { id: "medkit", qty: 2 },
-    { id: "ammo_pack", qty: 2 }, { id: "ammo_pack", qty: 2 }, { id: "ammo_pack", qty: 2 }, { id: "armor_kit", qty: 2 },
-    { id: "armor_kit", qty: 2 }, { id: "flashbang", qty: 2 }, { id: "frag", qty: 2 }, { id: "ammo_pack", qty: 2 },
+    { id: "ammo_light", qty: 60 }, { id: "ammo_light", qty: 60 }, { id: "ammo_light", qty: 60 }, { id: "armor_kit", qty: 2 },
+    { id: "armor_kit", qty: 2 }, { id: "flashbang", qty: 2 }, { id: "frag", qty: 2 }, { id: "ammo_light", qty: 60 },
   ];
   const load = carriedLoad({ carry: ["m77", null], armor: "vest_1", bag });
   assert.ok(load.supplies > WEIGHT.pouch, "a full pack of supplies does weigh something");

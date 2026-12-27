@@ -407,3 +407,37 @@ test("garrison headshot confirmation keeps the hit location for a guest shooter"
   net.pump();
   assert.deepEqual(confirms, [["g", true, true]]);
 });
+
+test("a garrison threat reaches only the guest it targets, before any shot", async () => {
+  const { h, g, k, net } = await table();
+  const calls = [];
+  for (const page of [h, g, k]) page.context.events.on("enemy:threat", ({ enemy, action }) => {
+    calls.push([page.me, enemy.hunt.id, action]);
+  });
+  const enemy = h.body("patrol-0");
+  enemy.hunt.target = h.body("alpha-2");
+  h.context.events.emit("enemy:spotted", { enemy });
+  h.context.events.emit("enemy:telegraph", { enemy });
+  net.pump();
+  assert.deepEqual(calls, []);
+  // Point a patrol at the guest. With a wall in the way, being close
+  // cannot cause discovery. Once it clears, let the real target choice run.
+  const target = h.body("hounds-1");
+  target.pos.set(60, 0, 8);
+  enemy.pos.set(60, 0, 0);
+  enemy.yaw = 0;
+  const clear = h.context.physics.lineOfSight;
+  h.context.physics.lineOfSight = () => false;
+  enemy.hunt.thinkAt = 0;
+  h.bots.update(.05);
+  net.pump();
+  assert.deepEqual(calls, []);
+  h.context.physics.lineOfSight = clear;
+  enemy.hunt.thinkAt = 0;
+  h.bots.update(.05);
+  assert.equal(enemy.hunt.target === target, true);
+  h.context.events.emit("enemy:telegraph", { enemy });
+  net.pump();
+  assert.deepEqual(calls, [["g", "patrol-0", "entry"], ["g", "patrol-0", "lock"]]);
+  assert.deepEqual(net.log.filter(m => m.type === "t").map(m => m.to), ["g", "g"]);
+});

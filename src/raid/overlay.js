@@ -2,14 +2,16 @@
 // DOM is only a view; every transfer uses the same atomic equipment service.
 //
 // Gestures, in the backpack and in a search:
-//   double-click / F over a cell   quick action: use a med, repair or ammo pack, ready a grenade,
+//   double-click / F over a cell   quick action: use a med, repair kit, ready a grenade,
 //                                  equip a gun or vest, take from a container, draw a slot's gun
 //   right-click                    the item's full action menu at the pointer
 //   Shift+click                    quick transfer between the container and the pack
 //   drag out of the panel / Del    drop to the ground (recoverable, a bag appears at your feet)
 import { inventoryGrid, itemIcon, kitCards, armorCard, loadMeter, kg } from "./grid.js";
-import { WHEEL_ITEMS } from "./item-wheel.js";
-import { itemDef, RARITY, TIER_NAMES } from "./items.js";
+import { wheelMarkup, createWheelView } from "./wheel-view.js";
+import { roomFor } from "./item-stacks.js";
+import { planRaidMove } from "./equipment.js";
+import { ammoFor, itemDef, RARITY, TIER_NAMES } from "./items.js";
 import { WEIGHT, loadEffects } from "./weight.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { throwTimeline } from "../weapons/throw-action.js";
@@ -18,10 +20,27 @@ import { BOUNTY } from "../match/bounty-config.js";
 const BAG_ACTION = 'data-select-zone="bag" data-select-index="${index}" data-bag-index="${index}" data-drop-bag="${index}"';
 const LOOT_ACTION = 'data-select-zone="container" data-select-index="${index}" data-loot-index="${index}" data-drop-container="${index}"';
 const SUPPLY_KINDS = new Set(["medical", "armor_kit", "ammo", "throwable"]);
-const USE_KINDS = new Set(["medical", "armor_kit", "ammo"]);
-const USE_LABEL = { medical: "使用", armor_kit: "修甲", ammo: "装填" };
-const FOOT = `<span class="inv-hints"><i><kbd>双击</kbd>使用 / 装备</i><i><kbd>右键</kbd>更多操作</i><i><kbd>拖出面板</kbd>丢弃</i><i><kbd>F</kbd>快速使用</i><i><kbd>Del</kbd>丢弃</i></span>`;
-const SEARCH_FOOT = `<span class="inv-hints"><i><kbd>双击</kbd>拾取</i><i><kbd>Shift</kbd>+点击 快速转移</i><i><kbd>右键</kbd>更多操作</i><i><kbd>拖出面板</kbd>丢弃</i></span>`;
+const USE_KINDS = new Set(["medical", "armor_kit"]);
+const USE_LABEL = { medical: "使用", armor_kit: "修甲" };
+const FOOT = `<span class="inv-hints"><i><kbd>双击 / F</kbd>使用或装备</i><i><kbd>右键</kbd>更多操作</i><i><kbd>拖动</kbd>交换 / 合并</i><i><kbd>Del</kbd>丢弃</i></span>`;
+const SEARCH_FOOT = `<span class="inv-hints"><i><kbd>双击 / F</kbd>拾取</i><i><kbd>Shift + 点击</kbd>双向转移</i><i><kbd>拖动</kbd>交换 / 合并</i><i><kbd>右键</kbd>更多操作</i></span>`;
+
+// Use an identical pack and inspector while looting so actions stay in place.
+function packMarkup(prefix) {
+  return `<section class="inv-carried">
+    <div class="inv-gear"><div class="inv-kit"></div><div class="r-armor-kit"></div></div>
+    <div class="inv-load-slot"></div>
+    <div class="inv-section-label"><span>随身背包</span><span class="inv-label-tools">
+      <button type="button" class="inv-tool" data-bag-act="sort" title="按类别排序并合并同类堆叠">整理</button>
+      <b class="${prefix}-count">00 / 12</b>
+    </span></div>
+    <div class="${prefix}-grid inv-grid"></div>
+  </section>
+  <aside class="inv-inspect">
+    <section class="inv-detail" aria-live="polite"></section>
+    <div class="inv-drop-ground" data-drop-ground><span>↓</span><b>丢弃到地面</b><small>拖到这里或拖出面板 · 可按 F 搜回</small></div>
+  </aside>`;
+}
 
 export function createRaidOverlay(context, {
   onMoveEquipment, onUseItem, onCloseBag, onReadyThrowable, onSort, onTakeSupplies, onSelectWeapon,
@@ -38,32 +57,32 @@ export function createRaidOverlay(context, {
       </div>
       <div class="r-quick" aria-label="快捷道具"><span class="r-quick-icon"></span><em class="r-quick-count"></em><span class="r-slot-key">4</span></div>
     </div>
-    <div class="r-wheel" hidden aria-hidden="true">
-      <div class="r-wheel-ring"></div>
-      <div class="r-wheel-hand"><i></i></div>
-      ${WHEEL_ITEMS.map((id, index) => `<div class="r-wheel-item" data-id="${id}" style="--a:${index}"><span class="r-wheel-icon">${itemIcon(id)}</span><b>${itemDef(id).name}</b><em></em></div>`).join("")}
-      <div class="r-wheel-core"><b></b><small>松开 <kbd>4</kbd> 选定</small></div>
-    </div>
+    ${wheelMarkup()}
     <div class="r-consumables" aria-label="技能">
       <div class="r-slot r-skill-slot"><span class="r-slot-key">X</span><svg viewBox="0 0 32 32"><path d="M16 4v24M4 16h24M8 8l16 16M24 8L8 24"/></svg><div class="r-slot-copy"><b class="r-skill-name"></b><small class="r-skill-state"></small></div><div class="r-slot-meter"><i></i></div></div>
     </div>
     <div class="r-center"><div class="r-prompt"></div><div class="r-progress"><i></i></div></div>
     <div class="r-toast"></div>
     <div class="r-bag inv-panel" hidden>
-      <div class="inv-panel-head"><div><span>OPERATOR // FIELD LOADOUT</span><h3>战备与背包</h3></div><button type="button" data-bag-act="close">关闭 <kbd>TAB</kbd></button></div>
-      <div class="inv-load-slot"></div>
-      <div class="inv-bag-top"><section><div class="inv-section-label inv-kit-label"><span>武器战备</span><b>02 SLOTS</b></div><div class="inv-kit"></div><div class="inv-section-label"><span>护具</span><b>DURABILITY</b></div><div class="r-armor-kit"></div></section><section class="inv-detail" aria-live="polite"></section></div>
-      <div class="inv-section-label"><span>背包物品</span><span class="inv-label-tools"><button type="button" class="inv-tool" data-bag-act="sort" title="按类别排序并合并同类堆叠">整理</button><b class="r-bag-count">00 / 12</b></span></div><div class="r-bag-grid inv-grid"></div>
-      <div class="inv-drop-ground" data-drop-ground><span>↓</span><b>丢弃到地面</b><small>拖到这里或拖出面板 · 可按 F 重新搜回</small></div>
+      <div class="inv-panel-head"><div><span>OPERATOR // FIELD LOADOUT</span><h3>战备与背包</h3></div>
+        <div class="inv-reserves"></div><button type="button" data-bag-act="close">关闭 <kbd>TAB</kbd></button></div>
+      <div class="inv-layout">${packMarkup("r-bag")}</div>
       <div class="inv-panel-foot">${FOOT}<span>TAB 关闭</span></div>
     </div>
     <div class="r-search inv-panel" hidden>
-      <div class="inv-panel-head"><div><span class="r-search-code">ENVIRONMENT // RECOVER</span><h3 class="r-search-title">场景物资</h3></div><button type="button" data-search-act="close">关闭 <kbd>ESC</kbd></button></div>
-      <div class="r-search-layout">
-        <section class="r-search-source"><div class="inv-section-label"><span>容器内物品</span><b class="r-search-count">双向转移</b></div><div class="r-search-grid inv-grid" data-drop-container></div>
-          <div class="inv-take-row"><button type="button" class="inv-take-all" data-search-act="all">全部拾取 <span>→</span></button><button type="button" class="inv-take-all inv-take-supplies" data-search-act="supplies" title="只拿药品、修甲包、弹药和投掷物，不拿枪和护甲">拾取补给 <span>+</span></button></div>
-          <p class="inv-container-note">可拖入物品存放。取空后保持打开，关闭时可从原处继续搜索。</p><div class="inv-drop-ground" data-drop-ground><span>↓</span><b>丢弃到地面</b><small>拖出面板也会丢弃 · 生成可重新拾取的物资袋</small></div></section>
-        <section class="r-search-carried"><div class="inv-load-slot"></div><div class="inv-section-label"><span>武器战备</span><b>02 SLOTS</b></div><div class="inv-kit r-search-kit"></div><div class="r-armor-kit"></div><div class="inv-section-label"><span>随身背包</span><span class="inv-label-tools"><button type="button" class="inv-tool" data-bag-act="sort">整理</button><b class="r-search-pack-count">00 / 12</b></span></div><div class="r-search-pack-grid inv-grid"></div><section class="inv-detail" aria-live="polite"></section></section>
+      <div class="inv-panel-head"><div><span class="r-search-code">ENVIRONMENT // RECOVER</span><h3 class="r-search-title">场景物资</h3></div>
+        <div class="inv-reserves"></div><button type="button" data-search-act="close">关闭 <kbd>ESC</kbd></button></div>
+      <div class="inv-layout">
+        <section class="r-search-source">
+          <div class="inv-section-label"><span>容器内物品</span><b class="r-search-count"></b></div>
+          <div class="r-search-grid inv-grid" data-drop-container></div>
+          <div class="inv-take-row">
+            <button type="button" class="inv-take-all" data-search-act="all">全部拾取 <span>→</span></button>
+            <button type="button" class="inv-take-all inv-take-supplies" data-search-act="supplies" title="拾取药品、修甲包、弹药和投掷物">拾取补给 <span>+</span></button>
+          </div>
+          <p class="inv-container-note"></p>
+        </section>
+        ${packMarkup("r-search-pack")}
       </div>
       <div class="inv-panel-foot">${SEARCH_FOOT}<span>ESC 关闭</span></div>
     </div>
@@ -78,9 +97,8 @@ export function createRaidOverlay(context, {
   const hpBar = q(".r-hp i"), hpGhost = q(".r-hp u"), hpText = q(".r-hp-n");
   const vitTag = q(".r-vit-tag"), vitName = q(".r-vit-name");
   const quickBox = q(".r-quick"), quickIcon = q(".r-quick-icon"), quickCount = q(".r-quick-count");
-  const wheelEl = q(".r-wheel"), wheelHand = q(".r-wheel-hand"), wheelCore = q(".r-wheel-core b");
-  const wheelItems = qa(".r-wheel-item").map((el) => ({ el, id: el.dataset.id, count: el.querySelector("em"), shown: -1 }));
-  const shown = { hp: -1, hpMax: -1, armor: -1, grade: -1, name: null, tag: null, quickId: null, quickCount: -1, wheel: false, hover: undefined };
+  const renderWheel = createWheelView(q(".r-wheel"));
+  const shown = { hp: -1, hpMax: -1, armor: -1, grade: -1, name: null, tag: null, quickId: null, quickCount: -1 };
   let ghost = 1;
   const skillName = q(".r-skill-name");
   const skillState = q(".r-skill-state");
@@ -141,7 +159,20 @@ export function createRaidOverlay(context, {
 
   // ---- what can be done to an item, by where it sits
 
-  function actionsFor(zone, index, entry) {
+  function preview(source, target) {
+    return planRaidMove({ carry: context.weapon.slots, bag: lastBagItems, container: searchState?.items, armor: currentArmor }, source, target);
+  }
+
+  function destinations(def) {
+    const empty = context.weapon.slots.findIndex((id) => !id);
+    return {
+      equip: def.kind === "weapon" ? { type: "slot", index: empty >= 0 ? empty : context.weapon.slot } : { type: "armor", index: 0 },
+      take: { type: "bag" }, unequip: { type: "bag" }, store: { type: "container" },
+      split: { type: "bag", index: lastBagItems.length }, drop: { type: "ground" },
+    };
+  }
+
+  function actionsFor(zone, index, entry, quantity = entry.qty) {
     const def = itemDef(entry.id);
     const list = [];
     if (zone === "bag") {
@@ -149,14 +180,12 @@ export function createRaidOverlay(context, {
       if (def.kind === "throwable") list.push({ act: "ready", label: readyThrowable === entry.id ? "已设为投掷物" : "设为投掷物 (G)", primary: true, disabled: readyThrowable === entry.id });
       if (def.kind === "weapon") list.push({ act: "equip", label: "装备", primary: true });
       if (def.kind === "armor") list.push({ act: "equip", label: "穿戴", primary: true });
-      if (searchState) list.push({ act: "store", label: "存入容器" });
-      if (entry.qty > 1) list.push({ act: "split", label: "拆分一半" });
-      if (entry.qty > 1) list.push({ act: "drop1", label: "丢弃 1 个", danger: true });
-      list.push({ act: "drop", label: entry.qty > 1 ? "全部丢弃" : "丢弃", danger: true });
+      if (searchState) list.push({ act: "store", label: "存入容器", primary: def.kind === "ammo" });
+      if (entry.qty > 1) list.push({ act: "split", label: quantity === entry.qty ? "拆半" : "拆分" });
+      list.push({ act: "drop", label: "丢弃", danger: true });
     } else if (zone === "container") {
       list.push({ act: "take", label: "拾取", primary: true });
       if (def.kind === "weapon" || def.kind === "armor") list.push({ act: "equip", label: def.kind === "weapon" ? "直接装备" : "直接穿戴" });
-      if (entry.qty > 1) list.push({ act: "take1", label: "拾取 1 个" });
     } else if (zone === "slot") {
       if (context.weapon?.slot !== index) list.push({ act: "draw", label: "切到手上", primary: true });
       list.push({ act: "unequip", label: "卸下到背包" });
@@ -166,6 +195,17 @@ export function createRaidOverlay(context, {
       list.push({ act: "unequip", label: "脱下到背包" });
       if (searchState) list.push({ act: "store", label: "存入容器" });
       list.push({ act: "drop", label: "丢弃", danger: true });
+    }
+    const targets = destinations(def);
+    for (const action of list) {
+      action.target = targets[action.act];
+      if (!action.target) continue;
+      const qty = action.act === "split" && quantity === entry.qty ? Math.floor(quantity / 2) : quantity;
+      action.source = { type: zone, index };
+      if (qty !== entry.qty) action.source.qty = qty;
+      const plan = preview(action.source, action.target);
+      if (entry.qty > 1 && plan.ok) action.label += ` ×${plan.moved?.qty ?? qty}`;
+      if (!plan.ok) { action.disabled = true; action.reason = plan.reason; }
     }
     return list;
   }
@@ -178,23 +218,27 @@ export function createRaidOverlay(context, {
     if (zone !== "bag") return null;
     if (USE_KINDS.has(def.kind)) return "use";
     if (def.kind === "throwable") return "ready";
-    return "equip";
+    return def.kind === "ammo" ? null : "equip";
   }
 
   // ---- stats for the inspect panel
+
+  function reserve(id) {
+    return lastBagItems.reduce((n, entry) => n + (entry.id === id ? entry.qty : 0), 0);
+  }
 
   function statRows(zone, entry) {
     const def = itemDef(entry.id);
     const rows = [];
     if (def.kind === "weapon") {
       const gun = ARSENAL.find((item) => item.id === entry.id);
-      rows.push(["等级", TIER_NAMES[def.tier]]);
+      rows.push(["等级", `${TIER_NAMES[def.tier]} · ${def.class}`]);
       if (gun) {
         rows.push(["伤害", gun.pellets ? `${gun.damage}×${gun.pellets}` : String(gun.damage)]);
         rows.push(["射速", gun.burst ? `${gun.rpm} RPM · ${gun.burst} 连发` : `${gun.rpm} RPM`]);
         rows.push(["有效射程", `${gun.falloff.start} m`]);
         rows.push(["穿甲", `${Math.round(gun.penetration * 100)}%`]);
-        rows.push(["弹匣", `${gun.magSize} 发 · 弹药包 +${gun.ammoPerPack}`]);
+        rows.push(["弹匣", `${gun.magSize} 发 · ${itemDef(def.ammo).name}备弹 ${reserve(def.ammo)}`]);
         rows.push(["抵肩", `${gun.adsTime.toFixed(2)} s`]);
       }
     } else if (def.kind === "armor") {
@@ -205,7 +249,8 @@ export function createRaidOverlay(context, {
     } else if (def.kind === "armor_kit") {
       rows.push(["修复", `+${def.repair} 耐久`], ["用时", `${def.useTime} s`]);
     } else if (def.kind === "ammo") {
-      rows.push(["补给", `当前武器 +${context.weapon?.ammoPerPack ?? def.rounds} 发`]);
+      const slots = context.weapon.slots.map((id, i) => ammoFor(id) === entry.id ? (i ? "副武器" : "主武器") : null).filter(Boolean);
+      rows.push(["用途", "入包自动计入备弹"], ["匹配", slots.join(" / ") || "当前无适配武器"], ["随身备弹", `${reserve(entry.id)} 发`]);
     } else if (def.kind === "throwable") {
       const tune = BOUNTY.throwables[entry.id] || {};
       const timeline = throwTimeline(entry.id);
@@ -225,8 +270,13 @@ export function createRaidOverlay(context, {
   // ---- rendering
 
   function renderKit() {
-    const markup = kitCards(context.weapon?.slots || [], context.weapon?.slot || 0);
-    qa(".inv-kit").forEach((element) => { element.innerHTML = markup; });
+    shown.slot = context.weapon.slot;
+    const markup = kitCards(context.weapon.slots, shown.slot);
+    const panel = openPanel();
+    panel.querySelector(".inv-kit").innerHTML = markup;
+    const active = ammoFor(context.weapon.slots[context.weapon.slot]);
+    panel.querySelector(".inv-reserves").innerHTML = ["ammo_light", "ammo_heavy"].map((id) =>
+      `<div class="${active === id ? "active" : ""}" title="${active === id ? "手持武器 · " : ""}${itemDef(id).name}备弹">${itemIcon(id)}<span>${itemDef(id).name}</span><strong>${String(reserve(id)).padStart(2, "0")}</strong></div>`).join("");
   }
   function renderArmor(force = false) {
     const signature = currentArmor ? `${currentArmor.id}:${currentArmor.durability}` : "none";
@@ -247,37 +297,59 @@ export function createRaidOverlay(context, {
     const text = `${String(lastBagItems.length).padStart(2, "0")} / 12`;
     q(".r-bag-count").textContent = text;
     q(".r-search-pack-count").textContent = text;
-    if (searchState) q(".r-search-count").textContent = `${String(searchState.items.length).padStart(2, "0")} / 12`;
+    openPanel().classList.toggle("is-full", lastBagItems.length >= 12);
+    if (!searchState) return;
+    const items = searchState.items;
+    q(".r-search-count").textContent = items.length ? `${String(items.length).padStart(2, "0")} / 12` : "已取空";
+    const fits = items.filter((entry) => roomFor(lastBagItems, entry, 12) > 0);
+    q('[data-search-act="all"]').disabled = !fits.length;
+    q('[data-search-act="supplies"]').disabled = !fits.some(({ id }) => SUPPLY_KINDS.has(itemDef(id).kind));
+    q(".inv-container-note").textContent = !items.length ? "容器已空，可从背包拖入物品存放。"
+      : !fits.length ? "背包已满，拖到不同物品上可整组交换。"
+        : lastBagItems.length >= 12 ? "背包已满，拾取会补满同类物品，余量留在容器。"
+          : "拖到同类物品上合并，拖到不同物品上整组交换。";
   }
+
+  function actionButtons(entry, quantity = entry.qty, menu = false) {
+    const actions = actionsFor(selection.zone, selection.index, entry, quantity);
+    if (menu && entry.qty > 1) {
+      const action = selection.zone === "container" ? "take" : "drop";
+      const one = actionsFor(selection.zone, selection.index, entry, 1).find((item) => item.act === action);
+      if (one && !one.disabled) actions.push({ ...one, primary: false, single: true });
+    }
+    return actions.map((item) =>
+      `<button type="button" ${menu ? 'role="menuitem"' : ""} class="${item.primary ? "primary" : item.danger ? "danger" : ""}" data-item-act="${item.act}"${item.single ? " data-single" : ""}${item.disabled ? " disabled" : ""} title="${item.reason || item.label}">${item.label}</button>`
+    ).join("");
+  }
+
   function renderDetail() {
     const entry = selectedEntry();
     qa("[data-select-zone]").forEach((element) => element.classList.toggle("selected", Boolean(selection && element.dataset.selectZone === selection.zone && Number(element.dataset.selectIndex) === selection.index)));
     if (!entry) {
-      qa(".inv-detail").forEach((element) => { element.innerHTML = '<div class="inv-detail-empty"><span>ITEM INSPECT</span><b>选择一件物品</b><small>双击直接使用或装备，右键查看全部操作，拖出面板即丢弃。</small></div>'; });
+      openPanel().querySelector(".inv-detail").innerHTML = `<div class="inv-detail-empty"><span>ITEM INSPECT</span><b>选择一件物品</b><small>点击查看属性。选中一组物品后，可拖动滑块指定转移、拆分或丢弃的数量。</small></div>`;
       return;
     }
     const def = itemDef(entry.id);
     const rarity = RARITY[def.rarity] || RARITY.common;
-    const actions = actionsFor(selection.zone, selection.index, entry)
-      .map((item) => `<button type="button" class="${item.primary ? "primary" : item.danger ? "danger" : ""}" data-item-act="${item.act}"${item.disabled ? " disabled" : ""}>${item.label}</button>`);
+    const quantity = entry.qty > 1 ? `<label class="inv-amount">操作数量
+      <input type="range" min="1" max="${entry.qty}" value="${entry.qty}" step="1" aria-label="转移、拆分或丢弃的数量">
+      <output>${entry.qty}</output>
+    </label>` : "";
     const rows = statRows(selection.zone, entry).map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("");
-    const markup = `<div class="inv-detail-head"><span style="color:${rarity.color}">${rarity.name} // ${def.kind.toUpperCase()}</span><b>×${entry.qty}</b></div><h4>${def.name}</h4><dl class="inv-stats">${rows}</dl><div class="inv-detail-actions">${actions.join("")}</div>`;
-    qa(".inv-detail").forEach((element) => { element.innerHTML = markup; });
-  }
-  function renderSearch() {
-    if (!searchState) return;
-    searchGrid.innerHTML = inventoryGrid(searchState.items, 12, LOOT_ACTION, { zone: "container" });
-    searchPackGrid.innerHTML = inventoryGrid(lastBagItems, 12, BAG_ACTION, { zone: "bag", ready: readyThrowable });
-    renderKit();
-    renderArmor(true);
-    renderLoad(true);
-    renderCounts();
-    renderDetail();
+    const markup = `<div class="inv-detail-head"><span style="color:${rarity.color}">${rarity.name} // ${def.kind.toUpperCase()}</span><b>×${entry.qty}</b></div><h4>${def.name}</h4>
+      <div class="inv-inspect-art" style="color:${rarity.color}">${itemIcon(entry.id)}</div>
+      <dl class="inv-stats">${rows}</dl>${quantity}<div class="inv-detail-actions">${actionButtons(entry)}</div>`;
+    const detail = openPanel().querySelector(".inv-detail");
+    detail.innerHTML = markup;
+    detail.scrollTop = 0;
   }
   function renderAll() {
+    if (!panelOpen() || drag) return;
     closeMenu();
-    bagGrid.innerHTML = inventoryGrid(lastBagItems, 12, BAG_ACTION, { zone: "bag", ready: readyThrowable });
-    if (searchState) renderSearch();
+    hoverCell = null;
+    if (searchState) searchGrid.innerHTML = inventoryGrid(searchState.items, 12, LOOT_ACTION, { zone: "container" });
+    const grid = searchState ? searchPackGrid : bagGrid;
+    grid.innerHTML = inventoryGrid(lastBagItems, 12, BAG_ACTION, { zone: "bag", ready: readyThrowable });
     renderKit();
     renderArmor(true);
     renderLoad(true);
@@ -297,9 +369,8 @@ export function createRaidOverlay(context, {
     renderDetail();
     if (!entry) return closeMenu();
     const def = itemDef(entry.id);
-    const items = actionsFor(zone, index, entry);
     menu.innerHTML = `<div class="inv-menu-head"><b>${def.name}</b><span>×${entry.qty} · ${kg((def.weight ?? 0) * entry.qty)}</span></div>` +
-      items.map((item) => `<button type="button" role="menuitem" class="${item.primary ? "primary" : item.danger ? "danger" : ""}" data-item-act="${item.act}"${item.disabled ? " disabled" : ""}>${item.label}</button>`).join("");
+      actionButtons(entry, entry.qty, true);
     menu.hidden = false;
     const width = menu.offsetWidth || 180, height = menu.offsetHeight || 160;
     menu.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, x + 4))}px`;
@@ -314,7 +385,7 @@ export function createRaidOverlay(context, {
     current?.ghost?.remove();
     try { if (current?.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId); } catch {}
     root.classList.remove("dragging", "drag-discard");
-    hovered?.classList.remove("drag-over");
+    hovered?.classList.remove("drag-over", "drag-invalid");
     hovered = null;
   }
   function closeSearch() {
@@ -335,7 +406,12 @@ export function createRaidOverlay(context, {
     try {
       const result = await onMoveEquipment?.(source, target);
       if (result && !result.ok && result.reason) toast(result.reason);
-      if (result?.ok) selection = null;
+      if (result?.ok) {
+        selection = null;
+        if (source.type === "container" && searchState?.items.length) {
+          select("container", Math.min(source.index, searchState.items.length - 1));
+        }
+      }
       return result;
     } finally {
       moving = false;
@@ -343,39 +419,32 @@ export function createRaidOverlay(context, {
       renderAll();
     }
   }
-  function runAction(action, zone = selection?.zone, index = selection?.index) {
+  function runAction(action, zone = selection?.zone, index = selection?.index, quantity) {
     const entry = zone ? entryAt(zone, index) : null;
     closeMenu();
     if (!entry || !action) return;
-    const def = itemDef(entry.id);
-    const source = { type: zone, index };
-    if (action === "drop") performMove(source, { type: "ground" });
-    else if (action === "drop1") performMove({ ...source, qty: 1 }, { type: "ground" });
-    else if (action === "split") performMove({ ...source, qty: Math.floor(entry.qty / 2) }, { type: "bag", index: lastBagItems.length });
+    const item = actionsFor(zone, index, entry, quantity).find(({ act }) => act === action);
+    if (!item || item.disabled) {
+      if (item?.reason) toast(item.reason);
+      return;
+    }
+    if (item.target) performMove(item.source, item.target);
     else if (action === "use") onUseItem?.(entry.id, index);
     else if (action === "ready") { onReadyThrowable?.(entry.id); renderAll(); }
-    else if (action === "store") performMove(source, { type: "container" });
-    else if (action === "take") performMove(source, { type: "bag" });
-    else if (action === "take1") performMove({ ...source, qty: 1 }, { type: "bag" });
-    else if (action === "unequip") performMove(source, { type: "bag" });
-    else if (action === "draw") { onSelectWeapon?.(index); setTimeout(renderAll, 0); }
-    else if (action === "equip") {
-      const slots = context.weapon.slots;
-      const empty = slots.findIndex((id) => !id);
-      const slot = empty >= 0 ? empty : context.weapon.slot;
-      performMove(source, { type: def.kind === "weapon" ? "slot" : "armor", index: def.kind === "weapon" ? slot : 0 });
-    }
+    else if (action === "draw") onSelectWeapon?.(index);
   }
-  function quick(zone, index) {
+  function quick(zone, index, amount) {
     const entry = entryAt(zone, index);
     if (!entry) return;
     select(zone, index);
-    runAction(quickAction(zone, entry), zone, index);
+    const action = quickAction(zone, entry);
+    if (action) runAction(action, zone, index, amount);
+    else renderDetail();
   }
-  function transfer(zone, index) {
+  function transfer(zone, index, amount) {
     if (!searchState) return false;
-    if (zone === "container") runAction("take", zone, index);
-    else if (zone === "bag" || zone === "slot" || zone === "armor") runAction("store", zone, index);
+    if (zone === "container") runAction("take", zone, index, amount);
+    else if (zone === "bag" || zone === "slot" || zone === "armor") runAction("store", zone, index, amount);
     else return false;
     return true;
   }
@@ -384,12 +453,24 @@ export function createRaidOverlay(context, {
     return cell && root.contains(cell) ? { zone: cell.dataset.selectZone, index: Number(cell.dataset.selectIndex), element: cell } : null;
   }
 
+  root.addEventListener("input", (event) => {
+    const slider = event.target;
+    const detail = slider.closest(".inv-detail");
+    const entry = selectedEntry();
+    if (!entry || !detail || slider.type !== "range") return;
+    detail.querySelector("output").textContent = slider.value;
+    detail.querySelector(".inv-detail-actions").innerHTML = actionButtons(entry, slider.valueAsNumber);
+  });
   root.addEventListener("click", (event) => {
-    if (performance.now() < suppressClickUntil) return;
+    if (moving || performance.now() < suppressClickUntil) return;
     const action = event.target.closest("[data-item-act]");
     const searchAction = event.target.closest("[data-search-act]");
     const bagAction = event.target.closest("[data-bag-act]");
-    if (action) { if (!action.disabled) runAction(action.dataset.itemAct); return; }
+    if (action) {
+      const amount = action.hasAttribute("data-single") ? 1 : action.closest(".inv-detail")?.querySelector("input")?.valueAsNumber;
+      if (!action.disabled) runAction(action.dataset.itemAct, selection?.zone, selection?.index, amount);
+      return;
+    }
     if (!event.target.closest(".inv-menu")) closeMenu();
     if (bagAction) {
       if (bagAction.dataset.bagAct === "sort") { onSort?.(); renderAll(); }
@@ -491,9 +572,13 @@ export function createRaidOverlay(context, {
     const target = dropTarget(event.clientX, event.clientY);
     const discarding = drag.type !== "container" && (target?.type === "ground" || (!target && outsidePanel(event.clientX, event.clientY)));
     root.classList.toggle("drag-discard", discarding);
-    hovered?.classList.remove("drag-over");
+    if (hovered === target?.element) return;
+    hovered?.classList.remove("drag-over", "drag-invalid");
     hovered = target?.element || null;
-    hovered?.classList.add("drag-over");
+    if (hovered && hovered !== drag.element) {
+      const plan = preview({ type: drag.type, index: drag.index }, target);
+      hovered.classList.add(plan.ok ? "drag-over" : "drag-invalid");
+    }
   });
   root.addEventListener("pointerup", (event) => {
     if (!drag || event.pointerId !== drag.pointerId) return;
@@ -515,20 +600,26 @@ export function createRaidOverlay(context, {
   window.addEventListener("keydown", (event) => {
     if (!panelOpen()) return;
     const stop = () => { event.preventDefault(); event.stopImmediatePropagation(); };
-    if (event.code === "Tab") {
+    if (event.code === "Tab" || event.code === "Escape") {
       stop();
+      if (event.repeat) return;
+      if (event.code === "Escape" && drag) return clearDrag();
+      if (event.code === "Escape" && !menu.hidden) return closeMenu();
       if (searchState) searchState.onClose();
       else closeBag();
       return;
     }
-    if (event.code === "Escape" && !menu.hidden) return void (stop(), closeMenu());
     if (event.repeat || moving || drag) return;
     const target = hoverCell && entryAt(hoverCell.zone, hoverCell.index) ? hoverCell : selection;
     if (!target) return;
-    if (event.code === "KeyF") { stop(); quick(target.zone, target.index); }
-    else if (event.code === "Delete" || event.code === "Backspace") {
+    const amount = target.zone === selection?.zone && target.index === selection.index
+      ? openPanel().querySelector(".inv-amount input")?.valueAsNumber : undefined;
+    if (event.code === "KeyF") {
       stop();
-      if (target.zone !== "container") runAction("drop", target.zone, target.index);
+      if (!(event.shiftKey && transfer(target.zone, target.index, amount))) quick(target.zone, target.index, amount);
+    } else if (event.code === "Delete" || event.code === "Backspace") {
+      stop();
+      if (target.zone !== "container") runAction("drop", target.zone, target.index, amount);
     }
   }, true);
 
@@ -550,14 +641,17 @@ export function createRaidOverlay(context, {
     toast,
     bag(items) {
       lastBagItems = items;
-      if (!drag) renderAll();
+      renderAll();
     },
     toggleBag(show) {
       bag.hidden = !show;
       clearDrag();
       closeMenu();
       selection = null;
-      if (show) renderAll();
+      if (show) {
+        bag.scrollTop = 0;
+        renderAll();
+      }
     },
     get bagOpen() { return !bag.hidden; },
     openSearch({ items, onTakeAll, onClose, label = "场景物资", code = "ENVIRONMENT // RECOVER" }) {
@@ -567,10 +661,12 @@ export function createRaidOverlay(context, {
       q(".r-search-title").textContent = label;
       q(".r-search-code").textContent = code;
       search.hidden = false;
-      renderSearch();
+      search.scrollTop = 0;
+      if (items.length) select("container", 0);
+      renderAll();
     },
     closeSearch,
-    searchRefresh: renderSearch,
+    searchRefresh: renderAll,
     update(dt, view) {
       if (toastTimer > 0 && (toastTimer -= dt) <= 0) toastEl.classList.remove("on");
       // bottom left: armour as the big segmented bar in its grade's colour, health as the white bar under it
@@ -612,34 +708,11 @@ export function createRaidOverlay(context, {
         quickBox.classList.toggle("empty", !quickN);
       }
       quickBox.classList.toggle("busy", view.useId != null && view.useId === quickId);
-      // the wheel held open on key 4
-      const wheel = view.wheel;
-      if (Boolean(wheel) !== shown.wheel) {
-        shown.wheel = Boolean(wheel);
-        wheelEl.hidden = !wheel;
-        shown.hover = undefined;
-      }
-      if (wheel) {
-        for (const item of wheelItems) {
-          const n = wheel.counts[item.id] || 0;
-          if (n !== item.shown) {
-            item.shown = n;
-            item.count.textContent = `×${n}`;
-            item.el.classList.toggle("empty", !n);
-          }
-        }
-        if (wheel.hover !== shown.hover) {
-          shown.hover = wheel.hover;
-          for (const item of wheelItems) {
-            item.el.classList.toggle("hover", item.id === wheel.hover);
-            item.el.classList.toggle("current", item.id === quickId);
-          }
-          wheelCore.textContent = itemDef(wheel.hover || quickId)?.name || "";
-          wheelEl.classList.toggle("aim", Boolean(wheel.hover));
-        }
-        const { x, y } = wheel.pointer;
-        wheelHand.style.transform = `rotate(${Math.atan2(x, -y).toFixed(3)}rad)`;
-        wheelHand.style.setProperty("--len", `${Math.hypot(x, y).toFixed(1)}px`);
+      renderWheel(view.wheel, quickId);
+      // A weapon switch commits after the draw animation, not on double-click.
+      if (panelOpen() && !drag && shown.slot !== context.weapon.slot) {
+        renderKit();
+        if (selection?.zone === "slot") renderDetail();
       }
       currentArmor = view.armorId ? { id: view.armorId, durability: view.armor } : null;
       if (!drag) renderArmor();

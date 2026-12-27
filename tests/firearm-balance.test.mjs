@@ -87,7 +87,7 @@ test("near and far body TTK, weak hits, reloads and penetration keep distinct ro
   assert.ok(t("b33", "guard") < t("twin_tap", "guard"));
   assert.ok(t("zeus", "heavy") < t("b33", "heavy"));
   assert.ok(
-    guns.zeus.ammoPerPack < guns.m77.ammoPerPack / 3 &&
+    guns.zeus.skillRounds < guns.m77.skillRounds / 3 &&
       guns.zeus.adsTime > guns.m77.adsTime,
   );
   assert.ok(t("magnum", "boss") > guns.magnum.reloadEmptyT);

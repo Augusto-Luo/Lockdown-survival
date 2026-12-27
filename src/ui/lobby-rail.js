@@ -12,7 +12,6 @@ const ICON = {
   settings: '<path d="M5 3v7M5 14v7M12 3v3M12 10v11M19 3v11M19 18v3"/><path d="M3 10h4v4H3zM10 6h4v4h-4zM17 14h4v4h-4z"/>',
   controls: '<path d="M2 6h20v12H2zM6 10h1M10 10h1M14 10h1M18 10h0M7 14h10"/>',
   identity: '<path d="M3 5h18v14H3zM13 10h5M13 14h5"/><circle cx="8" cy="10.5" r="1.8"/><path d="M5 16c.4-1.7 1.5-2.3 3-2.3s2.6.6 3 2.3"/>',
-  back: '<path d="M10 4H4v16h6M9 12h11M16 8l4 4-4 4"/>',
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   bounty: '<path d="M12 2l8 5v10l-8 5-8-5V7z"/><path d="M12 7l4 5-4 5-4-5z"/>',
   skirmish: '<path d="M7 3v18M17 3v18M7 6h10M7 11h10M7 16h10"/>',
@@ -36,7 +35,8 @@ export const SYSTEM = [
 
 // open: the id of the popover that is open, or null. colours: id -> CSS colour. data: id -> the
 // little reading on the strip. mode: { id, short, name }. people: [{ ready }], seats: how many fit.
-export function railHTML({ open, colours, data, mode, people, seats }) {
+export function railHTML({ open, colours, data, mode, people, seats, fullscreen }) {
+  const label = fullscreen === "on" ? "退出全屏" : "进入全屏";
   const expanded = (id) => `aria-expanded="${open === id}" aria-controls="lb-fly-${id}"`;
   const strip = (entry, index) => `<button class="lb-strip s${index + 1}${open === entry.id ? " on" : ""}" data-nav="${entry.id}" style="--c:${colours[entry.id]}" ${expanded(entry.id)} title="${entry.name}（${index + 1}）"><s class="lb-ink"></s>
       <i class="lb-strip-n">0${index + 1}</i>${railIcon(entry.id)}<em>${data[entry.id]}</em><b>${entry.name}</b></button>`;
@@ -45,10 +45,10 @@ export function railHTML({ open, colours, data, mode, people, seats }) {
     <div class="lb-brand"><b>LKDN</b><span>封锁区</span></div>
     <div class="lb-strips">
       ${STRIPS.map(strip).join("")}
-      <div class="lb-cmd" role="group" aria-label="系统">${SYSTEM.map(key).join("")}<button class="lb-key" data-act="back" aria-label="回到主菜单" title="回到主菜单（Esc）">${railIcon("back")}</button></div>
+      <div class="lb-cmd" role="group" aria-label="系统">${SYSTEM.map(key).join("")}${fullscreen ? `<button class="lb-key" data-act="fullscreen" aria-label="${label}" title="${label}">${railIcon("full")}</button>` : ""}</div>
       <button class="lb-mode" data-nav="room" data-from="mode" title="当前模式：${mode.name}">${railIcon(mode.id)}<b>${mode.short}</b></button>
     </div>
-    <button class="lb-sys${open === "sys" ? " on" : ""}" data-nav="sys" ${expanded("sys")} title="系统抽屉"><b>SYS</b><s class="lb-grip"></s>
+    <button class="lb-sys${open === "sys" ? " on" : ""}" data-nav="sys" ${expanded("sys")} title="系统抽屉（Esc）"><b>SYS</b><s class="lb-grip"></s>
       <span class="lb-meter" title="已准备 ${people.filter((entry) => entry.ready).length} / ${people.length}">${Array.from({ length: seats }, (_, index) => `<u class="${people[index] ? (people[index].ready ? "ready" : "wait") : ""}"></u>`).join("")}</span>
       <s class="lb-chev"></s></button>`;
 }

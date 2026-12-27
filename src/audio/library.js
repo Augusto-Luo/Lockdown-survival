@@ -13,7 +13,6 @@ import {
   N8,
   O8,
   P8,
-  QR,
   R8,
   S8,
   T8,
@@ -24,7 +23,6 @@ import {
   a8,
   b8,
   c8,
-  e8,
   f8,
   g8,
   h8,
@@ -42,6 +40,7 @@ import {
   y8,
   z8,
 } from "./synthesis.js";
+import { ENEMY_SOUNDS } from "./enemy-sounds.js";
 import { IMPACT_SOUNDS } from "./impact-sounds.js";
 import { COMBAT_SOUND_GENERATORS, COMBAT_SOUND_LIBRARY } from "./combat-sounds.js";
 import { Q8, eC } from "./music.js";
@@ -64,26 +63,6 @@ var Go = {
     bus: "near",
     max: 5,
     pri: 9,
-    boot: 1,
-  },
-  rifle_tail_out: {
-    gen: QR,
-    n: 2,
-    sr: Xn,
-    peak: 0.5,
-    bus: "dry",
-    max: 3,
-    pri: 8,
-    boot: 1,
-  },
-  rifle_tail_in: {
-    gen: e8,
-    n: 2,
-    sr: Xn,
-    peak: 0.62,
-    bus: "dry",
-    max: 3,
-    pri: 8,
     boot: 1,
   },
   rifle_dry: {
@@ -201,6 +180,7 @@ var Go = {
     pri: 5,
   },
   ...IMPACT_SOUNDS,
+  ...ENEMY_SOUNDS,
   impact_wood: {
     gen: m8,
     n: 2,

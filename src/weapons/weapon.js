@@ -158,6 +158,8 @@ async function createWeapon(context) {
       reserve: model.def.reserve,
     };
   }
+  // Standalone weapon previews have no backpack. A raid always reads the live stacks.
+  const reserveOf = (slot) => context.raid?.ammo?.count(slot.def.id) ?? slot.reserve;
   let slots = [];
   const initialDef =
     ARSENAL.find((d) => d.id === ((context.loadout && context.loadout.primary) || "m77")) ||
@@ -280,7 +282,9 @@ async function createWeapon(context) {
       muzzleWorld: Re,
       reloadNow: Fe,
       addAmmo(Me) {
+        if (context.raid?.ammo) return context.raid.ammo.add(cur().def.id, Me);
         cur().reserve += Me;
+        return Me;
       },
       select(Me) {
         if (typeof Me === "number") return Qe(Me);
@@ -335,7 +339,8 @@ async function createWeapon(context) {
           if (!slot) slots.push((slot = createSlot(model)));
         }
         slot.ammo = def.magSize;
-        slot.reserve = reserve ?? def.reserve;
+        if (context.raid?.ammo) context.raid.ammo.issue(Me, reserve ?? def.reserve);
+        else slot.reserve = reserve ?? def.reserve;
         dropCharge();
         this.interrupt();
         k.burstQueue = 0;
@@ -433,9 +438,9 @@ async function createWeapon(context) {
     slots: { get: () => k.carry },
     ammo: { get: () => cur().ammo },
     magSize: { get: () => cur().def.magSize },
-    reserve: { get: () => cur().reserve },
+    reserve: { get: () => reserveOf(cur()) },
     damage: { get: () => cur().def.damage },
-    ammoPerPack: { get: () => cur().def.ammoPerPack },
+    skillRounds: { get: () => cur().def.skillRounds },
     moveScale: { get: () => lerp(cur().def.moveScale, cur().def.adsMoveScale, k.adsE) },
     rpm: { get: () => cur().def.rpm },
     state: {
@@ -567,6 +572,7 @@ async function createWeapon(context) {
       "wheel",
       (Me) => {
         if (!e.visible || !context.player || !context.player.alive) return;
+        if (context.input?.gameplay === false) return;
         if (context.input && context.input.locked === !1 && context.input.mode === "lock") return;
         let dir = Me.deltaY > 0 ? 1 : -1;
         for (let step = 1; step <= 2; step++) {
@@ -609,14 +615,14 @@ async function createWeapon(context) {
   // ---- reload ------------------------------------------------------------
   function Fe() {
     let s = cur();
-    if (k.reload || k.switch || k.useActive || s.ammo >= s.def.magSize || s.reserve <= 0) return !1;
+    if (k.reload || k.switch || k.useActive || s.ammo >= s.def.magSize || reserveOf(s) <= 0) return !1;
     let empty = s.ammo <= 0;
     return (
       (k.reload = {
         t: 0,
         T: (empty ? s.def.reloadEmptyT : s.def.reloadT) * (context.raid?.handling ?? 1),
         empty,
-        shells: Math.min(s.def.magSize - s.ammo, s.reserve),
+        shells: Math.min(s.def.magSize - s.ammo, reserveOf(s)),
         f: {},
         slot: k.slot,
       }),
@@ -887,8 +893,11 @@ async function createWeapon(context) {
       }
       if (Vt("magin", timeline.magin)) {
         k.bump.v += 0.55;
-        let Tt = Math.min(def.magSize - s.ammo, s.reserve);
-        ((s.ammo += Tt), (s.reserve -= Tt), Je.empty || (k.boltLocked = !1));
+        const missing = def.magSize - s.ammo;
+        const rounds = context.raid?.ammo?.take(def.id, missing) ?? Math.min(missing, s.reserve);
+        if (!context.raid?.ammo) s.reserve -= rounds;
+        s.ammo += rounds;
+        if (rounds && !Je.empty) k.boltLocked = !1;
       }
       if (broke) {
         // Open by magout, shut with a snap on the "bolt" beat.
@@ -935,7 +944,7 @@ async function createWeapon(context) {
 
     // ---- trigger ----
     k.cooldown -= Me;
-    let bt = !k.reload && !k.switch && !k.useActive && !we.climbing && e.visible && !ce.noFire && k.sprintT < 0.45;
+    let bt = be.gameplay !== false && !k.reload && !k.switch && !k.useActive && !we.climbing && e.visible && !ce.noFire && k.sprintT < 0.45;
     if (!bt) k.burstQueue = 0;
     if (def.burst > 1 && pt && bt && k.burstQueue <= 0 && s.ammo > 0)
       k.burstQueue = Math.min(def.burst, s.ammo);
@@ -980,7 +989,7 @@ async function createWeapon(context) {
           ((k.dryDone = !0),
           context.events.emit("weapon:dry", { weapon: def.id }),
           (k.bump.v -= 0.08),
-          s.reserve > 0 && (k.autoReload = 0.32));
+          reserveOf(s) > 0 && (k.autoReload = 0.32));
     (k.cooldown < 0 && (k.cooldown = Math.max(k.cooldown, -0.001)),
       k.t - k.lastShot > 0.24 &&
         (k.burst > 0 && (k.recPhase = ae() * 6.28), (k.burst = 0)),

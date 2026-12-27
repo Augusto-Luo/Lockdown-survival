@@ -6,6 +6,16 @@ export const cloneItems = (items) => items.map((entry) => ({ ...entry }));
 const durabilityOf = (entry) => entry.durability ?? null;
 const canStack = (a, b) => a.id === b.id && durabilityOf(a) === durabilityOf(b);
 
+// Capacity for quick transfers. addItem below still commits exact quantities atomically.
+export function roomFor(items, entry, limit, targetIndex = null) {
+  const def = itemDef(entry.id);
+  if (!def) return 0;
+  const stack = def.stack || 1;
+  const free = (other) => canStack(other, entry) ? Math.max(0, stack - other.qty) : 0;
+  if (targetIndex != null) return items[targetIndex] ? free(items[targetIndex]) : items.length < limit ? stack : 0;
+  return items.reduce((n, other) => n + free(other), Math.max(0, limit - items.length) * stack);
+}
+
 export function addItem(items, entry, limit = 12, targetIndex = null) {
   const def = itemDef(entry?.id);
   const qty = Math.floor(entry?.qty || 0);

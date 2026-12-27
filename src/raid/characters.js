@@ -37,9 +37,9 @@ export const CHARACTERS = {
     lootSpeedBonus: 0.35,
     color: "#ffc977",
     activate(context) {
-      const rounds = Math.ceil(context.weapon.ammoPerPack / 2);
-      context.weapon.addAmmo(rounds);
-      context.events.emit("raid:skill", { id: "quartermaster", text: `快速补给 +${rounds} 备弹` });
+      const rounds = context.weapon.addAmmo(context.weapon.skillRounds);
+      context.events.emit("raid:skill", { id: "quartermaster", text: rounds ? `快速补给 +${rounds} 备弹` : "背包已满，无法补给" });
+      return rounds > 0;
     },
   },
 };

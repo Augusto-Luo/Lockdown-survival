@@ -490,73 +490,37 @@
 #raid-hud .r-quick.busy .r-quick-count { color: var(--ax-ink); text-shadow: none; }
 
 /* =====================================================================  supply wheel  */
-/* Held open on key 4, in the middle of the screen: four supplies around a hub, the mouse swings a
-   hand at one of them. The one pointed at inverts to paper; the one in use carries a lime corner. */
-#raid-hud .r-wheel { --r: 112px; position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 6; }
+#raid-hud .r-wheel {
+  position: absolute; left: 50%; top: 50%; z-index: 6;
+  width: min(500px, 72vmin); aspect-ratio: 1; transform: translate(-50%, -50%);
+  pointer-events: none; filter: drop-shadow(0 4px 16px rgb(0 0 0 / .24));
+}
 #raid-hud .r-wheel[hidden] { display: none; }
-#raid-hud .r-wheel:not([hidden]) { animation: axh-wheel-in 0.12s var(--ax-ease) backwards; }
-@keyframes axh-wheel-in {
-  from { opacity: 0; transform: scale(0.94); }
+@media (prefers-reduced-motion: no-preference) {
+  #raid-hud .r-wheel:not([hidden]) { animation: axh-wheel-in .12s var(--ax-ease) backwards; }
+  @keyframes axh-wheel-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.92); } }
 }
-#raid-hud .r-wheel-ring {
-  position: absolute;
-  left: calc(var(--r) * -1 - 62px);
-  top: calc(var(--r) * -1 - 62px);
-  width: calc(var(--r) * 2 + 124px);
-  height: calc(var(--r) * 2 + 124px);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(11, 12, 13, 0.62) 0 56%, rgba(11, 12, 13, 0.3) 70%, transparent 71%);
-}
-#raid-hud .r-wheel-hand { position: absolute; left: -1px; top: 0; width: 2px; height: 0; transform-origin: 50% 0; }
-#raid-hud .r-wheel-hand i { position: absolute; left: 0; bottom: 0; width: 2px; height: var(--len, 0px); background: var(--ax-accent); }
-#raid-hud .r-wheel-hand i::after { content: ""; position: absolute; left: -4px; top: -5px; width: 10px; height: 10px; background: var(--ax-accent); box-shadow: 0 0 0 2px var(--ax-ink); }
-#raid-hud .r-wheel-item {
-  --x: 0;
-  --y: -1;
-  position: absolute;
-  left: calc(var(--x) * var(--r) - 46px);
-  top: calc(var(--y) * var(--r) - 46px);
-  display: grid;
-  grid-template-rows: 1fr auto;
-  place-items: center;
-  width: 92px;
-  height: 92px;
-  padding: 12px 6px 9px;
-  background: var(--axh-plate);
-  box-shadow: inset 0 0 0 1px var(--axh-rule);
-  color: #fff;
-  transition: background-color var(--ax-t-invert), color var(--ax-t-invert);
-}
-#raid-hud .r-wheel-item[style*="--a:1"] { --x: 1; --y: 0; }
-#raid-hud .r-wheel-item[style*="--a:2"] { --x: 0; --y: 1; }
-#raid-hud .r-wheel-item[style*="--a:3"] { --x: -1; --y: 0; }
-#raid-hud .r-wheel-icon svg { display: block; width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
-#raid-hud .r-wheel-item b { font: 700 12px/1.2 var(--ax-cjk); letter-spacing: 0.06em; }
-#raid-hud .r-wheel-item em { position: absolute; right: 7px; top: 6px; font: normal 900 14px/1 var(--ax-display); font-variant-numeric: tabular-nums; }
-#raid-hud .r-wheel-item.current::before { content: ""; position: absolute; left: 0; top: 0; border: solid transparent; border-width: 14px 14px 0 0; border-top-color: var(--ax-accent); }
-#raid-hud .r-wheel-item.hover { background: var(--ax-paper); box-shadow: none; color: var(--ax-ink); }
-#raid-hud .r-wheel-item.empty { box-shadow: inset 0 0 0 1px rgba(236, 236, 232, 0.18); color: var(--ax-muted); }
-#raid-hud .r-wheel-item.empty em { color: var(--ax-danger); }
-#raid-hud .r-wheel-item.empty.hover { background: #3a3d40; color: var(--ax-soft); }
-#raid-hud .r-wheel-core {
-  position: absolute;
-  left: -52px;
-  top: -52px;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 6px;
-  width: 104px;
-  height: 104px;
-  border-radius: 50%;
-  background: var(--axh-plate);
-  box-shadow: inset 0 0 0 1px var(--axh-rule);
-  text-align: center;
-}
-#raid-hud .r-wheel-core b { font: 700 14px/1.2 var(--ax-cjk); letter-spacing: 0.04em; color: #fff; }
-#raid-hud .r-wheel.aim .r-wheel-core b { color: var(--ax-accent); }
-#raid-hud .r-wheel-core small { font: 400 10px/1.2 var(--ax-cjk); letter-spacing: 0.04em; color: var(--ax-soft); }
-#raid-hud .r-wheel-core kbd { padding: 1px 4px; border: 0; background: none; box-shadow: inset 0 0 0 1px var(--axh-rule); font: 700 10px/1.2 var(--ax-mono); color: var(--ax-text); }
+#raid-hud .r-wheel > svg { display: block; width: 100%; height: 100%; }
+#raid-hud .r-wheel-item { color: var(--ax-text); --face: #26282a; --edge: var(--ax-line-2); }
+#raid-hud .r-wheel-item.empty { color: var(--ax-muted); --face: var(--ax-panel); }
+#raid-hud .r-wheel-item.current { --edge: var(--ax-accent); }
+#raid-hud .r-wheel-item.hover { color: var(--ax-ink); --edge: var(--ax-accent); --face: var(--ax-accent); }
+#raid-hud .r-wheel-item.empty.hover { color: var(--ax-paper); --edge: var(--ax-warn); --face: var(--ax-line-2); }
+#raid-hud .r-wheel-face { fill: var(--face); fill-opacity: .7; }
+#raid-hud .r-wheel-item.hover .r-wheel-face { fill-opacity: .84; }
+#raid-hud .r-wheel-track { fill: none; stroke: var(--edge); stroke-width: 4; }
+#raid-hud .r-wheel-count { font: 900 22px var(--ax-display); fill: currentColor; }
+#raid-hud .r-wheel-name { font: 700 13px var(--ax-cjk); fill: currentColor; }
+#raid-hud .r-wheel-pin { display: none; fill: var(--ax-accent); stroke: var(--ax-ink); stroke-width: 2; }
+#raid-hud .r-wheel-pin text { font: 900 11px var(--ax-mono); fill: var(--ax-ink); stroke: none; }
+#raid-hud .r-wheel-item.current .r-wheel-pin { display: inline; }
+#raid-hud .r-wheel-fx { font: 700 12px var(--ax-mono), var(--ax-cjk); fill: var(--ax-paper); }
+#raid-hud .r-wheel-title { font: 800 18px var(--ax-cjk); fill: var(--ax-text); }
+#raid-hud .r-wheel-help { font: 600 12px var(--ax-cjk); fill: var(--ax-soft); }
+#raid-hud .r-wheel-hand { visibility: hidden; }
+#raid-hud .r-wheel.aim { --tip: var(--ax-accent); }
+#raid-hud .r-wheel.aim.missing { --tip: var(--ax-warn); }
+#raid-hud .r-wheel.aim :is(.r-wheel-hand, .r-wheel-help) { visibility: visible; fill: var(--tip); }
 #ui:has(.r-wheel:not([hidden])) .hud :is(.h-cross, .h-hit, .h-charge, .h-skull) { visibility: hidden; }
 
 /* =====================================================================  weapon in hand  */
@@ -567,6 +531,9 @@
 .hud .h-ammo-n { font: 900 40px/0.8 var(--ax-display); letter-spacing: 0; color: #fff; text-shadow: var(--axh-ink); }
 .hud .h-ammo-r { padding: 0; font: 900 17px/0.8 var(--ax-display); letter-spacing: 0.02em; color: var(--ax-soft); }
 .hud .h-ammo-r::before { content: none; }
+.hud .h-reserve { display: grid; justify-items: end; gap: 3px; }
+.hud .h-caliber { display: flex; align-items: center; gap: 3px; font: 700 10px/1 var(--ax-cjk); white-space: nowrap; color: var(--ax-text); }
+.hud .h-caliber svg { width: 15px; height: 15px; }
 .hud .h-gun-icon { display: block; width: 96px; height: 32px; fill: #fff; stroke: rgba(11, 12, 13, 0.7); stroke-width: 1.5; paint-order: stroke; opacity: 0.92; }
 .hud .h-pips { order: 2; height: 3px; margin: 8px 0 0; }
 .hud .h-pips i { height: 3px; background: #fff; }
@@ -850,17 +817,30 @@
 
 /* =====================================================================  bag and search  */
 #raid-hud .inv-panel {
+  /* Translucent fills over a common base leave the labels and icons fully opaque. */
+  --inv-card: rgb(48 51 54 / .42);
+  --inv-recess: rgb(10 11 12 / .52);
   padding: 0 22px;
   border: 0;
-  background: var(--ax-panel);
+  background: rgb(24 25 27 / .76);
   box-shadow: 0 0 0 1px var(--ax-line-2);
   clip-path: none;
   color: var(--ax-text);
   scrollbar-color: var(--ax-line-2) transparent;
 }
-#raid-hud .r-bag { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 28px); }
-/* narrow enough at 1600 to leave health and ammo uncovered */
-#raid-hud .r-search { width: clamp(936px, calc(100vw - 664px), 1040px); max-height: calc(100vh - 28px); }
+#raid-hud .r-bag { width: min(892px, calc(100vw - 32px)); max-height: calc(100vh - 24px); }
+#raid-hud .r-search { width: min(1240px, calc(100vw - 32px)); max-height: calc(100vh - 24px); }
+#raid-hud .inv-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.65fr) minmax(252px, 1fr); }
+#raid-hud .r-search .inv-layout { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1.55fr) minmax(250px, 1fr); }
+#raid-hud .inv-layout > * { min-width: 0; }
+#raid-hud .inv-panel-head .inv-reserves { display: flex; gap: 5px; margin-left: auto; }
+#raid-hud .inv-reserves > div { display: flex; align-items: center; gap: 7px; padding: 6px 9px; background: #d9d9d4; }
+#raid-hud .inv-reserves svg { width: 20px; height: 20px; }
+#raid-hud .inv-reserves .active { background: var(--ax-accent); }
+#raid-hud .inv-reserves > div > span { font: 700 12px/1 var(--ax-cjk); letter-spacing: .02em; }
+#raid-hud .inv-reserves strong { font: 900 18px/1 var(--ax-display); }
+#raid-hud .inv-panel.is-full :is(.r-bag-count, .r-search-pack-count) { color: var(--ax-warn); }
+#raid-hud .inv-panel .inv-take-row button:disabled { background: var(--ax-raised) var(--ax-hatch); color: var(--ax-muted); cursor: default; }
 #ui:has(.inv-panel:not([hidden])) .hud :is(.h-compass, .bh-loc, .bh-abil) { visibility: hidden; }
 @media (max-width: 1760px) {
   #ui:has(.r-search:not([hidden])) .hud :is(.bh-top, .bh-contract, .bh-mates) { visibility: hidden; }
@@ -875,7 +855,10 @@
 #raid-hud:has(.inv-panel:not([hidden])) .r-center,
 #ui:has(.inv-panel:not([hidden])) .comms { visibility: hidden; }
 
-#raid-hud .inv-panel-head { position: sticky; top: 0; z-index: 3; min-height: 54px; margin: 0 -22px 14px; padding: 0 12px 0 22px; background: var(--ax-paper); color: var(--ax-ink); }
+#raid-hud:has(.inv-panel:not([hidden])) .r-toast.on {
+  top: auto; bottom: 10px; z-index: 35; pointer-events: none; white-space: nowrap;
+}
+#raid-hud .inv-panel-head { position: sticky; top: 0; z-index: 3; min-height: 54px; margin: 0 -22px 14px; padding: 0 12px 0 22px; background: rgb(236 236 232 / .89); color: var(--ax-ink); }
 #raid-hud .inv-panel-head > div { display: grid; gap: 6px; }
 #raid-hud .inv-panel-head span { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.1em; color: var(--ax-ink); }
 #raid-hud .inv-panel-head h3 { order: -1; margin: 0; font: 700 19px/1 var(--ax-cjk); letter-spacing: 0.04em; color: var(--ax-ink); }
@@ -914,7 +897,7 @@
 #raid-hud .inv-take-all > span { font: 700 16px/1 var(--ax-cjk); }
 
 /* load */
-#raid-hud .inv-load { margin: 0 0 14px; padding: 10px 12px; border: 0; background: var(--ax-deep); }
+#raid-hud .inv-load { margin: 0 0 14px; padding: 10px 12px; border: 0; background: var(--inv-recess); }
 #raid-hud .inv-load-head { align-items: center; }
 #raid-hud .inv-load-head > span { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.06em; color: var(--ax-muted); }
 #raid-hud .inv-load-head > b { font: 900 17px/1 var(--ax-display); color: var(--ax-text); }
@@ -933,17 +916,27 @@
 #raid-hud .inv-load.level-3 .inv-load-foot { color: #ff6a6a; }
 
 /* weapons and armour */
-#raid-hud .inv-bag-top { gap: 14px; padding-bottom: 0; border: 0; }
+#raid-hud .inv-gear { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 6px; margin-bottom: 7px; }
+#raid-hud .inv-gear .inv-kit { grid-template-columns: repeat(2, minmax(0,1fr)); }
+#raid-hud .inv-gear .inv-kit-meta > span { overflow: hidden; text-overflow: ellipsis; font-family: var(--ax-mono), var(--ax-cjk); }
+#raid-hud .inv-gear .inv-kit-slot > small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#raid-hud .inv-gear .inv-kit-slot { min-width: 0; min-height: 0; }
+#raid-hud .inv-gear .inv-armor-slot { height: 100%; padding: 9px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 4px; }
+#raid-hud .inv-gear .inv-armor-slot .inv-kit-meta { position: static; }
+#raid-hud .inv-gear .inv-armor-slot .inv-kit-meta i { display: none; }
+#raid-hud .inv-gear .inv-armor-copy { gap: 4px; grid-template-columns: minmax(0, 1fr); }
+#raid-hud .inv-gear .inv-armor-copy > small { white-space: nowrap; font-family: var(--ax-cjk); overflow: hidden; text-overflow: ellipsis; }
+#raid-hud .inv-gear .inv-armor-meter { height: 4px; margin-top: 0; }
 #raid-hud .inv-kit { gap: 6px; margin-bottom: 0; }
-#raid-hud .inv-kit-slot { min-height: 112px; padding: 9px 10px 10px; border: 1px solid var(--ax-line-2); background: var(--ax-raised); transition: background-color var(--ax-t-invert), color var(--ax-t-invert); }
+#raid-hud .inv-kit-slot { min-height: 112px; padding: 9px 10px 10px; border: 1px solid var(--ax-line-2); background: var(--inv-card, var(--ax-raised)); transition: background-color var(--ax-t-invert), color var(--ax-t-invert); }
 #raid-hud .inv-kit-slot::after { display: none; }
 #raid-hud .inv-kit-meta { min-width: 0; }
 #raid-hud .inv-kit-meta > span { font: 400 11px/1 var(--ax-mono); letter-spacing: -0.06em; color: var(--ax-muted); white-space: nowrap; }
 #raid-hud .inv-kit-meta > i { font: 400 11px/1 var(--ax-mono); letter-spacing: -0.02em; color: var(--ax-soft); white-space: nowrap; }
 #raid-hud .inv-kit-slot .inv-kit-meta > i { display: none; }
-#raid-hud .inv-kit-slot.active { border-color: var(--ax-line-2); box-shadow: inset 4px 0 0 var(--ax-accent); background: var(--ax-raised); }
-#raid-hud .inv-kit-slot.active .inv-kit-meta > i { display: block; position: absolute; top: 0; right: 0; padding: 4px 5px; background: var(--ax-accent); color: var(--ax-ink); letter-spacing: -0.06em; }
-#raid-hud .inv-kit-weapon { height: 38px; margin: 5px 0 3px; color: var(--ax-text); }
+#raid-hud .inv-kit-slot.active { border-color: var(--ax-line-2); box-shadow: inset 4px 0 0 var(--ax-accent); background: var(--inv-card, var(--ax-raised)); }
+#raid-hud .inv-kit-slot.active .inv-kit-meta > i { font-family: var(--ax-cjk); font-weight: 700; display: block; position: absolute; top: 0; right: 0; padding: 4px 5px; background: var(--ax-accent); color: var(--ax-ink); letter-spacing: -0.06em; }
+#raid-hud .inv-kit-weapon { height: 38px; margin: 5px 0 3px; color: inherit; }
 #raid-hud .inv-kit-weapon svg { width: 108px; height: 36px; }
 #raid-hud .inv-kit-slot > b { margin-top: 4px; font: 700 14px/1.2 var(--ax-cjk); color: inherit; }
 #raid-hud .inv-kit-slot > small { margin-top: 5px; font: 400 11px/1.2 var(--ax-mono); letter-spacing: -0.02em; color: var(--ax-muted); }
@@ -952,7 +945,7 @@
 #raid-hud .inv-kit-slot.empty > b { font-weight: 400; color: var(--ax-soft); }
 #raid-hud .inv-kit-slot.empty > small { font-family: var(--ax-cjk); letter-spacing: 0; }
 #raid-hud .inv-kit-plus { color: var(--ax-line-2); font: 400 28px/1 var(--ax-mono); }
-#raid-hud .inv-armor-slot { min-height: 74px; padding: 26px 12px 10px; border: 1px solid var(--ax-line-2); background: var(--ax-raised); transition: background-color var(--ax-t-invert), color var(--ax-t-invert); }
+#raid-hud .inv-armor-slot { min-height: 74px; padding: 26px 12px 10px; border: 1px solid var(--ax-line-2); background: var(--inv-card, var(--ax-raised)); transition: background-color var(--ax-t-invert), color var(--ax-t-invert); }
 #raid-hud .inv-armor-icon { margin: 0; color: inherit; }
 #raid-hud .inv-armor-icon svg { width: 28px; height: 30px; stroke-width: 1.8; }
 #raid-hud .inv-armor-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; margin: 0; }
@@ -961,10 +954,18 @@
 #raid-hud .inv-armor-meter { grid-column: 1 / -1; height: 6px; background: var(--ax-deep) ; }
 #raid-hud .inv-armor-meter > i,
 #raid-hud .inv-cell-armor > i { background: var(--ax-paper); }
-#raid-hud .r-search-carried .r-armor-kit { margin: 6px 0 0; }
+
 
 /* cells: a 3px rarity edge, neutral body */
-#raid-hud .inv-grid { gap: 5px; }
+#raid-hud .inv-grid { gap: 5px; grid-auto-rows: clamp(89px, 13vh, 106px); }
+#raid-hud .r-search-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+#raid-hud .inv-grid .inv-cell { min-height: 0; }
+#raid-hud .inv-grid .inv-cell.kind-weapon .inv-cell-icon svg { max-width: 100%; }
+#raid-hud .inv-grid .inv-cell .inv-cell-kg { grid-column: 1/-1; justify-self: start; }
+#raid-hud .inv-cell.kind-ammo[data-bag-index]:hover::after { content: "已计入备弹"; }
+#raid-hud .inv-grid .inv-cell:hover .inv-cell-icon { color: var(--ax-ink); }
+#raid-hud .inv-grid .inv-cell .inv-cell-icon svg.item-glyph { width: 30px; height: 30px; }
+#raid-hud .inv-panel .drag-invalid { box-shadow: inset 0 0 0 2px var(--ax-danger); cursor: not-allowed; }
 #raid-hud .inv-cell {
   display: grid;
   grid-template: "i t q" auto "c c c" minmax(0, 1fr) "n n n" auto "g g w" auto / auto minmax(0, 1fr) auto;
@@ -973,7 +974,7 @@
   min-height: 80px;
   padding: 8px 7px 6px;
   border: 0;
-  background: var(--ax-raised);
+  background: var(--inv-card, var(--ax-raised));
   box-shadow: inset 0 3px 0 var(--rarity), inset 0 0 0 1px var(--ax-line-2);
   color: var(--ax-text);
   font-family: var(--ax-mono);
@@ -983,21 +984,20 @@
 #raid-hud .inv-cell-index { grid-area: i; font: 400 11px/1 var(--ax-mono); color: var(--ax-muted); }
 #raid-hud .inv-cell-qty { grid-area: q; justify-self: end; font: 700 12px/1 var(--ax-mono); color: var(--ax-text); }
 #raid-hud .inv-cell-tier { grid-area: t; justify-self: start; padding: 1px 3px; border: 0; background: #3a3d40; font: 700 11px/1 var(--ax-mono); }
-#raid-hud .inv-cell.kind-weapon .inv-cell-tier { display: none; }
+#raid-hud .inv-cell.kind-weapon .inv-cell-tier { display: inline-block; }
 #raid-hud .inv-cell-ready { grid-area: t; justify-self: end; padding: 1px 5px; background: var(--ax-accent); color: var(--ax-ink); font: 900 11px/1.1 var(--ax-display); }
 #raid-hud .inv-cell-icon { grid-area: c; justify-self: center; width: 100%; height: 28px; }
 #raid-hud .inv-cell-icon svg { width: 28px; height: 25px; stroke-width: 1.8; }
 #raid-hud .inv-cell.kind-weapon .inv-cell-icon { width: 100%; height: 28px; }
 #raid-hud .inv-cell.kind-weapon .inv-cell-icon svg { width: 72px; height: 24px; }
 #raid-hud .inv-cell-name { grid-area: n; font: 700 12px/1.25 var(--ax-cjk); color: inherit; text-align: left; }
-#raid-hud .inv-cell-tag { grid-area: g; justify-self: start; font: 400 11px/1 var(--ax-mono); letter-spacing: -0.02em; color: var(--ax-muted); white-space: nowrap; }
 #raid-hud .inv-cell-kg { grid-area: w; justify-self: end; font: 400 11px/1 var(--ax-mono); letter-spacing: -0.05em; color: var(--ax-muted); white-space: nowrap; }
 #raid-hud .inv-cell-kg.heavy { color: var(--ax-warn); }
 #raid-hud .inv-cell > .inv-cell-armor { position: absolute; right: 0; bottom: 0; left: 0; height: 3px; background: var(--ax-deep); }
 #raid-hud .inv-cell.empty { grid-template: none; place-items: center; background: none; box-shadow: inset 0 0 0 1px var(--ax-line); }
 #raid-hud .inv-cell.empty > span { font: 400 11px/1 var(--ax-mono); color: #5c5f60; }
 #raid-hud button.inv-cell:hover { background: var(--ax-paper); color: var(--ax-ink); transform: none; }
-#raid-hud button.inv-cell:hover > :is(.inv-cell-index, .inv-cell-qty, .inv-cell-tag, .inv-cell-kg) { color: var(--ax-ink); }
+#raid-hud button.inv-cell:hover > :is(.inv-cell-index, .inv-cell-qty, .inv-cell-kg) { color: var(--ax-ink); }
 #raid-hud .inv-cell.ready { box-shadow: inset 0 3px 0 var(--rarity), inset 0 0 0 1px var(--ax-line-2); }
 #raid-hud .inv-cell:not(.empty):hover::after { inset: auto 0 0 0; padding: 3px 0; background: var(--ax-ink); color: var(--ax-paper); font: 700 11px/1.1 var(--ax-cjk); letter-spacing: 0.02em; }
 #raid-hud .inv-cell.selected { box-shadow: inset 0 0 0 2px var(--ax-paper); }
@@ -1009,10 +1009,18 @@
 #raid-hud :is(.inv-kit-slot, .inv-cell).tier-3,
 #raid-hud :is(.inv-kit-slot, .inv-cell).tier-4 { color: var(--ax-text); }
 #raid-hud :is(.inv-kit-slot, .inv-armor-slot).equipped:hover { background: var(--ax-paper); color: var(--ax-ink); }
-#raid-hud :is(.inv-kit-slot, .inv-armor-slot).equipped:hover :is(.inv-kit-meta > span, .inv-kit-meta > i, .inv-kit-weapon, small, small em) { color: var(--ax-ink); }
+#raid-hud :is(.inv-kit-slot, .inv-armor-slot).equipped:hover :is(.inv-kit-meta > span, .inv-kit-meta > i, small, small em) { color: var(--ax-ink); }
 
 /* inspect */
-#raid-hud .inv-detail { min-height: 100%; padding: 12px 14px 14px; border: 0; background: var(--ax-deep); }
+#raid-hud .inv-inspect { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+#raid-hud .inv-inspect-art { display: grid; place-items: center; margin-top: 12px; height: clamp(62px, 10vh, 100px); background: var(--ax-grid) center rgb(40 42 45 / .36); }
+#raid-hud .inv-inspect-art svg { width: 78%; height: 78%; fill: currentColor; }
+#raid-hud .inv-amount { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--ax-soft); font: 700 12px/1 var(--ax-cjk); }
+#raid-hud .inv-amount input { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--ax-accent); cursor: pointer; }
+#raid-hud .inv-amount output { min-width: 3ch; text-align: right; font: 900 16px/1 var(--ax-display); color: var(--ax-accent); }
+#raid-hud .inv-inspect .inv-detail-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+#raid-hud .inv-inspect .inv-detail-actions button { padding: 0 6px; min-height: 36px; }
+#raid-hud .inv-detail { min-height: 0; overflow-y: auto; padding: 12px 14px 14px; border: 0; background: var(--inv-recess); }
 #raid-hud .inv-detail-empty { min-height: 120px; }
 #raid-hud .inv-detail-empty > span,
 #raid-hud .inv-detail-head > span { font: 400 11px/1.3 var(--ax-mono); letter-spacing: 0.06em; }
@@ -1026,8 +1034,7 @@
 #raid-hud .inv-stats dt { flex: none; font: 400 12px/1.35 var(--ax-cjk); color: var(--ax-muted); }
 #raid-hud .inv-stats dd { font: 400 12px/1.35 var(--ax-cjk); color: var(--ax-text); text-align: right; font-variant-numeric: tabular-nums; }
 #raid-hud .inv-detail-actions { gap: 5px; margin-top: 12px; }
-#raid-hud .r-search-carried .inv-detail { min-height: 0; margin-top: 12px; }
-#raid-hud .r-search-carried .inv-detail-empty { min-height: 78px; }
+
 
 /* drop to the ground; turns into the alarm face while something is held over it */
 #raid-hud .inv-drop-ground { gap: 2px 12px; margin: 12px 0 0; padding: 9px 12px; border: 1px dashed var(--ax-line-2); background: none; }
@@ -1038,7 +1045,7 @@
 #raid-hud.dragging .inv-drop-ground > span { color: var(--ax-danger); }
 #raid-hud .drag-over { border-color: var(--ax-accent) !important; background: var(--ax-raised) !important; box-shadow: inset 0 0 0 2px var(--ax-accent); }
 #raid-hud .inv-drop-ground.drag-over { border-color: var(--ax-danger) !important; background: repeating-linear-gradient(135deg, var(--ax-ink) 0 8px, #2a2c2e 8px 16px) !important; box-shadow: none; }
-#raid-hud .r-search-source .inv-cell-tag { display: none; }
+
 #raid-hud.dragging .inv-drag-ghost { opacity: 1; transform: none; box-shadow: 0 0 0 2px var(--ax-paper), 5px 5px 0 rgba(0, 0, 0, 0.5); }
 #raid-hud.drag-discard .inv-drag-ghost { filter: none; opacity: 1; box-shadow: 0 0 0 2px var(--ax-danger), 5px 5px 0 rgba(0, 0, 0, 0.5); }
 #raid-hud.drag-discard .inv-panel { box-shadow: 0 0 0 2px var(--ax-danger); }
@@ -1046,18 +1053,61 @@
 #raid-hud .inv-discard-hint b { font: 700 13px/1.3 var(--ax-cjk); color: var(--ax-ink); }
 #raid-hud .inv-discard-hint small { font: 400 11px/1.3 var(--ax-cjk); color: var(--ax-ink); }
 #raid-hud .inv-container-note { margin: 12px 0 0; font: 400 12px/1.6 var(--ax-cjk); color: var(--ax-muted); }
-#raid-hud .r-search-layout { gap: 22px; padding-bottom: 14px; }
-#raid-hud .r-search-source { padding-right: 22px; border-right: 1px solid var(--ax-line); }
+#raid-hud .r-search-source { padding-right: 16px; border-right: 1px solid var(--ax-line-2); }
 #raid-hud .r-search-source .inv-section-label { margin-top: 0; }
-#raid-hud .r-search-source .inv-drop-ground { margin-top: 14px; }
-#raid-hud .r-search-carried .inv-kit-slot { min-height: 96px; }
 
-#raid-hud .inv-panel-foot { position: sticky; bottom: 0; z-index: 3; align-items: center; margin: 12px -22px 0; padding: 9px 22px; border-top: 1px solid var(--ax-line-2); background: var(--ax-deep); font: 400 11px/1.4 var(--ax-cjk); color: var(--ax-soft); }
-#raid-hud .r-search .inv-panel-foot { margin-top: 0; }
+#raid-hud .inv-panel-foot { position: sticky; bottom: 0; z-index: 3; align-items: center; margin: 12px -22px 0; padding: 9px 22px; border-top: 1px solid var(--ax-line-2); background: var(--inv-recess); font: 400 11px/1.4 var(--ax-cjk); color: var(--ax-soft); }
+
 #raid-hud .inv-panel-foot > span:last-child { display: none; }
 #raid-hud .inv-hints { gap: 6px 14px; }
 #raid-hud .inv-hints kbd { margin-right: 6px; background: #3a3d40; color: var(--ax-text); font: 400 11px/1.3 var(--ax-cjk); letter-spacing: 0; }
 
+/* Wide layouts keep the cells anchored when the inspector changes content. */
+@media (min-width: 771px) {
+  #raid-hud .r-bag .inv-detail { contain: size; }
+}
+@media (min-width: 961px) {
+  #raid-hud .r-search .inv-detail { contain: size; }
+}
+@media (max-height: 680px) {
+  #raid-hud .inv-layout .inv-load { padding: 6px 10px; margin-bottom: 0; }
+  #raid-hud .inv-layout .inv-load-foot { margin-top: 4px; }
+  #raid-hud .inv-layout .inv-section-label { margin: 4px 0; }
+  #raid-hud .inv-panel .inv-panel-head { margin-bottom: 8px; }
+  #raid-hud .inv-panel .inv-panel-foot { margin-top: 6px; padding-top: 6px; padding-bottom: 6px; }
+  #raid-hud .inv-stats > div { padding: 3px 0; }
+}
+@media (max-height: 620px) {
+  #raid-hud .inv-panel .inv-load-foot { display: none; }
+  #raid-hud .inv-panel .inv-grid { grid-auto-rows: 84px; }
+  #raid-hud .inv-panel .inv-grid .inv-cell { gap: 1px 4px; }
+  #raid-hud .inv-panel .inv-inspect-art { height: 54px; }
+}
+@media (max-width: 960px) {
+  #raid-hud .r-search .inv-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  #raid-hud .r-search .inv-inspect { grid-column: 1 / -1; }
+  #raid-hud .r-search .inv-inspect-art { float: right; width: 40%; }
+}
+@media (max-width: 770px) {
+  #raid-hud :is(.r-search, .r-bag) .inv-layout { grid-template-columns: minmax(0, 1fr); }
+  #raid-hud .r-search-source { padding-right: 0; border: 0; }
+  #raid-hud .r-search-grid { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  #raid-hud .inv-panel-head { gap: 8px; }
+  #raid-hud .inv-reserves > div > span { display: none; }
+}
+@media (max-width: 540px) {
+  #raid-hud .inv-panel { padding: 0 10px; }
+  #raid-hud .inv-panel-head { margin: 0 -10px 8px; padding: 0 10px; }
+  #raid-hud .inv-panel-head > div > span { display: none; }
+  #raid-hud .inv-panel-head h3 { font-size: 15px; }
+  #raid-hud .inv-reserves > div { padding: 4px; gap: 3px; }
+  #raid-hud .inv-panel-head kbd { display: none; }
+  #raid-hud .inv-panel-foot { margin: 10px -10px 0; padding: 10px; }
+  #raid-hud .inv-panel .inv-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  #raid-hud .inv-gear { grid-template-columns: minmax(0, 1fr); }
+  #raid-hud .inv-gear .inv-armor-slot { grid-template-columns: 40px minmax(0,1fr); grid-template-rows: auto; min-height: 0; }
+  #raid-hud .inv-gear .inv-armor-slot .inv-kit-meta { display: none; }
+}
 /* context menu: a printed slip with a paper tag bar */
 #raid-hud .inv-menu { min-width: 190px; padding: 0; border: 0; background: var(--ax-raised); box-shadow: 0 0 0 1px var(--ax-line-2), var(--ax-shadow-print); animation: ax-print-down 0.12s steps(3, end) backwards; }
 #raid-hud .inv-menu-head { align-items: center; margin: 0; padding: 8px 11px; border: 0; background: var(--ax-paper); }

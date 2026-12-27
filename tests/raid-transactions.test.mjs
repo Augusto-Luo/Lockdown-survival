@@ -135,15 +135,15 @@ test("damage taken while equipping a field weapon survives the asynchronous load
 });
 
 test("part of a stack can be split inside the pack, taken from a crate or dropped", () => {
-  const bag = [{ id: "bandage", qty: 4 }, { id: "ammo_pack", qty: 2 }];
+  const bag = [{ id: "bandage", qty: 4 }, { id: "ammo_light", qty: 2 }];
   const split = planRaidMove(state({ bag }), { type: "bag", index: 0, qty: 1 }, { type: "bag", index: 5 });
   assert.equal(split.ok, true);
-  assert.deepEqual(split.bag, [{ id: "bandage", qty: 3 }, { id: "ammo_pack", qty: 2 }, { id: "bandage", qty: 1 }]);
+  assert.deepEqual(split.bag, [{ id: "bandage", qty: 3 }, { id: "ammo_light", qty: 2 }, { id: "bandage", qty: 1 }]);
   assert.deepEqual(bag[0], { id: "bandage", qty: 4 }, "the plan does not touch its input");
   const drop = planRaidMove(state({ bag }), { type: "bag", index: 1, qty: 1 }, { type: "ground" });
   assert.equal(drop.ok, true);
-  assert.deepEqual(drop.bag[1], { id: "ammo_pack", qty: 1 });
-  assert.deepEqual(drop.dropped, [{ id: "ammo_pack", qty: 1 }]);
+  assert.deepEqual(drop.bag[1], { id: "ammo_light", qty: 1 });
+  assert.deepEqual(drop.dropped, [{ id: "ammo_light", qty: 1 }]);
   const crate = [{ id: "medkit", qty: 2 }];
   const take = planRaidMove(state({ bag: [], container: crate }), { type: "container", index: 0, qty: 1 }, { type: "bag" });
   assert.equal(take.ok, true);
@@ -159,16 +159,66 @@ test("part of a stack can be split inside the pack, taken from a crate or droppe
 
 test("sorting the pack groups guns, vests, meds, repair, ammo and grenades and merges stacks", () => {
   const bag = [
-    { id: "ammo_pack", qty: 1 }, { id: "frag", qty: 1 }, { id: "bandage", qty: 1 }, { id: "m77", qty: 1 },
-    { id: "ammo_pack", qty: 1 }, { id: "vest_2", qty: 1, durability: 40 }, { id: "medkit", qty: 1 }, { id: "zeus", qty: 1 },
+    { id: "ammo_light", qty: 1 }, { id: "frag", qty: 1 }, { id: "bandage", qty: 1 }, { id: "m77", qty: 1 },
+    { id: "ammo_light", qty: 1 }, { id: "vest_2", qty: 1, durability: 40 }, { id: "medkit", qty: 1 }, { id: "zeus", qty: 1 },
     { id: "armor_kit", qty: 1 }, { id: "bandage", qty: 2 },
   ];
   const sorted = sortItems(bag);
-  assert.deepEqual(sorted.map((e) => e.id), ["zeus", "m77", "vest_2", "medkit", "bandage", "armor_kit", "ammo_pack", "frag"]);
-  assert.equal(sorted.find((e) => e.id === "ammo_pack").qty, 2);
+  assert.deepEqual(sorted.map((e) => e.id), ["zeus", "m77", "vest_2", "medkit", "bandage", "armor_kit", "ammo_light", "frag"]);
+  assert.equal(sorted.find((e) => e.id === "ammo_light").qty, 2);
   assert.equal(sorted.find((e) => e.id === "bandage").qty, 3);
   assert.equal(sorted.find((e) => e.id === "vest_2").durability, 40);
   assert.equal(bag.length, 10, "input untouched");
   const total = (items) => items.reduce((sum, e) => sum + e.qty, 0);
   assert.equal(total(sorted), total(bag));
+});
+
+test("a full backpack tops up compatible rounds and leaves excess and skipped items in place", () => {
+  const inventory = createInventory();
+  inventory.startMatch();
+  const { backpack, ammo } = inventory;
+  backpack.items = [{ id: "ammo_light", qty: 116 }, ...entries(...Array(11).fill("vest_1"))];
+  const crate = [{ id: "ammo_light", qty: 30 }, ...entries("vest_3", "medkit")];
+  const quick = planRaidMove(state({ bag: backpack.items, container: crate }), { type: "container", index: 0 }, { type: "bag" });
+  assert.equal(quick.moved.qty, 4);
+  assert.equal(quick.container[0].qty, 26);
+  assert.equal(crate[0].qty, 30);
+  assert.deepEqual(inventory.takeAll(crate), { moved: 1, blocked: true });
+  assert.deepEqual(crate, quick.container);
+  assert.equal(ammo.count("bully"), 120);
+  assert.equal(ammo.add("m77", 3), 0);
+  assert.equal(ammo.take("m77", 1), 1);
+  assert.equal(ammo.add("m77", 3), 1);
+  assert.equal(ammo.count("m77"), 120);
+});
+
+test("dragging stacks merges up to the cap and swaps other items without losing armour wear", () => {
+  const start = state({ bag: [{ id: "ammo_heavy", qty: 31 }, { id: "ammo_heavy", qty: 8 }], container: [{ id: "vest_3", durability: 27, qty: 1 }] });
+  const merge = planRaidMove(start, { type: "bag", index: 1 }, { type: "bag", index: 0 });
+  assert.deepEqual(merge.bag.map((e) => e.qty), [32, 7]);
+  const swap = planRaidMove(merge, { type: "container", index: 0 }, { type: "bag", index: 1 });
+  assert.deepEqual(swap.bag[1], start.container[0]);
+  assert.deepEqual(swap.container[0], { id: "ammo_heavy", qty: 7 });
+  const split = planRaidMove(swap, { type: "bag", index: 0, qty: 5 }, { type: "container", index: 0 });
+  assert.equal(split.container[0].qty, 12);
+  assert.equal(split.bag[0].qty, 27);
+});
+
+test("dropping rounds, picking them up again and draining split stacks conserve the actual reserve", async () => {
+  const inventory = createInventory();
+  inventory.startMatch();
+  const { backpack, ammo } = inventory;
+  const weapon = { slots: ["m77", null] };
+  const index = backpack.items.findIndex((e) => e.id === "ammo_light");
+  assert.equal(inventory.consume("ammo_light"), false);
+  const drop = await moveRaidItem({ weapon, backpack }, { type: "bag", index, qty: 17 }, { type: "ground" });
+  assert.equal(ammo.count("m77"), 67);
+  inventory.takeAll(drop.dropped);
+  assert.equal(ammo.count("twin_tap"), 84);
+  inventory.loot("ammo_light", 40);
+  assert.equal(ammo.take("b33", 6), 6);
+  assert.equal(ammo.count("m77"), 118);
+  assert.equal(ammo.take("magnum", 6), 0);
+  assert.equal(ammo.take("bully", 130), 118);
+  assert.equal(backpack.items.some((e) => e.id === "ammo_light"), false);
 });

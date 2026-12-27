@@ -6,6 +6,7 @@
 //   bottom centre the second jump and the grenade, beside the operator skill
 // plus map-wide broadcasts, the gate countdown, the downed screen, the flashbang white-out and the
 // sector map. It hangs off the main HUD root, so it shows and hides with it.
+import { itemIcon } from "./item-icons.js";
 import { Vector3 } from "../vendor/three-r180.js";
 import { REGIONS } from "../world/regions.js";
 import { locationLabel } from "../world/region-query.js";
@@ -57,7 +58,7 @@ export function createBountyHud(context) {
         <em data-bh="jump-left"></em><span class="bh-ab-meter"><i data-bh="jump-bar"></i></span><kbd>SPACE</kbd>
       </div>
       <div class="bh-ab bh-throw empty" data-bh="throw">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 11h8l3 5v7l-4 5h-6l-4-5v-7zM14 11V6h6M20 6l4 3"/></svg>
+        ${itemIcon("frag")}
         <b data-bh="throw-name"></b><em data-bh="throw-count"></em><span data-bh="throw-other"></span><kbd>G</kbd>
       </div>
     </div>
@@ -382,6 +383,7 @@ export function createBountyHud(context) {
       const held = state.throwable;
       set("throw-on", held && held.count + held.other > 0 ? "1" : "", (value) => { thrown.classList.toggle("empty", !value); });
       if (held) {
+        set("throw-icon", held.kind || "frag", (id) => { thrown.querySelector("svg").outerHTML = itemIcon(id); });
         set("throw-name", held.name);
         set("throw-count", `×${held.count}`);
         set("throw-other", held.other ? "Z" : "");

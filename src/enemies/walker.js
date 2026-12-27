@@ -96,6 +96,9 @@ function createWalker(i, e, t, n) {
     (p.castShadow = !1),
     (p.receiveShadow = !0),
     l.body.add(p));
+  // Visual motion lives under the flight root: yaw, aim rays and collision
+  // continue to use the simulated centre and heading.
+  let bank = 0, kick = 0;
   let d = {
     id: 0,
     type: "gull",
@@ -201,6 +204,8 @@ function createWalker(i, e, t, n) {
         (d.lostRotor = -1),
         (d.flare = 0),
         (d.thr = 1));
+      bank = kick = 0;
+      l.gun.position.z = DRONE_MODEL.gun[2];
       for (let m = 0; m < 4; m++) l["rotor" + m].scale.setScalar(1);
       if (
         (l.lamp.scale.setScalar(1),
@@ -479,6 +484,11 @@ function createWalker(i, e, t, n) {
         Math.sin(m * 2.1 + d.phase) * 0.045 +
         Math.sin(m * 3.7 + d.phase * 1.7) * 0.018),
       (d.thr += (1 + bl(Co.y * 0.03, -0.25, 0.4) + z * 0.02 - d.thr) * Q));
+    bank += (-bl(U, -1, 1) * Math.min(0.14, z * 0.035) - bank) * Q;
+    kick *= Math.exp(-17 * y);
+    l.body.rotation.z = bank + 0.018 * Math.sin(m * 2.8 + d.phase);
+    l.body.rotation.x = -0.055 * kick;
+    l.gun.position.z = DRONE_MODEL.gun[2] - 0.046 * kick;
     let K = 41 * d.thr * y;
     ((l.rotor0.rotation.y += K),
       (l.rotor1.rotation.y -= K * 1.03),
@@ -585,6 +595,7 @@ function createWalker(i, e, t, n) {
           (Bs.z += (o() - 0.5) * 2 * Y),
           Bs.normalize(),
           i.fireBolt(d.muzzle, Bs, d),
+          (kick = 1),
           s.fx.muzzleFlash(d.muzzle, Bs, {
             scale: 0.55,
           }),

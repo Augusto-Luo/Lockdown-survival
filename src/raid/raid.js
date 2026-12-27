@@ -69,6 +69,7 @@ function createRaidFlow(context, front) {
   const inventory = front.inventory;
   const armor = createArmorState();
   const raid = {
+    ammo: inventory.ammo,
     time: 0, raidId: 0, state: "title", skillCd: 0, search: null, armor,
     rules: null, roster: null, sites: null, teams: [], config: BOUNTY,
     downed: false, held: 0, log: [], markerKey: "", fate: null, deploying: false, staged: false, afterlife: false,
@@ -110,7 +111,14 @@ function createRaidFlow(context, front) {
       if (result.ok) {
         if (result.dropped?.length) createGroundDrop(result.dropped, player.pos);
         overlay.bag(inventory.backpack.items);
-        overlay.toast(target.type === "ground" ? "已丢到地面，可按 F 重新搜回" : target.type === "container" ? "物品已存入容器" : source.type === "container" ? "物品已拾取" : "装备与背包已更新");
+        const moved = result.moved;
+        const label = `${itemDef(moved.id).name} ×${moved.qty}`;
+        if (target.type === "ground") overlay.toast(`已丢下 ${label} · 按 F 搜回`);
+        else if (result.swapped) overlay.toast(`已交换 ${label} ↔ ${itemDef(result.swapped.id).name} ×${result.swapped.qty}`);
+        else if (target.type === source.type) overlay.toast("物品位置已更新");
+        else if (target.type === "container") overlay.toast(`已存入 ${label}`);
+        else if (source.type === "container") overlay.toast(`已拾取 ${label}`);
+        else overlay.toast("装备与背包已更新");
       }
       return result;
     },
@@ -129,7 +137,7 @@ function createRaidFlow(context, front) {
     },
     onTakeSupplies: () => takeAllContainer((entry) => itemDef(entry.id)?.kind !== "weapon" && itemDef(entry.id)?.kind !== "armor"),
     onSelectWeapon(slot) {
-      if (raid.downed || throwAction.active || !context.weapon.slots[slot]) return;
+      if (equipmentMove || raid.downed || throwAction.active || !context.weapon.slots[slot]) return;
       context.weapon.select(slot);
     },
   });
@@ -164,7 +172,7 @@ function createRaidFlow(context, front) {
     pause,
     resume,
     openRoom,
-    toTitle: () => toTitle(),
+    leaveMatch,
     // Leave a paused match for good: it counts as lost.
     abandon() {
       if (flow.state !== "paused") return;
@@ -187,7 +195,6 @@ function createRaidFlow(context, front) {
       menus.show("none");
       spectator.start();
       input.setGameplay?.(true);
-      input.requestLock?.();
       setState("spectating");
     },
     // The room changed (src/raid/front.js). A match whose host has left the room is off for
@@ -212,7 +219,7 @@ function createRaidFlow(context, front) {
       net.host ? net.end() : net.quit();
     },
     get deploying() { return raid.deploying; },
-    // A match is set up in the world (from start() until the way back to the title): the world
+    // A match is set up in the world (from start() until the way back to the lobby): the world
     // is drawn, also under the deployment sequence before the match goes live.
     get staged() { return raid.staged; },
     snapshot: () => {
@@ -402,15 +409,18 @@ function createRaidFlow(context, front) {
     if (raid.container || (show && throwAction.active)) return;
     // 3v3 对抗: the gun is the ladder's and nothing changes hands, so there is no pack to manage.
     if (show && raid.arena) return overlay.toast("3v3 对抗不开背包：武器随等级发放 · 4 用补给 · G 投掷");
-    if (show) cancelUseAction();
+    if (show) {
+      cancelUseAction();
+      context.weapon.interrupt?.();
+    }
     overlay.toggleBag(show);
-    input.setGameplay && input.setGameplay(!show);
-    if (show) input.exitLock && input.exitLock();
-    else input.endFrame && input.endFrame();
+    input.setGameplay?.(!show && flow.state === "playing");
+    if (!show) input.endFrame?.();
   }
 
   function openContainer(target) {
     cancelUseAction();
+    context.weapon.interrupt?.();
     raid.container = target;
     if (!target.loot) {
       // In a networked match a crate or a body holds the same on every page that opens it.
@@ -421,7 +431,6 @@ function createRaidFlow(context, front) {
     target.setOpened?.(true);
     bountyHud.toggleMap(false);
     input.setGameplay && input.setGameplay(false);
-    input.exitLock && input.exitLock();
     overlay.openSearch({
       items: target.loot,
       label: target.label,
@@ -434,17 +443,9 @@ function createRaidFlow(context, front) {
   function takeAllContainer(filter = null) {
     const target = raid.container;
     if (!target || equipmentMove) return;
-    let moved = 0;
-    for (let index = target.loot.length - 1; index >= 0; index--) {
-      if (typeof filter === "function" && !filter(target.loot[index])) continue;
-      if (!inventory.lootEntry(target.loot[index])) {
-        overlay.toast("背包已满，剩余物品仍在容器中");
-        break;
-      }
-      target.loot.splice(index, 1);
-      moved++;
-    }
-    if (!moved && !target.loot.length) overlay.toast("容器是空的，可拖入物品存放");
+    const { moved, blocked } = inventory.takeAll(target.loot, typeof filter === "function" ? filter : null);
+    if (blocked) overlay.toast("背包已满，剩余物品仍在容器中");
+    else if (!moved && !target.loot.length) overlay.toast("容器是空的，可拖入物品存放");
     else if (!moved && filter) overlay.toast("容器里没有补给");
     overlay.bag(inventory.backpack.items);
   }
@@ -603,13 +604,13 @@ function createRaidFlow(context, front) {
     player.damage = hurtPlayer;
     equipVest(armor, kitDef(inventory.state.loadout.kit).armor);
     context.weapon.reset();
+    inventory.restock();
     takeGun(raid.rules.weaponOf(OWN), false);
     context.weapon.setVisible(true);
     if (context.weapon.debug) context.weapon.debug.noFire = false;
-    inventory.restock();
     overlay.bag(inventory.backpack.items, (id) => itemDef(id)?.name || id);
     Object.assign(raid, { skillCd: 0, search: null, downed: false, fate: null, motion: null });
-    bountyHud.toggleMap(false);
+    setMap(false);
     refreshMarkers(true);
   }
 
@@ -643,7 +644,7 @@ function createRaidFlow(context, front) {
     if (overlay.bagOpen) toggleBag(false);
     Object.assign(raid, { motion: null, downed: false, search: null });
     player.downed = false;
-    bountyHud.toggleMap(false);
+    setMap(false);
     overlayMarks([]);
     overlay.setVisible(false);
     context.weapon.setVisible(false);
@@ -699,6 +700,7 @@ function createRaidFlow(context, front) {
   async function start(setup, { hold = false } = {}) {
     if (raid.deploying) return null;
     if (!setup?.teams || !setup.own || !setup.local) setup = front.soloSetup();
+    const client = session.client;
     raid.deploying = true;
     inventory.setLoadout(setup.local);
     prep.isOpen && prep.hide();
@@ -710,7 +712,9 @@ function createRaidFlow(context, front) {
       await context.weapon.setPrimary(ladder ? ladder[0] : kitDef(inventory.state.loadout.kit).primary);
       if (ladder) context.weapon.preload(ladder).catch((error) => console.warn("无法预载升级武器", error));
     } catch (error) {
+      if (session.client !== client) return null;
       console.error("无法载入出击装备", error);
+      input.exitLock?.();
       intro.drop();
       // A match shared with others goes on without this player (the host's AI takes the seat);
       // a room of one's own, or the host's own failure, calls it back.
@@ -721,6 +725,7 @@ function createRaidFlow(context, front) {
     } finally {
       raid.deploying = false;
     }
+    if (session.client !== client) return null;
     cancelUseAction();
     raid.container = null;
     overlay.closeSearch();
@@ -732,9 +737,8 @@ function createRaidFlow(context, front) {
     clearLoot();
     context.combat.reset();
     context.weapon.reset();
-    // A kit's primary starts with twice the reserve a field gun carries (src/raid/kits.js).
-    context.weapon.addAmmo(kitReserve(context.weapon.reserve) - context.weapon.reserve);
     const loadout = inventory.startMatch();
+    if (isSkirmish(setup.settings)) inventory.ammo.issue(SKIRMISH.ladder[0], ladderReserve(SKIRMISH.ladder[0]));
     const character = characterDef(loadout.character);
     raid.character = character;
     const arms = armKit(setup.own, loadout.character);
@@ -773,12 +777,11 @@ function createRaidFlow(context, front) {
     bountyHud.reset();
     refreshMarkers(true);
     hud.show(true);
-    input.setGameplay && input.setGameplay(true);
     context.weapon.setVisible(true);
     raid.staged = true;
     const raidId = raid.raidId;
     const go = () => {
-      if (raid.raidId !== raidId || flow.state === "playing") return;
+      if (session.client !== client || raid.raidId !== raidId || flow.state === "playing") return;
       input.setGameplay && input.setGameplay(true);
       raid.live = Boolean(raid.net);
       setState("playing");
@@ -828,7 +831,7 @@ function createRaidFlow(context, front) {
     raid.search = null;
     if (raid.container) closeContainer();
     if (overlay.bagOpen) toggleBag(false);
-    bountyHud.toggleMap(false);
+    setMap(false);
     cancelUseAction();
     throwAction.cancel(); // a grenade still in the hand stays in the pack
     context.weapon.setVisible(false);
@@ -1026,11 +1029,18 @@ function createRaidFlow(context, front) {
     return raid.roster.teams.filter((team) => !raid.rules.state.wiped.has(team)).length;
   }
 
+  function setMap(open) {
+    if (open === bountyHud.mapOpen) return;
+    bountyHud.toggleMap(open);
+    input.setGameplay?.(!open && flow.state === "playing");
+  }
+
   function pause() {
     if (flow.state !== "playing") return;
     setState("paused");
+    raid.search = null; // an online match keeps ticking underneath the pause screen
+    wheel.update(0, { allow: false });
     input.setGameplay && input.setGameplay(false);
-    input.exitLock && input.exitLock();
     context.audio.setPaused && context.audio.setPaused(true);
     bountyHud.toggleMap(false);
     menus.setPaused({
@@ -1056,6 +1066,7 @@ function createRaidFlow(context, front) {
     throwAction.cancel();
     throwArm.reset();
     raid.motion = null;
+    raid.container = raid.search = null;
     raid.downed = false;
     player.downed = false;
     bountyHud.toggleMap(false);
@@ -1132,7 +1143,6 @@ function createRaidFlow(context, front) {
     if (flow.state !== "spectating") return;
     spectator.stop();
     input.setGameplay?.(false);
-    input.exitLock?.();
     flow.state = "dead";
     menus.show("dead");
   }
@@ -1260,7 +1270,7 @@ function createRaidFlow(context, front) {
   function finishConsumable(id) {
     const def = itemDef(id);
     const entry = inventory.backpack.items.find((item) => item.id === id);
-    if (!def || !entry) return;
+    if (!entry || !["medical", "armor_kit"].includes(def?.kind)) return;
     const issue = consumableIssue(def);
     if (issue) return overlay.toast(issue);
     inventory.consume(id);
@@ -1270,35 +1280,31 @@ function createRaidFlow(context, front) {
     } else if (def.kind === "armor_kit") {
       repairArmor(armor, def.repair);
       overlay.toast(`${def.name} +${def.repair} 耐久`);
-    } else if (def.kind === "ammo") {
-      const rounds = context.weapon.ammoPerPack ?? def.rounds;
-      context.weapon.addAmmo(rounds);
-      overlay.toast(`${def.name} +${rounds} 备弹`);
-    } else return;
+    }
     overlay.bag(inventory.backpack.items, (id2) => itemDef(id2)?.name || id2);
   }
 
   function useConsumable(id) {
     const def = itemDef(id);
-    if (!def || equipmentMove || useActions.current || throwAction.active || raid.search || raid.downed) return;
+    if (!["medical", "armor_kit"].includes(def?.kind) || equipmentMove || useActions.current || throwAction.active || raid.search || raid.downed) return;
     const entry = inventory.backpack.items.find((item) => item.id === id);
     if (!entry) return overlay.toast(`没有${def.name}`);
     const issue = consumableIssue(def);
     if (issue) return overlay.toast(issue);
     if (raid.container) closeContainer();
-    if (["medical", "armor_kit"].includes(def.kind)) {
-      useActions.begin(id, def.useTime * raid.handling);
-      if (overlay.bagOpen) toggleBag(false);
-      if (context.weapon.debug) context.weapon.debug.noFire = true;
-    } else if (def.kind === "ammo") finishConsumable(id);
+    useActions.begin(id, def.useTime * raid.handling);
+    if (overlay.bagOpen) toggleBag(false);
+    if (context.weapon.debug) context.weapon.debug.noFire = true;
   }
 
   const projected = new Vector3();
   function updateSkillAndMarks(dt) {
     raid.skillCd = Math.max(0, raid.skillCd - dt);
     if (!raid.downed && !raid.frozen && !throwAction.active && input.pressed && input.pressed("skill") && raid.skillCd <= 0) {
-      raid.skillCd = raid.character.cooldown;
-      raid.character.activate(context);
+      if (!equipmentMove && raid.character.activate(context) !== false) {
+        raid.skillCd = raid.character.cooldown;
+        overlay.bag(inventory.backpack.items);
+      }
     }
     // Ghost scan markers projected to screen space (only set by the pulse).
     const marks = [];
@@ -1439,7 +1445,7 @@ function createRaidFlow(context, front) {
       dx: look?.dx || 0,
       dy: (look?.dy || 0) * (input.invertY ? -1 : 1),
       counts,
-      allow: flow.state === "playing" && !raid.container && !raid.downed && !overlay.bagOpen,
+      allow: flow.state === "playing" && !bountyHud.mapOpen && !raid.container && !raid.downed && !overlay.bagOpen,
     });
     if (wheel.open && look) look.dx = look.dy = 0;
     if (tick.use) useConsumable(tick.use);
@@ -1454,6 +1460,10 @@ function createRaidFlow(context, front) {
   }
 
   function update(dt) {
+    if (bountyHud.mapOpen && input.pressed?.("pause")) {
+      setMap(false);
+      return;
+    }
     if (overlay.bagOpen && input.pressed && input.pressed("pause")) {
       toggleBag(false);
       return;
@@ -1535,7 +1545,7 @@ function createRaidFlow(context, front) {
     const useTick = fallen ? null : useActions.update(dt);
     if (useTick?.completed) finishConsumable(useTick.action.id);
     const handsBusy = Boolean(useActions.current) || throwAction.active;
-    context.weapon.setUsing?.(handsBusy);
+    context.weapon.setUsing?.(handsBusy || !!equipmentMove);
     const supplies = fallen ? {} : updateWheel(dt);
     if (context.weapon.debug) context.weapon.debug.noFire = fallen || handsBusy || raid.downed || wheel.open || raid.frozen;
 
@@ -1543,7 +1553,9 @@ function createRaidFlow(context, front) {
       input.pressed("use_medkit") && useConsumable("medkit");
       input.pressed("use_armor") && useConsumable("armor_kit");
       !useActions.current && !throwAction.active && input.pressed("inventory") && toggleBag(!overlay.bagOpen);
-      !overlay.bagOpen && input.pressed("map") && bountyHud.toggleMap();
+      if (flow.state === "playing" && !overlay.bagOpen && !throwAction.active && input.pressed("map")) {
+        setMap(!bountyHud.mapOpen);
+      }
     }
 
     const { state } = rules;
@@ -1629,6 +1641,10 @@ function createRaidFlow(context, front) {
     });
   }
 
+  events.on("input:interrupt", () => {
+    if (flow.state === "spectating") stopSpectating();
+    else pause();
+  });
   events.on("raid:skill", ({ text }) => overlay.toast(text));
   // A ranking unit's shield (src/enemies/shield.js): say so when one comes up nearby, and when yours breaks it.
   events.on("enemy:shield", ({ enemy, raised, broke, byPlayer }) => {
@@ -1669,8 +1685,11 @@ function createRaidFlow(context, front) {
     throwables.reset();
     clearLoot();
   }
-  function toTitle() {
+  function leaveMatch() {
+    if (flow.state === "paused") context.audio.setPaused?.(false);
+    if (flow.state === "spectating") spectator.stop();
     endAfterlife();
+    raid.container = raid.search = null;
     player.detached = false;
     // A networked match this page hosts runs on behind the lobby until it is over (background()).
     if (!raid.net) teardown();
@@ -1680,7 +1699,6 @@ function createRaidFlow(context, front) {
     showTitleCamera();
     raid.staged = false;
     setState("title");
-    menus.show("title");
   }
   context.render.exposure = 1.25;
   context.scene.environmentIntensity = 1.1;

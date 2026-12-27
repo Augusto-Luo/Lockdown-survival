@@ -21,7 +21,7 @@
 //   from the host   o  the units it drives, by index       w  where those are, 10 a second
 //                   r  the rules, 5 a second                e  the rules after something happened,
 //                   k  a garrison unit died                    with the events that happened
-//                   f  one of its units fired
+//                   f  one of its units fired              t  garrison warning to the target only
 //
 // A body somebody else owns is a puppet here: `body.remote` (src/enemies/drone.js) with
 //   drive(body, dt)   put it where its owner's reports say it was a moment ago (sync.js createTrack)
@@ -231,6 +231,12 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       showShot(held.entry.body, origin, dir, typeof data[4] === "string" ? data[4] : null);
       if (host) context.enemies?.alert?.(scratch.copy(held.entry.body.pos)); // the host's units hear it
     },
+    t(from, [, , version, index, action]) {
+      if (host || from !== hostId || version !== theirs.version || !hooks.active()) return;
+      if (action !== "entry" && action !== "lock") return;
+      const enemy = remotes.get(theirs.ids[index])?.entry.body;
+      if (enemy?.alive && !enemy.hunter) events.emit("enemy:threat", { enemy, action });
+    },
     f(from, data) {
       const held = from === hostId && remotes.get(theirs.ids[data[2]]);
       const muzzle = vec(data[3]), dir = vec(data[4]);
@@ -383,6 +389,16 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     }));
     offs.push(events.on("weapon:switch", (change) => { weaponId = change?.weapon || weaponId; }));
     if (host) {
+      // A guest has no target AI. Forward the tell before the shot, privately,
+      // without replaying a combat event or exposing another player's target.
+      for (const [event, action] of [["enemy:spotted", "entry"], ["enemy:telegraph", "lock"]]) {
+        offs.push(events.on(event, ({ enemy }) => {
+          const target = enemy?.hunt?.target?.remote;
+          if (!target?.player || enemy.remote || enemy.hunter) return;
+          const index = table.index.get(enemy.hunt.id);
+          if (index !== undefined) send(["t", table.version, index, action], target.owner);
+        }));
+      }
       offs.push(events.on("enemy:fire", (shot) => {
         const body = shot?.enemy, index = body && !body.remote ? table.index.get(body.hunt?.id) : undefined;
         if (replaying || index === undefined || !shot.pos || !shot.dir) return;

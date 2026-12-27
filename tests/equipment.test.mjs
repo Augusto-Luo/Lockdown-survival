@@ -21,10 +21,10 @@ test("a backpack weapon fills an empty slot and leaves exactly one instance", ()
 });
 
 test("replacing a weapon atomically returns the displaced gun to the backpack", () => {
-  const plan = planEquipmentMove(["m77", "bully"], bag("longshot", "ammo_pack"), { type: "bag", index: 0 }, { type: "slot", index: 0 });
+  const plan = planEquipmentMove(["m77", "bully"], bag("longshot", "ammo_light"), { type: "bag", index: 0 }, { type: "slot", index: 0 });
   assert.equal(plan.ok, true);
   assert.deepEqual(plan.carry, ["longshot", "bully"]);
-  assert.deepEqual(plan.items, bag("ammo_pack", "m77"));
+  assert.deepEqual(plan.items, bag("ammo_light", "m77"));
   assert.equal(plan.items.reduce((count, entry) => count + (entry.id === "m77"), 0), 1);
 });
 
@@ -39,13 +39,13 @@ test("only the secondary weapon can be removed into an empty backpack cell", () 
 });
 
 test("full backpacks reject equipment while duplicate weapon models are allowed", () => {
-  const items = Array.from({ length: 12 }, () => ({ id: "ammo_pack", qty: 1 }));
+  const items = Array.from({ length: 12 }, () => ({ id: "ammo_light", qty: 1 }));
   const original = JSON.stringify(items);
   assert.equal(planEquipmentMove(["m77", "bully"], items, { type: "slot", index: 1 }, { type: "bag", index: 0 }).ok, false);
   const duplicate = planEquipmentMove(["m77", "bully"], bag("m77"), { type: "bag", index: 0 }, { type: "slot", index: 1 });
   assert.equal(duplicate.ok, true);
   assert.deepEqual(duplicate.items, bag("bully"));
-  assert.equal(planEquipmentMove(["m77", null], bag("ammo_pack"), { type: "bag", index: 0 }, { type: "slot", index: 1 }).ok, false);
+  assert.equal(planEquipmentMove(["m77", null], bag("ammo_light"), { type: "bag", index: 0 }, { type: "slot", index: 1 }).ok, false);
   assert.equal(JSON.stringify(items), original);
 });
 

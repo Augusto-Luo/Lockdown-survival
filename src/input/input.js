@@ -56,6 +56,7 @@ var If = 58;
 
 var g_ = {
   pause: 1,
+  map: 1,
 };
 
 function createInput(context) {
@@ -72,9 +73,10 @@ function createInput(context) {
       pad: new Set(),
     },
     r = !1,
-    a = !1,
-    l = 0,
-    c = 0,
+    capturedBefore = false,
+    captureWanted = false,
+    releasing = false,
+    pending = null,
     u = 0,
     h = [],
     f = {
@@ -105,14 +107,18 @@ function createInput(context) {
       },
       update: ee,
       endFrame: B,
-      requestLock: A,
-      exitLock: _,
-      setGameplay(P) {
-        ((P = !!P),
-          P !== r &&
-            ((r = P),
-            P || v(),
-            M && M.root.classList.toggle("on", P && f.touch)));
+      requestLock: requestCapture,
+      exitLock: releaseCapture,
+      get gameplay() { return r; },
+      setGameplay(enabled) {
+        // A deployment can already have acquired lock under the loading screen.
+        if (r === !!enabled) return;
+        r = !!enabled;
+        v();
+        M?.root.classList.toggle("on", r && f.touch);
+        if (!r) releaseCapture();
+        else if (capturedBefore || navigator.userActivation?.isActive || !e.requestPointerLock) requestCapture();
+        updateHint();
       },
       setPrompt(P) {
         M && M.btn.interact.classList.toggle("on", !!P);
@@ -130,9 +136,18 @@ function createInput(context) {
               : "Click the view to capture the mouse";
       },
     };
+  const hint = document.createElement("div");
+  hint.className = "capture-hint";
+  hint.hidden = true;
+  hint.textContent = "点击画面 · 恢复鼠标控制";
+  t.appendChild(hint);
+  function updateHint() {
+    hint.hidden = !r || f.touch || f.gamepad || f.mode !== "lock" || f.locked || !!pending || !!context.params?.shot;
+  }
   function p(P) {
     if (f.mode !== P) {
       f.mode = P;
+      updateHint();
       for (let V of h)
         try {
           V(P);
@@ -158,6 +173,9 @@ function createInput(context) {
   }
   function v() {
     for (let P in o) o[P].clear();
+    s.clear();
+    f.fire = f.ads = f.sprint = f.crouch = b = false;
+    f.move.x = f.move.y = f.look.dx = f.look.dy = 0;
     (n.clear(),
       (f.lean = 0),
       (u = 0),
@@ -166,7 +184,7 @@ function createInput(context) {
   }
   (addEventListener("keydown", (P) => {
     let V = KEY_BINDINGS[P.code];
-    if (!V) return;
+    if (!V || (!r && !g_[V])) return;
     let Y = P.target;
     (Y &&
       (Y.tagName === "INPUT" ||
@@ -188,15 +206,16 @@ function createInput(context) {
     addEventListener("keyup", (P) => {
       d("key", KEY_BINDINGS[P.code], !1);
     }),
-    addEventListener("blur", () => {
-      v();
+    addEventListener("blur", interrupt),
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) interrupt();
     }));
   let g = (P) =>
     P === 0 ? "fire" : P === 2 ? "ads" : P === 1 ? "melee" : null;
   (e.addEventListener("mousedown", (P) => {
     if (!(f.touch && performance.now() - E < 800) && r) {
-      if (!f.locked && f.mode === "lock") {
-        (A(), P.preventDefault());
+      if (f.mode === "lock" && (!f.locked || releasing || document.pointerLockElement !== e)) {
+        (requestCapture(true), P.preventDefault());
         return;
       }
       ((u |= 1 << P.button), d("mouse", g(P.button), !0), P.preventDefault());
@@ -225,51 +244,77 @@ function createInput(context) {
       }
     }),
     document.addEventListener("pointerlockchange", () => {
-      if (((f.locked = document.pointerLockElement === e), f.locked))
-        ((a = !0), (l = 0), (c = 0), f.touch || p("lock"));
-      else {
-        (o.mouse.clear(), n.delete("fire"), n.delete("ads"));
-        for (let P of o.key) n.add(P);
-        u = 0;
+      const previouslyLocked = f.locked;
+      f.locked = document.pointerLockElement === e;
+      if (f.locked) {
+        pending = null;
+        // A request can finish after the user has opened a panel or left the tab.
+        if (!captureWanted || f.touch || document.hidden) return releaseCapture();
+        if (releasing) return;
+        capturedBefore = true;
+        p("lock");
+      } else if (releasing) {
+        releasing = false;
+        if (captureWanted) requestCapture();
+      } else if (previouslyLocked) {
+        // Browser Esc can consume the key event. Treat loss of lock as pause.
+        interrupt();
       }
-      context.events.emit("input:lock", {
-        locked: f.locked,
-      });
+      updateHint();
+      context.events.emit("input:lock", { locked: f.locked });
     }),
-    document.addEventListener("pointerlockerror", () => m()));
+    document.addEventListener("pointerlockerror", () => {
+      // Older implementations have only this event and no promise.
+      if (pending?.eventOnly) captureFailed(pending);
+    }));
   let x = 0.5,
     y = 0.5,
     b = !1;
   document.addEventListener("mouseleave", () => {
     b = !1;
   });
-  function m() {
-    ((l = 0), !(f.locked || f.touch) && (c++, a || p("drag")));
+  function interrupt() {
+    v();
+    releaseCapture();
+    if (r) context.events.emit("input:interrupt", {});
   }
-  function A() {
-    if (!(f.touch || f.locked)) {
-      if (!e.requestPointerLock) {
-        m();
-        return;
+  function captureFailed(attempt) {
+    if (pending !== attempt) return;
+    pending = null;
+    // Automatic retries can be denied until a fresh user gesture. Only switch
+    // to free mouse look if the first explicit click cannot capture either.
+    if (captureWanted && attempt.manual && !capturedBefore && !f.locked && !f.touch) p("drag");
+    updateHint();
+  }
+  function requestCapture(manual = false) {
+    if (f.touch || f.mode === "drag" || document.hidden || !document.hasFocus()) return;
+    if (!e.requestPointerLock) return p("drag");
+    captureWanted = true;
+    if (f.locked || pending || releasing) return;
+    const attempt = pending = { at: performance.now(), manual, eventOnly: true };
+    updateHint();
+    try {
+      e.focus({ preventScroll: true });
+      const result = e.requestPointerLock();
+      if (result?.catch) {
+        attempt.eventOnly = false;
+        result.catch(() => captureFailed(attempt));
       }
-      try {
-        l = performance.now();
-        let P = e.requestPointerLock();
-        P && P.catch && P.catch(() => m());
-      } catch {
-        m();
-      }
-      try {
-        e.focus({
-          preventScroll: !0,
-        });
-      } catch {}
+    } catch {
+      captureFailed(attempt);
     }
   }
-  function _() {
-    try {
-      document.pointerLockElement && document.exitPointerLock();
-    } catch {}
+  function releaseCapture() {
+    captureWanted = false;
+    if (document.pointerLockElement === e && !releasing) {
+      releasing = true;
+      try {
+        document.exitPointerLock();
+      } catch {
+        releasing = false;
+      }
+    }
+    updateHint();
   }
   let M = null,
     E = 0,
@@ -368,7 +413,7 @@ function createInput(context) {
     if (context.campus) return;
     f.touch ||
       ((f.touch = !0),
-      _(),
+      releaseCapture(),
       M || (M = N()),
       M.root.classList.toggle("on", r),
       document.documentElement.classList.add("is-touch"),
@@ -476,10 +521,12 @@ function createInput(context) {
         break;
       }
     if (!Y) {
-      f.gamepad && ((f.gamepad = !1), o.pad.clear());
+      f.gamepad && ((f.gamepad = !1), o.pad.clear(), updateHint());
       return;
     }
-    ((f.gamepad = !0), (re = ue(Y.axes[0] || 0)), ($ = -ue(Y.axes[1] || 0)));
+    if (!f.gamepad) { f.gamepad = true; updateHint(); }
+    re = ue(Y.axes[0] || 0);
+    $ = -ue(Y.axes[1] || 0);
     let L = ue(Y.axes[2] || 0),
       Z = ue(Y.axes[3] || 0);
     r &&
@@ -494,7 +541,7 @@ function createInput(context) {
   function ee(P) {
     if (
       (context.campus || me(P),
-      l && performance.now() - l > 1200 && !f.locked && m(),
+      pending && performance.now() - pending.at > 1200 && captureFailed(pending),
       f.mode === "drag" && r && b && !f.locked)
     ) {
       let Z = x < 0.12 ? -(0.12 - x) / 0.12 : x > 0.88 ? (x - 0.88) / 0.12 : 0,

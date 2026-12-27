@@ -571,6 +571,7 @@
 .lb-meters dd i { display: block; width: calc(var(--v) * 100%); height: 100%; background: var(--ax-text); }
 .lb-meters b { justify-self: end; font: 400 12px/1 var(--ax-mono); letter-spacing: 0.04em; white-space: nowrap; }
 .lb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb-chips .item-glyph, .lb-dl .item-glyph { width: 18px; height: 18px; margin-right: 5px; vertical-align: middle; color: var(--ax-accent); }
 .lb-chips span { padding: 4px 8px; background: #3a3d40; color: var(--ax-soft); font-size: 12px; line-height: 1.3; }
 
 /* teams */
@@ -871,43 +872,13 @@
 }
 .mx-title .mx-login-link:hover { background: var(--ax-paper); border-color: var(--ax-paper); color: var(--ax-ink); }
 
-/* logged in: the same block becomes the menu */
-.mx-nav { width: min(420px, 100%); margin-top: 26px; border-top: 0; gap: 5px; }
-.mx-nav-item {
-  grid-template-columns: 40px 1fr auto;
-  padding: 12px 16px 12px 12px;
-  border: 0;
-  background: var(--ax-panel);
-  box-shadow: inset 0 0 0 1px var(--ax-line-2);
-  transition: background-color var(--ax-t-invert), color var(--ax-t-invert);
-}
-.mx-nav-item::before { display: none; }
-.mx-nav-item i { font: 900 14px/1 var(--ax-display); letter-spacing: 0; color: var(--ax-muted); }
-.mx-nav-item b { font: 700 17px/1.1 var(--ax-cjk); letter-spacing: 0.16em; }
-.mx-nav-item span { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.16em; color: var(--ax-muted); }
-.mx-nav-item:hover { padding-left: 12px; background: var(--ax-paper); color: var(--ax-ink); }
-.mx-nav-item:hover i, .mx-nav-item:hover span { color: var(--ax-ink); }
-.mx-nav-item:active { background: var(--ax-paper); transform: translateY(1px); }
-.mx-nav-item.mx-primary { padding-top: 18px; padding-bottom: 18px; background: var(--ax-accent); color: var(--ax-ink); box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
-.mx-nav-item.mx-primary b { font-size: 24px; }
-.mx-nav-item.mx-primary i, .mx-nav-item.mx-primary span { color: var(--ax-ink); }
-.mx-nav-item.mx-primary:hover { background: var(--ax-accent-hot); }
-.mx-profile { border: 0; background: var(--ax-panel); box-shadow: inset 0 3px 0 var(--ax-paper), inset 0 0 0 1px var(--ax-line-2); }
-.mx-profile-runner em { color: var(--ax-soft); }
-.mx-profile dd { font: 900 20px/1 var(--ax-display); letter-spacing: 0; }
 .mx-foot kbd { border-radius: 0; }
-.menu[data-screen="title"] .mx-title-main > *,
-.menu[data-screen="title"] .mx-profile { animation: ax-print-down 0.26s var(--ax-ease-shutter) backwards; }
+.menu[data-screen="title"] .mx-title-main > * { animation: ax-print-down 0.26s var(--ax-ease-shutter) backwards; }
 .menu[data-screen="title"] .mx-title-main > .mx-word { animation: ax-print-right 0.42s var(--ax-ease-shutter) backwards; }
 .menu[data-screen="title"] .mx-latin { animation-delay: 0.12s; }
 .menu[data-screen="title"] .mx-premise { animation-delay: 0.16s; }
-.menu[data-screen="title"] .mx-login,
-.menu[data-screen="title"] .mx-nav { animation-delay: 0.22s; }
-.menu[data-screen="title"] .mx-profile { animation-delay: 0.3s; }
+.menu[data-screen="title"] .mx-login { animation-delay: 0.22s; }
 .mx-title .mx-login-error:empty::before { content: none; }
-.mx-title[data-auth="in"] .mx-login,
-.mx-title[data-auth="out"] .mx-nav,
-.mx-title[data-auth="out"] .mx-profile { display: none; }
 
 /* ---------- the older sheets' buttons, in the new grammar ---------- */
 .mx-btn {
@@ -979,3 +950,20 @@
 .lb-seg-text button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 12px 12px 11px; }
 .lb-seg-text b { font: 700 16px/1.1 var(--ax-cjk); letter-spacing: 0.06em; white-space: nowrap; }
 .lb-seg-text span { font: 400 10px/1.2 var(--ax-mono); letter-spacing: 0.08em; white-space: nowrap; }
+
+/* The next click acquires the view, never fires. */
+.capture-hint:not([hidden]) {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: 19%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 8px 15px;
+  background: var(--ax-ink);
+  border-left: 5px solid var(--ax-accent);
+  color: var(--ax-paper);
+  font: 700 14px/1.2 var(--ax-cjk);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}

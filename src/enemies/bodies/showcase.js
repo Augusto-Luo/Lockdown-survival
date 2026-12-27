@@ -1,7 +1,7 @@
 // Character sheet for the procedural bodies: ?show=enemies&eshow=bodies
 //
 //   set=operators | bots | robots | all | warden:alpha,boss,...   which bodies, left to right
-//   pose=stand | aim | walk | run | crouch | reload | melee | dead | mix
+//   pose=stand | aim | walk | run | crouch | reload | melee | dead | downed | crawl | revive | mix
 //   view=front | 34 | side | back | 34b | <degrees>   how far every body is turned
 //   spin=1        slow turntable        team=<id or rrggbb>   colour for bodies given without one
 //   dark=1        no extra studio light (the renderer's own dusk light only)
@@ -22,7 +22,7 @@ const SETS = {
 };
 SETS.all = [...SETS.operators, ...SETS.bots, ...SETS.robots];
 const VIEWS = { front: 0, 34: 35, side: 90, back: 180, "34b": 145 };
-const POSES = ["stand", "aim", "walk", "run", "crouch", "reload", "melee", "dead"];
+const POSES = ["stand", "aim", "walk", "run", "crouch", "reload", "melee", "dead", "downed", "crawl", "revive"];
 const SPACING = 1.25;
 
 function parseTeam(value) {
@@ -42,6 +42,7 @@ export function showcaseBodies(context) {
     context.scene.add(key, rim, new AmbientLight(0xffffff, params.flat ? 2.6 : 0.9));
   }
 
+  const spacing = ["downed", "crawl", "revive", "dead"].includes(params.pose) ? 2.6 : SPACING;
   const perRow = names.length > 9 ? 6 : names.length;
   const actors = names.map((name, index) => {
     const [style, teamName] = name.split(":");
@@ -49,7 +50,7 @@ export function showcaseBodies(context) {
     const team = garrison ? null : parseTeam(teamName) ?? fallbackTeam;
     const human = createOperator({ id: `show-${index}`, style, team }, index);
     const column = index % perRow, row = Math.floor(index / perRow);
-    human.group.position.set((column - (perRow - 1) / 2) * SPACING, 0, -row * 2.4);
+    human.group.position.set((column - (perRow - 1) / 2) * spacing, 0, -row * 2.4);
     human.group.scale.setScalar(ENEMY_DIFFICULTY[style]?.scale || 1);
     const weapon = ENEMY_DIFFICULTY[style]?.weapon;
     if (weapon) human.setWeapon(weapon);
@@ -95,10 +96,14 @@ export function showcaseBodies(context) {
       // Motion is fed as position deltas while the body stays put: a treadmill.
       if (pose === "walk") enemy.pos.z += 1.5 * dt;
       else if (pose === "run") enemy.pos.z += 5.5 * dt;
+      else if (pose === "crawl") enemy.pos.z += dt;
+      enemy.downed = pose === "downed" || pose === "crawl" || (pose === "revive" && actor.time % 4 < 1.8);
       if (pose === "aim") {
         enemy.tyaw = Math.sin(actor.time * 0.6) * 0.35;
         enemy.tpitch = Math.sin(actor.time * 0.45) * 0.15;
-        enemy.flare = Math.max(0, Math.sin(actor.time * 9)) > 0.96 ? 1 : 0;
+        const fire = Math.sin(actor.time * 9) > 0.96;
+        if (fire && !enemy.flare) human.recoil = 1;
+        enemy.flare = fire ? 1 : 0;
       } else enemy.tyaw = enemy.tpitch = 0;
       if (pose === "reload") enemy.anim.reload = ((actor.time * 0.45) % 1.2) / 1.2 < 0.84 ? (((actor.time * 0.45) % 1.2) / 1.2) / 0.84 : 0;
       if (pose === "melee") enemy.es = actor.time % 1.6 < 0.5 ? "wind" : actor.time % 1.6 < 0.9 ? "lunge" : null;
@@ -107,7 +112,7 @@ export function showcaseBodies(context) {
     }
   }
 
-  const width = perRow * SPACING;
+  const width = perRow * spacing;
   const distance = Math.max(4.2, width * 0.95);
   const api = {
     list: names,

@@ -1,6 +1,8 @@
 // DOM HUD, objective markers, damage feedback and radio subtitles.
 import { Vector3 } from "../vendor/three-r180.js";
 import { weaponPath } from "./weapon-icons.js";
+import { itemIcon } from "./item-icons.js";
+import { ammoFor, itemDef } from "../raid/items.js";
 import {
   compassThreatSectors,
   COMPASS_THREAT_TUNING,
@@ -139,10 +141,11 @@ function createHUD(context) {
     O = createElement(
       "div",
       "h-ammo",
-      '<div class="h-cue"></div><div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-coil"><i></i></div><div class="h-ammo-row"><span class="h-slot-n">1</span><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><span class="h-ammo-r">120</span><svg class="h-gun-icon" viewBox="0 0 120 40" aria-hidden="true"><path d=""/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
+      '<div class="h-cue"></div><div class="h-ammo-top"><div class="h-wname"></div><span>PRIMARY</span></div><div class="h-coil"><i></i></div><div class="h-ammo-row"><span class="h-slot-n">1</span><div class="h-ammo-mag"><b class="h-ammo-n">30</b><span class="h-ammo-unit">MAG</span></div><div class="h-reserve"><span class="h-ammo-r">120</span><span class="h-caliber"></span></div><svg class="h-gun-icon" viewBox="0 0 120 40" aria-hidden="true"><path d=""/></svg></div><div class="h-pips"></div><div class="h-ammo-foot"><span>RESERVE</span><span>FIRE CONTROL</span></div>',
     ),
     q = O.querySelector(".h-ammo-n"),
     U = O.querySelector(".h-ammo-r"),
+    ammoLabel = O.querySelector(".h-caliber"),
     T = O.querySelector(".h-pips"),
     D = O.querySelector(".h-wname"),
     C = O.querySelector(".h-cue"),
@@ -664,6 +667,11 @@ function createHUD(context) {
         charge.classList.toggle("full", coil >= 50),
         O.classList.toggle("full", coil >= 50),
         (chargeBar.style.transform = coilBar.style.transform = `scaleX(${Math.max(0, coil) / 50})`)));
+    const ammoId = ammoFor(ve.id);
+    if (X.ammoId !== ammoId) {
+      X.ammoId = ammoId;
+      ammoLabel.innerHTML = ammoId ? `${itemIcon(ammoId)}${itemDef(ammoId).name}` : "";
+    }
     (xe !== X.reserve &&
       ((X.reserve = xe), (U.textContent = String(xe).padStart(3, "0"))),
       ve.name !== X.name &&

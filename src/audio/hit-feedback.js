@@ -13,7 +13,7 @@ export function bindHitFeedback(on, play, clock) {
 
   on("enemy:shield", ({ point, pos, raised, broke, byPlayer }) => {
     const at = point || pos;
-    if (raised) return play("telegraph", { pos: at, gain: 0.7, pitch: 0.62, jitter: 0.02 });
+    if (raised) return; // Deployment is a positional enemy action, not a hit.
     // A shield breaking on the last pellet must cut through the impact cooldown.
     const now = clock();
     if (!broke && now - (byPlayer ? lastBlock : lastOtherBlock) < 0.022) return;

@@ -1,0 +1,32 @@
+// Shared stencil silhouettes. Small enough for the combat HUD, with negative
+// space for details so the same artwork works on light and dark selections.
+import { weaponIcon, WEAPON_ICON_IDS } from "./weapon-icons.js";
+
+function vest(grade) {
+  const bars = Array.from({ length: grade }, (_, i) => `M${21 - grade * 3 + i * 6} 17h4v9h-4z`).join("");
+  return `<path d="M5 5l8-3v4l4 4h6l4-4V2l8 3v8l3 5v11l-4 6H6l-4-6V18l3-5z M8 14h24v15H8z"/><path d="M10 16h20v12H10z ${bars}"/>`;
+}
+
+const artwork = {
+  vest_1: vest(1),
+  vest_2: vest(2),
+  vest_3: vest(3),
+  bandage: `<g transform="rotate(-45 20 20)">
+    <path d="M1 15l4-4h30l4 4v10l-4 4H5l-4-4z M12 13h16v14H12z M5 15h3v3H5z M5 22h3v3H5z M32 15h3v3h-3z M32 22h3v3h-3z"/>
+    <path d="M14 15h12v10H14z" opacity=".62"/></g>`,
+  medkit: `<path d="M11 4h18v6h5l4 4v18l-4 4H6l-4-4V14l4-4h5z M15 7v3h10V7z M17 15v5h-5v6h5v5h6v-5h5v-6h-5v-5z M6 15v16h2V15z M32 15v16h2V15z"/>`,
+  armor_kit: `<path d="M2 5l16-3 16 3v11l-8 12-8 6-8-6-8-12z M15 8v5h-5v5h5v5h6v-5h5v-5h-5V8z"/><path opacity=".6" d="M37 12v10l-8 11-7 5-3-2 9-7 8-13z"/>`,
+  ammo_light: `<path d="M4 13l2-4h5l2 4v3H4z M16 13l2-4h5l2 4v3h-9z M28 13l2-4h5l2 4v3h-9z" opacity=".7"/>
+    <path d="M4 18h9v12H4z M16 18h9v12h-9z M28 18h9v12h-9z M4 32h9v3H4z M16 32h9v3h-9z M28 32h9v3h-9z"/>`,
+  ammo_heavy: `<path d="M9 11l3-10h1l3 10z M24 11l3-10h1l3 10z" opacity=".7"/>
+    <path d="M9 13h7l2 5v14H7V18z M24 13h7l2 5v14H22V18z M7 34h11v4H7z M22 34h11v4H22z"/>`,
+  frag: `<path d="M11 5l3-3h13l11 14-3 2-10-12h-3v4H11z M9 12h5v6H5z M16 12h6v6h-6z M24 12h3l4 6h-7z M4 20h10v8H4z M16 20h6v8h-6z M24 20h8v8h-8z M5 30h9v7h-3z M16 30h6v7h-6z M24 30h7l-6 7h-1z"/>`,
+  flashbang: `<path d="M12 4l4-3h11l10 13-3 2-9-11h-3v3H12z M7 10h22v4H7z M7 33h22v5H7z"/>
+    <path d="M9 16h18v15H9z M12 18h4v4h-4z M20 18h4v4h-4z M12 25h4v4h-4z M20 25h4v4h-4z"/>`,
+};
+
+export function itemIcon(id) {
+  if (WEAPON_ICON_IDS.includes(id)) return weaponIcon(id);
+  const glyph = Object.hasOwn(artwork, id) ? artwork[id] : '<path d="M20 2l18 18-18 18L2 20z M20 12l8 8-8 8-8-8z"/>';
+  return `<svg class="item-glyph" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor" stroke="none" fill-rule="evenodd">${glyph}</g></svg>`;
+}

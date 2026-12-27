@@ -4,7 +4,7 @@
 // holds, and draws what it says.
 
 // Clockwise from straight up.
-export const WHEEL_ITEMS = ["bandage", "medkit", "armor_kit", "ammo_pack"];
+export const WHEEL_ITEMS = ["bandage", "medkit", "armor_kit"];
 // hold: seconds the key is down before the wheel opens (a shorter press is a tap). dead: pixels
 // from the centre before a sector is picked. reach: how far the pointer can travel. scale: look
 // units to pixels (src/input/input.js turns a mouse pixel into 0.0021 of look at sensitivity 1).

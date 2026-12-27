@@ -32,7 +32,7 @@ test("themed ground loot leans on ammo and armour repair; each risk tier adds a 
       for (let i = 0; i < 4000; i++) {
         const items = containerLoot(type, risk, rng);
         assert.equal(items.length, risk + 1);
-        assert.ok(items.every((e) => ITEMS[e.id] && e.qty === 1));
+        assert.ok(items.every((e) => ITEMS[e.id] && e.qty === (ITEMS[e.id].pickup ?? 1)));
         assert.ok(table.some(([id]) => id === items[0].id));
         weaponOrArmor += ["weapon", "armor"].includes(ITEMS[items.at(-1).id].kind);
       }
@@ -43,7 +43,7 @@ test("themed ground loot leans on ammo and armour repair; each risk tier adds a 
   }
   const share = (table, ids) => LOOT[table].filter(([id]) => ids.includes(id)).reduce((sum, [, w]) => sum + w, 0) / 100;
   for (const table of ["supply", "salvage", "military", "ammo", "contested", "strategic", "scav", "raider", "heavy", "guard"])
-    assert.ok(share(table, ["ammo_pack", "armor_kit"]) >= 0.32, `${table} is mostly ammo and armour repair`);
+    assert.ok(share(table, ["ammo_light", "ammo_heavy", "armor_kit"]) >= 0.32, `${table} is mostly ammo and armour repair`);
   for (const table of ["supply", "salvage", "military", "medical", "ammo", "contested", "strategic", "scav", "raider", "heavy", "guard", "elite"])
     assert.ok(share(table, ["armor_kit"]) >= 0.08, `${table} carries armour repair`);
   assert.equal(zoneRisk({ x: 500, z: 500, y: 0 }), 0);
@@ -70,30 +70,30 @@ test("enemy drops: guaranteed supplies on the elite squad, random draws by role,
     ["scav", 1, {}],
     ["raider", 2, {}],
     ["heavy", 2, {}],
-    ["guard", 1, { ammo_pack: 1, armor_kit: 1 }],
-    ["elite", 3, { ammo_pack: 2, armor_kit: 1, medkit: 1 }],
-    ["boss", 2, { ammo_pack: 2, medkit: 1 }],
+    ["guard", 1, { ammo_light: 30, ammo_heavy: 8, armor_kit: 1 }],
+    ["elite", 3, { ammo_light: 60, ammo_heavy: 16, armor_kit: 1, medkit: 1 }],
+    ["boss", 2, { ammo_light: 60, ammo_heavy: 16, medkit: 1 }],
   ]) {
     const rng = createRandom(321);
-    const extra = Object.values(guaranteed).reduce((sum, qty) => sum + qty, 0);
+    const extra = Object.entries(guaranteed).reduce((sum, [id, qty]) => sum + qty / (ITEMS[id].pickup ?? 1), 0);
     for (let i = 0; i < 2000; i++) {
       const loot = enemyLoot(role, rng);
-      assert.equal(loot.reduce((sum, e) => sum + e.qty, 0), draws + extra, role);
-      assert.equal(new Set(loot.map((e) => e.id)).size, loot.length, `${role} stacks merged`);
+      assert.equal(loot.reduce((sum, e) => sum + e.qty / (ITEMS[e.id].pickup ?? 1), 0), draws + extra, role);
+      assert.ok(loot.every((e) => e.qty <= (ITEMS[e.id].stack ?? 1)), `${role} stacks fit`);
       for (const [id, qty] of Object.entries(guaranteed)) assert.ok(count(loot, id) >= qty, `${role} always drops ${id}`);
     }
   }
   // scavs drop mostly ammo and bandages; a raider's best gun is the M77
   let matching = 0;
   const rng = createRandom(321);
-  for (let i = 0; i < 3000; i++) matching += enemyLoot("scav", rng).filter((e) => ["bandage", "ammo_pack"].includes(e.id)).length;
+  for (let i = 0; i < 3000; i++) matching += enemyLoot("scav", rng).filter((e) => ["bandage", "ammo_light", "ammo_heavy"].includes(e.id)).length;
   assert.ok(matching / 3000 >= 0.78);
   assert.ok(LOOT.raider.every(([id]) => (ITEMS[id].tier ?? 0) <= 2 && id !== "vest_3"));
   assert.deepEqual(enemyLoot("nobody", createRandom(1)).length, 1, "unknown roles fall back to the scav table");
 });
 
 test("clearing an elite squad with a starting kit is never a net loss in supplies", () => {
-  // What a fight costs, in the units the loot pays: packs of ammo for the kit's gun at a 55% hit
+  // What a fight costs, in the units the loot pays: rounds for the kit's gun at a 55% hit
   // rate, fought where the gun still does full damage, the kit's own vest shot through once, and
   // 80 HP of healing.
   const HIT_RATE = 0.55;
@@ -104,11 +104,12 @@ test("clearing an elite squad with a starting kit is never a net loss in supplie
     const gun = ARSENAL.find((w) => w.id === kit.primary);
     const range = gun.falloff.start;
     const shots = squad.reduce((sum, role) => sum + shotsToKill(gun, role, range), 0);
-    const packs = shots / HIT_RATE / gun.ammoPerPack;
+    const rounds = shots / HIT_RATE;
+    const ammo = ITEMS[gun.id].ammo;
     const repairs = ITEMS[kit.armor].durability / ITEMS.armor_kit.repair;
     const heal = 80 / ITEMS.medkit.heal;
     // guaranteed drops alone cover each kind of cost
-    assert.ok(supply("ammo_pack") >= packs, `${kit.id}: ${supply("ammo_pack")} ammo packs vs ${packs.toFixed(2)} spent`);
+    assert.ok(supply(ammo) >= rounds, `${kit.id}: ${supply(ammo)} rounds vs ${rounds.toFixed(2)} spent`);
     assert.ok(supply("armor_kit") >= repairs, `${kit.id}: ${supply("armor_kit")} repairs vs ${repairs.toFixed(2)} spent`);
     // healing is short on the guaranteed list; the random draws (5 of them) cover it on average
     const draws = BOUNTY.garrison.eliteSquad.reduce((sum, role) => sum + DRAWS[role], 0);
@@ -173,11 +174,11 @@ test("exposed duels give an edge to the player but two attackers can exhaust a l
   }
 });
 
-test("new weapon types carry one spare magazine and rifle pickups cover 30 to 60 metres", () => {
+test("new weapon types define a base reserve and rifle pickups cover 30 to 60 metres", () => {
   for (const gun of ARSENAL) {
     // one spare magazine; the double, whose "magazine" is its two barrels, comes with five reloads
     assert.equal(gun.reserve, gun.magSize * (gun.reloadStyle === "break" ? 5 : 1));
-    assert.ok(gun.ammoPerPack > 0 && gun.ammoPerPack <= gun.reserve * 1.5);
+    assert.ok(gun.skillRounds > 0 && gun.skillRounds <= gun.reserve * 1.5);
     if (["m77", "b33", "twin_tap", "longshot", "zeus"].includes(gun.id)) {
       for (const distance of [30, 60]) assert.ok(timeToKill(gun, ENEMY_DIFFICULTY.raider, distance) < 0.8, gun.id);
     }
@@ -192,7 +193,7 @@ test("Ghost scans only local live units and Quartermaster respects scarce cells"
     player: enemy(0),
     raid: { time: 7 },
     enemies: { list: enemies },
-    weapon: { ammoPerPack: 6, addAmmo: (n) => (ammo += n) },
+    weapon: { skillRounds: 3, addAmmo: (n) => (ammo += n) },
     events: { emit() {} },
   };
   CHARACTERS.ghost.activate(c);

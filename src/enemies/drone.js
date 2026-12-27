@@ -1,7 +1,7 @@
 import { Mesh, OctahedronGeometry, PlaneGeometry, Quaternion, Vector3 } from "../vendor/three-r180.js";
 import { $v, pm, q_ } from "./models.js";
 import { canMeleePlayer, enemyShotSpread, visibleAimPoint } from "../combat/targeting.js";
-import { attachHumanShell, updateHumanShell } from "./human-shells.js";
+import { attachHumanShell, resetHumanMotion, updateHumanShell } from "./human-shells.js";
 import { operatorTurretLimit, recenterOperatorYaw } from "./human-pose.js";
 import { advanceTravel } from "./hunt-navigation.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
@@ -289,7 +289,6 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         m.downed = downed;
         if (m.hunt) m.hunt.target = null;
         m.anim.crouch = downed ? 1 : 0;
-        a.group.scale.y = (m.difficulty?.scale || 1) * (downed ? 0.42 : 1);
         m.headPos.copy(m.pos).y += downed ? 0.55 : 1.5;
         if (downed) {
           m.hp = 1;
@@ -468,6 +467,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.dieT = 0),
           (m.tyaw = m.hyaw = 0),
           (m.tpitch = m.hpitch = 0));
+        if (human) resetHumanMotion(human, m);
         for (let C of [m.sY, m.sP, m.sR, m.sL, m.sA, m.sA2])
           ((C.x = 0), (C.v = 0));
         for (let C = 0; C < 4; C++) {
@@ -549,8 +549,10 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         updateShield(T);
         if (!m.alive) U(T);
         else if (m.remote) updateRemote(T);
-        else if (m.downed) crawlDowned(T);
-        else if (!m.hunt?.match.rules.state.over) {
+        else if (m.downed) {
+          crawlDowned(T);
+          poseDowned(T);
+        } else if (!m.hunt?.match.rules.state.over) {
           if ((s.time?.t ?? i.t) < (m.blindUntil || 0)) {
             m.dropTarget();
             if (m.hunt) { m.hunt.target = null; m.hunt.destination = null; }
@@ -773,6 +775,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.anim.stagger = Math.max(0, m.anim.stagger - dt * 3);
     m.flare = Math.max(0, m.flare - dt * 3);
     if (bot.distant) {
+      if (human?.ground > 0) updateHumanShell(human, dt, m);
       a.group.rotation.y = m.yaw;
       m.headPos.copy(m.pos).y += human ? 1.6 : ni.stand + 0.3;
       m.sensor.copy(m.headPos);
@@ -822,8 +825,14 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     plan.left -= step;
     m.speed = pace;
     m.yaw += Mm(plan.yaw, m.yaw) * Math.min(1, dt * 4); // it turns to face the way it crawls
-    a.group.rotation.y = m.yaw;
     m.fwd.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
+  }
+
+  // Even a stationary or remote casualty needs its full fall and breathing
+  // cycle. Keep the downed target proxy independent of the visual transition.
+  function poseDowned(dt) {
+    a.group.rotation.y = m.yaw;
+    if (human) updateHumanShell(human, dt, m);
     m.headPos.copy(m.pos).y += 0.55;
     m.sensor.copy(m.headPos);
   }
@@ -846,7 +855,9 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.anim.stagger = Math.max(0, m.anim.stagger - dt * 3);
     m.flare = Math.max(0, m.flare - dt * 3);
     m.fwd.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
+    if (m.downed) return poseDowned(dt);
     if (m.hunt?.distant) {
+      if (human?.ground > 0) updateHumanShell(human, dt, m);
       a.group.rotation.y = m.yaw;
       m.headPos.copy(m.pos).y += human ? 1.6 : ni.stand + 0.3;
       m.hunt.wakeFeet = true;
@@ -1387,12 +1398,19 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         N = j * j * (3 - 2 * j);
       for (let Q of wm[m.sw]) {
         let K = b[Q];
-        (K.p.lerpVectors(K.from, K.to, N),
-          (K.p.y += Math.sin(Math.PI * j) * m.lift));
+        // Ease off and onto the floor with the same curve as the swing.
+        // The quadruped tucks each lifted foot outward past its planted pair.
+        const lift = Math.sin(Math.PI * N) * m.lift;
+        K.p.lerpVectors(K.from, K.to, N);
+        K.p.y += lift;
+        if (!human) {
+          K.p.x += Math.cos(m.yaw) * ni.side[Q] * lift * 0.42;
+          K.p.z -= Math.sin(m.yaw) * ni.side[Q] * lift * 0.42;
+        }
       }
       if (m.swT >= 1) {
         let Q = b[wm[m.sw][0]];
-        (s.events.emit("enemy:step", {
+        (!human && s.events.emit("enemy:step", {
           pos: Q.p,
           type: "hound",
           enemy: m,
@@ -1468,12 +1486,16 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         (u[L].rotation.x = bm.hip),
         (h[L].rotation.x = bm.knee));
     }
-    (a.group.updateMatrixWorld(!0),
-      human
-        ? (updateHumanShell(human, T, m),
-          // The rig reports where its head actually is (crouch, stagger, falls).
-          m.headPos.set(m.pos.x, m.pos.y + human.headHeight, m.pos.z))
-        : m.headPos.setFromMatrixPosition(l.head.matrixWorld));
+    a.group.updateMatrixWorld(true);
+    if (human) {
+      // The biped and quadruped have independent gait clocks. Contact
+      // alternates at phase 0 and 0.5, including on remote bodies.
+      const left = human.phase < .5;
+      updateHumanShell(human, T, m);
+      if (m.alive && !m.downed && left !== (human.phase < .5) && human.moveW > .2)
+        s.events.emit("enemy:step", { enemy: m, type: m.type, pos: m.pos, speed: m.speed });
+      m.headPos.set(m.pos.x, m.pos.y + human.headHeight, m.pos.z);
+    } else m.headPos.setFromMatrixPosition(l.head.matrixWorld);
   }
   function q(cause, killer = null, headshot = false) {
     if (!m.alive) return;

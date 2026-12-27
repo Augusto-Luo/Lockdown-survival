@@ -11,6 +11,7 @@ import { createThrowView } from "../src/weapons/throw-view.js";
 import { createWeapon } from "../src/weapons/weapon.js";
 import { createPlayer } from "../src/player/player.js";
 import { createCampusPhysics } from "../src/world/campus-physics.js";
+import { createInventory } from "../src/raid/inventory.js";
 import { CHARACTERS } from "../src/raid/characters.js";
 
 function setup() {
@@ -117,20 +118,44 @@ test("consumable use lowers the weapon, blocks ADS and restores the hip pose", a
   assert.notEqual(weapon.state, "using");
 });
 
-test("a field secondary gets one spare magazine and uses its own ammo-pack yield", async () => {
+test("a raid uses the live backpack for both slots, at insertion rather than on reload start", async () => {
   const { context } = setup();
   const weapon = await createWeapon(context);
-  await weapon.setPrimary("m77");
+  const inventory = createInventory();
+  inventory.startMatch();
+  context.raid = { ammo: inventory.ammo };
   weapon.reset();
-  const primaryReserve = weapon.reserve;
-  assert.deepEqual(weapon.slots, ["m77", null]);
+  const tick = (frames) => { for (let i = 0; i < frames; i++) weapon.update(1 / 60); };
+  assert.equal(weapon.reserve, 84);
+  context.input.fire = true;
+  tick(10);
+  context.input.fire = false;
+  tick(30);
+  const spent = 30 - weapon.ammo;
+  assert.ok(spent > 0);
+  weapon.reloadNow();
+  tick(4);
+  weapon.interrupt();
+  assert.equal(weapon.reserve, 84);
+  weapon.reloadNow();
+  tick(200);
+  assert.deepEqual([weapon.ammo, weapon.reserve], [30, 84 - spent]);
+  await weapon.setLoadout(["m77", "bully"], 1);
+  assert.equal(weapon.reserve, 84 - spent);
   await weapon.setLoadout(["m77", "longshot"], 1);
-  assert.deepEqual([weapon.ammo, weapon.reserve, weapon.ammoPerPack], [5, 5, 4]);
-  weapon.addAmmo(weapon.ammoPerPack);
+  assert.deepEqual([weapon.ammo, weapon.reserve], [5, 0]);
+  inventory.loot("ammo_heavy", 8);
+  assert.equal(weapon.reserve, 8);
+  CHARACTERS.quartermaster.activate({ ...context, weapon });
+  assert.equal(weapon.reserve, 10);
   await weapon.setLoadout(["m77", null]);
-  assert.equal(weapon.reserve, primaryReserve);
-  await weapon.setLoadout(["m77", "longshot"], 1);
-  assert.equal(weapon.reserve, 9);
+  assert.equal(weapon.reserve, 84 - spent);
+  await weapon.issue("magnum", 12, false);
+  assert.equal(weapon.reserve, 12);
+  assert.equal(inventory.ammo.count("m77"), 0);
+  await weapon.issue("bully", 64, false);
+  assert.equal(weapon.reserve, 64);
+  assert.equal(inventory.ammo.count("magnum"), 0);
 });
 
 test("the runtime loadout accepts a duplicate weapon model in the second slot", async () => {

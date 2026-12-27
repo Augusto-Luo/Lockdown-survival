@@ -218,6 +218,9 @@ export function createHunterBots(context) {
       if (hunt.target && !target) hunt.lost = { body: hunt.target, at: now, shotAt: hunt.shotAt };
       enemy.dropTarget();
       hunt.target = target;
+      if (!enemy.hunter && target && (target === context.player || target.remote?.player)) {
+        events.emit("enemy:spotted", { enemy });
+      }
       hunt.bound = null;
       hunt.rounds = 0;
       hunt.winding = false;

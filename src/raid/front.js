@@ -10,7 +10,6 @@
 import { createMenus } from "../ui/menus.js";
 import { createPrepUI } from "../ui/prep.js";
 import { createInventory } from "./inventory.js";
-import { characterDef } from "./characters.js";
 import { kitDef } from "./kits.js";
 import { BOUNTY } from "../match/bounty-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
@@ -39,7 +38,6 @@ function createFront(context, { loadWorld }) {
   const { input, events } = context;
   let match = null; // the match controller (src/raid/raid.js), once the world is there
   let building = false; // a deployment is building the world
-  const stateOf = () => match?.state || "title";
 
   // ---------------------------------------------------------------- login and the room
 
@@ -89,8 +87,7 @@ function createFront(context, { loadWorld }) {
       session.unsubscribe = client.subscribe(onRoom);
       // The connection to the relay ended on its own: back to the entrance, with the reason.
       session.unclose = client.onClose((error) => logout(error || "与中继的连接断开了。"));
-      menus.setAuth(client.room.players[client.id]);
-      await cut(() => prep.open(), lobbyFaces());
+      await cut(() => { if (session.client === client) prep.open(); }, lobbyFaces());
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message, field: error.code === "host" ? "passphrase" : "name" };
@@ -107,12 +104,14 @@ function createFront(context, { loadWorld }) {
     session.client = null;
     session.unsubscribe = session.unclose = null;
     match?.left?.(); // a networked match this player was in goes on without them
+    input.exitLock?.();
+    match?.leaveMatch();
     await client.leave();
     // the tally belonged to the player who just left
     Object.assign(inventory.state.record, { matches: 0, wins: 0, kills: 0 });
     prep.isOpen && prep.hide();
-    menus.setAuth(null, notice);
-    toTitle();
+    menus.resetLogin(notice);
+    menus.show("title");
   }
 
   // Every room change from any client lands here.
@@ -124,7 +123,6 @@ function createFront(context, { loadWorld }) {
     }
     match?.onRoom?.(room, action); // a networked match hears who left it
     prep.refresh();
-    if (stateOf() === "title" && menus.screen === "title") menus.setProfile(profile());
     // Everyone is ready: the deployment sequence counts down over the lobby. A ready taken back
     // (anyone's) calls it off and the lobby is there again.
     if (room.phase === "countdown" && room.arm !== session.armed) {
@@ -146,26 +144,23 @@ function createFront(context, { loadWorld }) {
     }
   }
 
-  // Back to the entrance from wherever the match left things.
-  function toTitle() {
-    if (match && match.state !== "title") match.toTitle();
-    else menus.show("title");
-  }
-
+  // Leave the debrief behind the same shutter used to enter the lobby. The login
+  // screen is only for players without a session (including a lost connection).
   function openRoom() {
-    if (match && match.state !== "title") match.toTitle();
-    if (!session.client) {
-      menus.setAuth(null);
+    const client = session.client;
+    if (!client) {
+      match?.leaveMatch();
+      // Local autostart skipped the lobby and played in a throwaway room.
+      if (!relayUrl) return login("测试");
+      menus.resetLogin();
+      menus.show("title");
       return;
     }
-    cut(() => prep.open(), lobbyFaces());
-  }
-
-  // Back from the room to the title: a player who walks away is not ready. The lobby calls this
-  // after it has hidden itself, so the way out is the quick two-slab cut.
-  function leaveRoomScreen() {
-    if (session.room?.players[session.me]?.ready) session.send({ type: "setReady", ready: false });
-    menus.show("title");
+    return cut(() => {
+      if (session.client !== client) return;
+      match?.leaveMatch();
+      prep.open();
+    }, lobbyFaces());
   }
 
   // ---------------------------------------------------------------- transitions
@@ -229,13 +224,6 @@ function createFront(context, { loadWorld }) {
     ];
   }
 
-  function profile() {
-    const room = session.room, me = room?.players[session.me];
-    if (!me) return { name: "未登录", runner: "—", kit: "", squad: "—", ...inventory.state.record };
-    const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad);
-    return { name: me.name, runner: characterDef(me.character).name, kit: `${kitDef(me.kit).name}包`, squad: squad?.name || "—", ...inventory.state.record };
-  }
-
   // A raid without the room (?shot=1, ?autostart=1, the benchmark): a throwaway solo room.
   function soloSetup() {
     if (session.client) return matchSetup(session.room, session.me);
@@ -281,10 +269,10 @@ function createFront(context, { loadWorld }) {
       return;
     }
     if (!intro.active) intro.arm(introInfo(session.room), { from: DEPLOY.zero }); // a launch this page did not see counted in
+    const client = session.client;
     const covered = intro.commit();
     // Still inside the grace period of the click that readied up: take the mouse now, so the match
-    // does not open with "click to capture". Not asked for otherwise: a refused request would
-    // switch the game to drag-to-look.
+    // does not open with "click to capture".
     if (navigator.userActivation?.isActive) input.requestLock?.();
     building = true;
     (async () => {
@@ -300,12 +288,13 @@ function createFront(context, { loadWorld }) {
       } finally {
         building = false;
       }
+      if (session.client !== client) return;
       if (!flow) {
         // The files did not arrive: back in the lobby, not ready, with the reason on it. A match
         // shared with others goes on without this player (the host's AI takes the seat); a room of
         // one's own is called back, and so is a match whose host this page was to be.
         intro.drop();
-        document.exitPointerLock?.();
+        input.exitLock?.();
         if (session.channel && setup.host && setup.host !== session.me) session.channel.send(quitNote(setup.match), setup.host);
         else await session.send({ type: "endMatch" });
         prep.cover(false);
@@ -313,6 +302,7 @@ function createFront(context, { loadWorld }) {
         return;
       }
       const go = await flow.start(setup, { hold: true });
+      if (session.client !== client) return;
       if (!go) return intro.drop(); // the deployment failed and start() went back to the room
       await intro.release(() => {
         go();
@@ -322,25 +312,15 @@ function createFront(context, { loadWorld }) {
   }
 
   const menus = createMenus(context, {
-    deploy: () => openRoom(),
+    lobby: openRoom,
     resume: () => match?.resume(),
-    restart: () => openRoom(),
-    retry: () => openRoom(),
-    redeploy: () => openRoom(),
-    title: () => toTitle(),
     login: (name, role, passphrase) => login(name, role, passphrase),
     hostMode: relayUrl ? "relay" : hostGate.mode,
     logout: () => logout(),
     abandon: () => match?.abandon(),
     spectate: () => match?.spectate(),
-    profile: () => profile(),
   });
-  const prep = createPrepUI(context, {
-    session,
-    menus,
-    // leaving is quicker than arriving: two plain slabs
-    onBack: (hide) => cut(() => { hide(); leaveRoomScreen(); }, [{ color: "var(--ax-ink)" }, { kind: "grid" }], 2),
-  });
+  const prep = createPrepUI(context, { session, menus });
 
   const front = {
     state: "title",

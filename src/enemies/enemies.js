@@ -718,6 +718,15 @@ async function createEnemies(context) {
         }
       }
     }),
+    // The telegraph flare can stay lit for several rounds. Drive the kick
+    // from individual shots, including those relayed by a remote player.
+    context.events.on("enemy:fire", ({ enemy }) => {
+      const human = enemy?.rig?.human;
+      if (human) {
+        human.shot = 0.45;
+        human.recoil = 1;
+      }
+    }),
     context.events.on("enemy:killed", ({ enemy }) => squadTactics.casualty(enemy)),
     context.events.on("player:step", (event) => {
       if (event?.pos) U.alert(event.pos, context.player?.crouching ? 3 : event.sprint ? 14 : 8);

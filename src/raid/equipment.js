@@ -1,7 +1,7 @@
 // Atomic equipment, backpack, container and ground-transfer transactions.
 // The UI proposes a plan; weapon/armour state commits only after it is accepted.
 import { itemDef } from "./items.js";
-import { addItem, cloneItems, removeItem, armorEntry } from "./item-stacks.js";
+import { addItem, cloneItems, removeItem, armorEntry, roomFor } from "./item-stacks.js";
 import { equipVest } from "./armor.js";
 
 const BAG_SLOTS = 12;
@@ -28,22 +28,48 @@ export function planRaidMove(state, source, target) {
   if (!Array.isArray(carry) || carry.length !== 2 || !Array.isArray(bag) || !source || !target || !validZone(source.type) || !validZone(target.type)) return { ok: false, reason: "战备状态无效" };
   if (source.type === "ground" || source.type === "container" && !Array.isArray(container) || target.type === "container" && !Array.isArray(container)) return { ok: false, reason: "拖放位置无效" };
   if (sameCell(source, target)) return { ok: false, reason: "" };
-  const partial = source.qty != null && ["bag", "container"].includes(source.type) ? Math.floor(source.qty) : null;
+  let partial = source.qty != null && ["bag", "container"].includes(source.type) ? Math.floor(source.qty) : null;
   const stack = source.type === "bag" ? bag[source.index] : source.type === "container" ? container?.[source.index] : null;
-  if (partial != null && (!stack || partial < 1 || partial > stack.qty)) return { ok: false, reason: "拆分数量无效" };
-  if (source.type === "bag" && target.type === "bag" && partial != null && partial < stack.qty) {
-    const removed = removeItem(bag, source.index, partial);
-    if (removed.items.length >= BAG_SLOTS) return { ok: false, reason: "背包没有空格可以拆分" };
-    return { ok: true, carry: [...carry], bag: [...removed.items, removed.entry], container: container && cloneItems(container), armor, active: carry[0] ? 0 : 1, moved: { ...removed.entry } };
+  if (partial != null && (!stack || !Number.isInteger(partial) || partial < 1 || partial > stack.qty)) return { ok: false, reason: "拆分数量无效" };
+  const destination = target.type === "bag" ? bag : target.type === "container" ? container : null;
+  if (stack && destination) {
+    const next = { ok: true, carry: [...carry], bag: cloneItems(bag), container: container && cloneItems(container), armor, active: carry[0] ? 0 : 1, moved: { ...stack } };
+    const other = destination[target.index];
+    const limit = target.type === "bag" ? BAG_SLOTS : CONTAINER_SLOTS;
+    const same = source.type === target.type;
+    const space = roomFor(destination, stack, limit, target.index);
+    if (other && space > 0) {
+      // Merge into exactly the stack under the pointer, even if both grids are full.
+      const qty = Math.min(partial ?? stack.qty, space);
+      next[target.type][target.index].qty += qty;
+      next[source.type][source.index].qty -= qty;
+      if (!next[source.type][source.index].qty) next[source.type].splice(source.index, 1);
+      next.moved.qty = qty;
+      return next;
+    }
+    if (partial == null || partial === stack.qty) {
+      if (same) {
+        next[source.type] = reorder(destination, source, target);
+        return next;
+      }
+      if (other && other.id !== stack.id) {
+        next[target.type][target.index] = { ...stack };
+        next[source.type][source.index] = { ...other };
+        next.swapped = { ...other };
+        return next;
+      }
+    } else if (same) {
+      if (destination.length >= limit) return { ok: false, reason: "没有空格可以拆分" };
+      next[source.type][source.index].qty -= partial;
+      next.moved.qty = partial;
+      next[source.type].push({ ...next.moved });
+      return next;
+    }
+    if (!same && target.index == null && partial == null && space > 0 && space < stack.qty) {
+      partial = space;
+    }
   }
-  if (source.type === "bag" && target.type === "bag") {
-    if (!bag[source.index]) return { ok: false, reason: "此背包格为空" };
-    return { ok: true, carry: [...carry], bag: reorder(bag, source, target), container: container && cloneItems(container), armor, active: carry[0] ? 0 : 1, moved: { ...bag[source.index] } };
-  }
-  if (source.type === "container" && target.type === "container") {
-    if (!container[source.index]) return { ok: false, reason: "此容器格为空" };
-    return { ok: true, carry: [...carry], bag: cloneItems(bag), container: reorder(container, source, target), armor, active: carry[0] ? 0 : 1, moved: { ...container[source.index] } };
-  }
+  if (source.type === target.type && destination) return { ok: false, reason: "此格为空" };
   if (source.type === "slot" && target.type === "slot") {
     if (![0, 1].includes(source.index) || ![0, 1].includes(target.index) || !carry[source.index]) return { ok: false, reason: "此战备槽为空" };
     const nextCarry = [...carry];

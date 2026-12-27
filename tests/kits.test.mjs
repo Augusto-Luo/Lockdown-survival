@@ -40,13 +40,13 @@ test("kits only issue tier 1–2 guns and light or tactical vests; strong gear h
   for (const [id, archetype] of Object.entries(BOUNTY.archetypes)) assert.ok(KITS.some((kit) => kit.id === archetype.kit), id);
 });
 
-test("breacher kit issues the Magnum, tactical armour, two ammo packs, the repair kit and two flashbangs", () => {
+test("breacher kit issues the Magnum, tactical armour, 28 heavy rounds, the repair kit and two flashbangs", () => {
   const inventory = createInventory();
   inventory.selectKit("breacher");
   const loadout = inventory.startMatch();
   assert.equal(loadout.primary, "magnum");
   assert.equal(loadout.armor, "vest_2");
-  assert.deepEqual(loadout.supplies, [{ id: "bandage", qty: 1 }, { id: "ammo_pack", qty: 2 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }]);
+  assert.deepEqual(loadout.supplies, [{ id: "bandage", qty: 1 }, { id: "ammo_heavy", qty: 28 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }]);
 });
 
 test("the loadout and the tally live in memory only and a match settles once", () => {
@@ -66,11 +66,11 @@ test("the loadout and the tally live in memory only and a match settles once", (
   assert.equal(again.state.stash, undefined);
 });
 
-test("a kit's primary starts with two spare magazines: twice the reserve of a gun found in the field", () => {
+test("skirmish starts with twice the base reserve for each ladder gun", () => {
   assert.equal(KIT_RESERVE, 2);
   const start = Object.fromEntries(KITS.map((kit) => {
     const def = ARSENAL.find((entry) => entry.id === kit.primary);
-    assert.equal(def.reserve, def.magSize, `${kit.primary}: a field gun comes with one spare magazine`);
+    assert.equal(def.reserve, def.magSize, `${kit.primary}: base reserve`);
     return [kit.id, kitReserve(def.reserve)];
   }));
   assert.deepEqual(start, { assault: 60, breacher: 12, recon: 64 });

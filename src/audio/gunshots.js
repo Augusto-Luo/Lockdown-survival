@@ -109,16 +109,15 @@ function wstr({ gas, drop, metal, bounce }) {
 }
 
 function longshot({ gas, drop, metal, bounce }) {
-  // A sharp supersonic tear, separated from the report and its long,
-  // progressively darker reflections off the far buildings.
+  // Keep the supersonic crack above a sustained pressure wave. Only the
+  // close reflection lives here. Distant returns follow the firing position.
   gas(0, 1.48, 1.4, 3550, 14200);
   gas(1.2, 1.32, 5, 1850, 7300);
   gas(4, 1.24, 35, 166, 2460);
-  drop(3.1, 0.8, 255, 54, 12, 58);
+  drop(3.1, 0.94, 235, 60, 14, 77);
   metal(9, 0.25, 2160, 47);
-  bounce(91, 0.52, 4200);
-  bounce(187, 0.26, 1730);
-  bounce(301, 0.13, 990);
+  bounce(63, 0.39, 2800);
+  gas(8, .76, 88, 58, 330, 3);
   gas(82, 0.34, 148, 110, 1870, 9);
   gas(180, 0.17, 153, 80, 790, 22);
 }

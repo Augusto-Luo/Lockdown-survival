@@ -62,11 +62,12 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>投掷物</dt><dd><kbd>G</kbd> 投出，<kbd>Z</kbd> 切换闪光弹 / 破片手雷</dd></div>
     <div><dt>地图</dt><dd><kbd>M</kbd></dd></div>
     <div><dt>背包</dt><dd><kbd>TAB</kbd></dd></div>
-    <div><dt>技能 / 绷带 / 修甲</dt><dd><kbd>X</kbd> / <kbd>4</kbd> / <kbd>6</kbd></dd></div>
+    <div><dt>使用补给 / 选择补给</dt><dd>轻按 <kbd>4</kbd> 使用，长按打开轮盘，松开选定</dd></div>
+    <div><dt>技能 / 医疗包 / 修甲</dt><dd><kbd>X</kbd> / <kbd>5</kbd> / <kbd>6</kbd></dd></div>
     <div><dt>攀爬直梯</dt><dd>靠近梯脚或顶端按 <kbd>F</kbd>，<kbd>W</kbd> / <kbd>S</kbd> 上下，<kbd>Space</kbd> 松手</dd></div>
     <div><dt>跳跃 / 二段跳</dt><dd><kbd>Space</kbd>，空中再按一次（冷却 10 秒）· 落地不受伤</dd></div>
     <div><dt>冲刺 / 蹲伏</dt><dd><kbd>Shift</kbd> / <kbd>C</kbd> 或 <kbd>Ctrl</kbd></dd></div>
-    <div><dt>暂停 / 释放鼠标</dt><dd><kbd>Esc</kbd> 或 <kbd>P</kbd></dd></div>
+    <div><dt>暂停</dt><dd><kbd>Esc</kbd> 或 <kbd>P</kbd> · 打开界面自动释放鼠标</dd></div>
   </dl>`;
 
 var CONTROLS_NOTES_HTML = `        <p class="panel-note">罗盘上的红色光斑提示附近敌人大致方向，两侧箭头提醒侧后方来敌；小三角提示较高或较低的位置。</p>
@@ -95,7 +96,7 @@ function createMenus(context, e) {
     (s.innerHTML = `
     <div class="m-veil"></div>
     <div class="m-bars"><i></i><i></i></div>
-    <section class="m-screen m-title mx-title" data-s="title" data-auth="out" aria-label="封锁区">
+    <section class="m-screen m-title mx-title" data-s="title" aria-label="封锁区">
       <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
       <header class="mx-top"><span><b>LOCKDOWN</b> PROTOCOL</span><span>OPERATOR TERMINAL</span><span class="mx-live"><i></i>本地房间 · 最多 6 名真人</span></header>
       <div class="mx-title-main">
@@ -119,22 +120,7 @@ function createMenus(context, e) {
           <p class="mx-login-note" id="mx-login-note">不存档：代号、干员、装备包和战绩只在本次打开页面时有效，关闭或刷新页面即全部清除。房间最多 6 名真人，空位由 AI 补齐。</p>
           <button class="mx-login-link" type="button" data-act="settings">设置</button>
         </form>
-        <nav class="mx-nav" aria-label="主菜单">
-          <button class="mx-nav-item mx-primary" data-act="deploy"><i>01</i><b>进入大厅</b><span>LOBBY</span></button>
-          <button class="mx-nav-item" data-act="settings"><i>02</i><b>设置</b><span>SETTINGS</span></button>
-          <button class="mx-nav-item" data-act="controls"><i>03</i><b>操作</b><span>CONTROLS</span></button>
-          <button class="mx-nav-item" data-act="logout"><i>04</i><b>退出登录</b><span>LOG OUT</span></button>
-        </nav>
       </div>
-      <aside class="mx-profile" aria-label="玩家">
-        <div class="mx-profile-runner"><span data-f="p-name">玩家</span><b data-f="p-runner">守望者</b><em data-f="p-kit">突袭包</em></div>
-        <dl>
-          <div><dt>小队</dt><dd class="cjk" data-f="p-mate">—</dd></div>
-          <div><dt>场次</dt><dd data-f="p-raids">0</dd></div>
-          <div><dt>获胜</dt><dd data-f="p-ext">0</dd></div>
-          <div><dt>击杀</dt><dd data-f="p-kills">0</dd></div>
-        </dl>
-      </aside>
       <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 插钥 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><span class="mx-plate" aria-hidden="true"></span><span class="mx-barcode" aria-hidden="true"></span></footer>
     </section>
     <section class="m-screen mx-pause" data-s="paused" aria-label="已暂停">
@@ -172,8 +158,7 @@ function createMenus(context, e) {
         <div class="mx-haul" data-f="dead-log"></div>
         <div class="mx-actions">
           <button class="mx-btn mx-watch" data-act="spectate" data-f="dead-spectate" hidden><b>自由视角观战</b><span>FREE CAM · 对局仍在进行</span></button>
-          <button class="mx-btn mx-primary" data-act="retry"><b>返回房间</b><span>ROOM →</span></button>
-          <button class="mx-btn" data-act="title"><b>主菜单</b><span>TERMINAL</span></button>
+          <button class="mx-btn mx-primary" data-act="lobby"><b>返回大厅</b><span>LOBBY →</span></button>
         </div>
       </div>
     </section>
@@ -192,8 +177,7 @@ function createMenus(context, e) {
         </dl>
         <div class="mx-haul" data-f="won-log"></div>
         <div class="mx-actions">
-          <button class="mx-btn mx-primary" data-act="retry"><b>返回房间</b><span>ROOM →</span></button>
-          <button class="mx-btn" data-act="title"><b>主菜单</b><span>TERMINAL</span></button>
+          <button class="mx-btn mx-primary" data-act="lobby"><b>返回大厅</b><span>LOBBY →</span></button>
         </div>
       </div>
     </section>
@@ -410,8 +394,7 @@ ${CONTROLS_NOTES_HTML}      </div>
       T.setAttribute("aria-selected", String(T.dataset.tab === U));
     for (let T of r(".panel-b")) T.hidden = T.dataset.pane !== U;
   }
-  let title = o('.m-title'),
-    login = o("[data-login]"),
+  let login = o("[data-login]"),
     callsign = o("#mx-callsign"),
     hostkey = o("#mx-hostkey");
   // Opening a room takes a passphrase. What the entrance says about it depends on the deployment
@@ -475,7 +458,7 @@ ${CONTROLS_NOTES_HTML}      </div>
     });
   }
   function H() {
-    if (p === "title" && title.dataset.auth === "out") {
+    if (p === "title") {
       try {
         callsign.focus({ preventScroll: !0 });
       } catch {}
@@ -550,7 +533,6 @@ ${CONTROLS_NOTES_HTML}      </div>
         S();
         s.classList.toggle("open", U !== "none");
         U === "title" ? sector.show() : sector.hide();
-        if (U === "title") q.setProfile(e.profile && e.profile());
         U !== "none"
           ? (g(), setTimeout(H, U === "dead" || U === "won" ? 1500 : 30))
           : document.activeElement &&
@@ -583,30 +565,14 @@ ${CONTROLS_NOTES_HTML}      </div>
       get transitioning() {
         return !!fxRun;
       },
-      // null: logged out, the title shows the login form. Otherwise { name }.
-      setAuth(player, notice = "") {
-        title.dataset.auth = player ? "in" : "out";
-        // Why you are back here (removed from the room, say) goes in a banner over the title, not in the form.
-        let banner = c("login-notice");
-        banner.textContent = player ? "" : notice;
-        banner.hidden = player || !notice;
-        if (!player) {
-          callsign.value = "";
-          hostkey.value = "";
-          c("login-error").textContent = "";
-          pickDoor("player");
-        }
-        p === "title" && setTimeout(H, 30);
-      },
-      setProfile(profile) {
-        if (!profile) return;
-        c("p-name").textContent = profile.name || "玩家";
-        c("p-runner").textContent = profile.runner || "—";
-        c("p-kit").textContent = profile.kit || "";
-        c("p-mate").textContent = profile.squad || "—";
-        c("p-raids").textContent = String(profile.matches || 0);
-        c("p-ext").textContent = String(profile.wins || 0);
-        c("p-kills").textContent = String(profile.kills || 0);
+      resetLogin(notice = "") {
+        const banner = c("login-notice");
+        banner.textContent = notice;
+        banner.hidden = !notice;
+        callsign.value = "";
+        hostkey.value = "";
+        c("login-error").textContent = "";
+        pickDoor("player");
       },
       setPaused({ time = 0, left = 0, teams = 0, total = 0, bounty = "" } = {}) {
         c("pause-time").textContent = O(time);

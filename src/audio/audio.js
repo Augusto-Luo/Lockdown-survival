@@ -1,6 +1,9 @@
 import { createInterfaceClips, INTERFACE_CUES } from "./interface-clips.js";
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
+import { createShotSpace, probeShotSpace } from "./shot-space.js";
+import { createEnemyAudio, machineProfile } from "./enemy-audio.js";
+import { addEntryTexture } from "./enemy-sounds.js";
 import { bindHitFeedback } from "./hit-feedback.js";
 import { WEAPON_SOUND_BY_ID, relationOf, shotSound } from "./combat-sounds.js";
 import { BOOT_CUE, MATCH_SCENES, SCENE_MIX, SCORE_STEMS, sceneMix } from "./score.js";
@@ -96,7 +99,6 @@ var tC = new Set([
   "cue_alarm",
   "cue_mate_down",
   "explosion",
-  "rifle_tail_in",
   "gull_die",
   "hound_die",
   "relay_cut",
@@ -233,7 +235,8 @@ function u_(i, e, t) {
     let pe = e.createBuffer(he.ch.length, he.ch[0].length, he.sr);
     for (let ye = 0; ye < he.ch.length; ye++)
       pe.getChannelData(ye).set(he.ch[ye]);
-    (r.set(te, pe), c++);
+    if (!r.has(te)) c++;
+    r.set(te, pe);
     let ge = a.get(te);
     if (ge) {
       a.delete(te);
@@ -459,9 +462,6 @@ function u_(i, e, t) {
     J = 1,
     oe = 1,
     fe = 0,
-    le = -9,
-    R = -9,
-    tailGain = 0,
     lastWorldHit = -9,
     lastEnemyImpact = -9,
     ae = -9,
@@ -545,13 +545,10 @@ function u_(i, e, t) {
     }
     let Ot = he.jitter != null ? he.jitter : 0.035,
       xn = pi((he.pitch || 1) * (1 + (s() * 2 - 1) * Ot), 0.25, 4);
-    if (
-      (gt.setValueAtTime(
-        (he.gain != null ? he.gain : 1) * (1 - s() * 0.08),
-        it,
-      ),
-      Ue)
-    ) {
+    const volume = (he.gain ?? 1) * (1 - s() * 0.08);
+    gt.setValueAtTime(volume, it);
+    if (Ue) {
+      shotSpace.spatial(De, he.weapon, B > .5, it);
       let Ht = Array.isArray(ke)
         ? {
             x: ke[0],
@@ -569,6 +566,7 @@ function u_(i, e, t) {
       ($t.buffer = ye),
       ($t.playbackRate.value = xn),
       $t.connect(De.g),
+      he.space && shotSpace.reflect($t, he.weapon, volume, he.space, it),
       ($t.onended = () => {
         try {
           $t.disconnect();
@@ -938,20 +936,7 @@ function u_(i, e, t) {
       });
   }
   let Hn = (te) => (te && typeof te.x == "number" ? te : null);
-  function fo(te) {
-    let he = P;
-    (he < 0.95 &&
-      ze("rifle_tail_out", {
-        gain: te * (1 - he),
-        jitter: 0.03,
-      }),
-      he > 0.05 &&
-        ze("rifle_tail_in", {
-          gain: te * he,
-          jitter: 0.03,
-        }),
-      (R = e.currentTime));
-  }
+  const shotSpace = createShotSpace(e, S);
   let ln = (te, he) => {
     n &&
       n.on &&
@@ -964,6 +949,31 @@ function u_(i, e, t) {
       });
   };
   bindHitFeedback(ln, ze, () => e.currentTime);
+  const machines = createEnemyAudio({
+    on: ln, player: () => i.player, play: ze, listener: re, clock: () => e.currentTime,
+    duckCommand() {
+      // Leave other world sounds and the positional attack tell untouched.
+      const now = e.currentTime;
+      const voice = X.world.find(v => v.name === "mech_command" && v.end > now);
+      if (!voice) return;
+      const gain = voice.g.gain, volume = gain.value;
+      gain.setTargetAtTime(volume * .36, now, .009);
+      gain.setTargetAtTime(volume, now + .2, .052);
+    },
+    enabled: () => !ue && o() && (ee === "playing" || ee === "spectating"),
+  });
+  // Optional recording, behind the UI preload. Without Ogg support or while
+  // loading, the same positional calls already work as fully synthetic cues.
+  if (clips) clips.ready.then(async () => {
+    const file = await fetch(`${import.meta.env?.BASE_URL || "./"}audio/zone-entry.ogg`);
+    if (!file.ok) throw new Error(`zone-entry.ogg: ${file.status}`);
+    const zone = await e.decodeAudioData(await file.arrayBuffer());
+    for (const role of ["elite", "boss"]) {
+      const id = `mech_${role}_entry`, rendered = r_(id);
+      addEntryTexture(rendered.ch[0], rendered.sr, zone, role);
+      h(id + "#0", rendered);
+    }
+  }).catch((error) => console.warn("[audio] using synthetic entry cues", error));
   // The charge weapon's coil: one loop whose pitch and level follow the charge.
   let coil = null,
     coilAt = 0;
@@ -972,14 +982,10 @@ function u_(i, e, t) {
       gain: ev.sound?.gain || 1,
       pitch: ev.sound?.pitch || 1,
       jitter: 0.012,
+      weapon: ev.weapon,
+      space: probeShotSpace(i.physics, Hn(ev.origin) || re, i.camera?.matrixWorld?.elements, B > .5),
     });
-    // The reports carry their own early reflections. Keep only a quiet
-    // indoor/outdoor tail underneath, especially for fast automatic fire.
-    tailGain = ev.weapon === "bully" ? 0.14 : ev.weapon === "zeus" ? 0.08 : 0.26;
-    let te = e.currentTime;
-    ((le = te),
-      te - R > 0.28 && fo(tailGain),
-      (J = Math.min(J, 0.55)),
+    ((J = Math.min(J, 0.55)),
       Y > 0.3 && (Y = Math.min(1, Y + 0.015)));
   }),
     ln("weapon:dry", () =>
@@ -1150,8 +1156,14 @@ function u_(i, e, t) {
         (Z = 1));
     }),
     ln("enemy:spawn", (te) => ho(te.enemy)),
+    ln("enemy:shield", ({ enemy, pos, raised }) => {
+      if (!raised) return;
+      if (machineProfile(enemy)?.rank >= 3) machines.sound(enemy, "shield", .84, pos);
+      else ze("telegraph", { pos, gain: .7, pitch: .62, jitter: .02 });
+    }),
     ln("enemy:alert", (te) => {
       Y = Math.max(Y, 0.6);
+      if (machineProfile(te.enemy)) return;
       let he = e.currentTime;
       if (he - ve < 0.12) return;
       ve = he;
@@ -1170,10 +1182,12 @@ function u_(i, e, t) {
       let he = te.type || (te.enemy && te.enemy.type),
         pe = Hn(te.pos) || (te.enemy && Hn(te.enemy.pos)),
         side = relationOf(te.enemy),
-        sound = shotSound(te.weapon || (te.enemy && te.enemy.weaponId), side),
+        weapon = te.weapon || te.enemy?.weaponId,
+        sound = shotSound(weapon, side),
         role = te.enemy && te.enemy.archetype;
       ze(sound || (he === "hound" ? "hound_fire" : "gull_fire"), {
         pos: pe,
+        weapon,
         gain: side === "ally" ? 0.8 : role === "heavy" || role === "boss" ? 1.1 : 0.95,
         pitch: role === "boss" ? 0.84 : role === "heavy" ? 0.9 : role === "scav" ? 1.06 : 1,
         jitter: 0.025,
@@ -1182,6 +1196,10 @@ function u_(i, e, t) {
       side !== "ally" && (Y = Math.min(1, Math.max(Y, 0.6) + 0.05));
     }),
     ln("enemy:step", (te) => {
+      if (machineProfile(te.enemy)) {
+        if (!te.crash) machines.sound(te.enemy, "step", pi(.53 + (te.speed || 0) * .095, .55, 1), te.pos);
+        return;
+      }
       if (te.enemy && te.enemy.human) {
         let side = relationOf(te.enemy),
           pace = pi(0.55 + (+te.speed || 2) * 0.08, 0.5, 0.95);
@@ -1234,6 +1252,10 @@ function u_(i, e, t) {
         pe = te.type || he.type,
         ge = pi(+te.time || 0.55, 0.15, 1.5);
       if (relationOf(he) === "ally") return;
+      if (machineProfile(he)) {
+        Y = Math.max(Y, .6);
+        return;
+      }
       (ze(he.human ? "human_radio" : "telegraph", {
         pos: Hn(te.pos) || Hn(he.pos),
         variant: pe === "hound" ? 1 : 0,
@@ -1246,31 +1268,23 @@ function u_(i, e, t) {
     ln("enemy:melee", (te) => {
       let he = Hn(te.pos) || (te.enemy && Hn(te.enemy.pos)),
         human = te.enemy && te.enemy.human;
-      (ze(human ? "human_step" : "hound_step", {
-        pos: he,
-        gain: 1,
-        pitch: 0.8,
-      }),
-        ze(human ? "impact_concrete" : "impact_metal", {
-          pos: he,
-          gain: 0.9,
-          pitch: 0.7,
-        }),
-        ze("hurt", {
-          gain: 0.6,
-        }));
+      if (machineProfile(te.enemy)) machines.sound(te.enemy, "step", 1.15);
+      else ze(human ? "human_step" : "hound_step", { pos: he, gain: 1, pitch: .8 });
+      ze(human ? "impact_concrete" : "impact_metal", { pos: he, gain: .9, pitch: .7 });
+      ze("hurt", { gain: .6 });
     }),
     ln("enemy:killed", (te) => {
       let he = te.enemy,
         pe = te.type || (he && he.type),
         ge = Hn(te.pos) || (he && Hn(he.pos));
-      (he && Rs(he),
-        ze(he && he.human ? "human_down" : pe === "hound" ? "hound_die" : "gull_die", {
-          pos: ge,
-          gain: 1,
-          pitch: he && he.archetype === "heavy" ? 0.83 : 1,
-          jitter: 0.05,
-        }));
+      if (he) Rs(he);
+      if (machineProfile(he)) return machines.sound(he, "down");
+      ze(he && he.human ? "human_down" : pe === "hound" ? "hound_die" : "gull_die", {
+        pos: ge,
+        gain: 1,
+        pitch: he && he.archetype === "heavy" ? 0.83 : 1,
+        jitter: 0.05,
+      });
     }),
     ln("explosion", (te) => {
       let he = pi(+te.size || 1, 0.3, 3),
@@ -1362,6 +1376,7 @@ function u_(i, e, t) {
     ln("game:state", (te) => {
       let he = ee;
       if (((ee = te.state || ee), ee === "playing" && he !== "paused")) {
+        if (he !== "spectating") machines.reset();
         ((Y = 0), (Z = 0), ya());
         for (let pe of [...pn.keys()]) pe.alive === !1 && Rs(pe);
       }
@@ -1397,7 +1412,9 @@ function u_(i, e, t) {
       te && te.by === "player" && ze("reload_bolt", { gain: 0.5, pitch: 1.6, jitter: 0.02 });
     }),
     ln("throwable:thrown", (te) => {
-      te && te.by === "player" && ze("jump", { gain: 0.55, pitch: 0.75, jitter: 0.04 });
+      if (te.by === "player") return ze("jump", { gain: 0.55, pitch: 0.75, jitter: 0.04 });
+      const boss = i.enemies?.list?.find(unit => unit.archetype === "boss" && unit.hunt?.id === te.by);
+      if (boss) machines.sound(boss, "throw", 1, te.from);
     }),
     ln("player:flashed", (te) => {
       ze("ear_ring", { gain: pi((te && te.seconds) / 3.5, 0.35, 1), jitter: 0.02 });
@@ -1492,8 +1509,8 @@ function u_(i, e, t) {
     )
       return;
     Me();
+    machines.update(i.enemies?.list);
     let Le = e.currentTime;
-    le > R + 0.02 && Le - le > 0.1 && fo(0.9 * tailGain);
     let ke = ee === "playing" || ee === "intro";
     ((fe +=
       ((ue ? 0 : ee === "title" ? 0.6 : ee === "dead" ? 0.7 : 1) - fe) *

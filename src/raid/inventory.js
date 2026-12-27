@@ -5,7 +5,8 @@
 import { itemDef } from "./items.js";
 import { KITS, kitDef } from "./kits.js";
 import { CHARACTERS } from "./characters.js";
-import { addItem, cloneItems } from "./item-stacks.js";
+import { createAmmoStore } from "./ammunition.js";
+import { addItem, cloneItems, roomFor } from "./item-stacks.js";
 
 const BACKPACK_SLOTS = 12;
 
@@ -27,6 +28,7 @@ export function createInventory() {
   return {
     state,
     backpack,
+    ammo: createAmmoStore(backpack),
     loadout: () => state.loadout,
     selectKit: (id) => choose("kit", id, kitDef(id).id === id),
     selectCharacter: (id) => choose("character", id, Boolean(CHARACTERS[id])),
@@ -56,12 +58,30 @@ export function createInventory() {
     resupply(extra = null) {
       if (!inMatch) return;
       for (const item of kitDef(state.loadout.kit).supplies) {
-        const have = backpack.items.find((entry) => entry.id === item.id)?.qty || 0;
+        if (itemDef(item.id).kind === "ammo") continue;
+        const have = backpack.items.reduce((n, entry) => n + (entry.id === item.id ? entry.qty : 0), 0);
         if (have < item.qty) this.loot(item.id, item.qty - have);
       }
       if (extra) this.loot(extra, 1);
     },
+    // Collect what fits, leaving excess rounds and unselected equipment in the container.
+    takeAll(items, filter = null) {
+      let blocked = false, moved = 0;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const entry = items[i];
+        if (filter && !filter(entry)) continue;
+        const qty = Math.min(entry.qty, roomFor(backpack.items, entry, backpack.slots));
+        if (qty && this.lootEntry({ ...entry, qty })) {
+          moved++;
+          entry.qty -= qty;
+        }
+        if (entry.qty) blocked = true;
+        else items.splice(i, 1);
+      }
+      return { moved, blocked };
+    },
     consume(id) {
+      if (itemDef(id)?.kind === "ammo") return false;
       const index = backpack.items.findIndex((entry) => entry.id === id);
       if (index < 0) return false;
       if (--backpack.items[index].qty === 0) backpack.items.splice(index, 1);

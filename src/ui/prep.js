@@ -7,6 +7,7 @@
 // Reads nothing but the room it is given and writes nothing but room actions through `send`:
 // it works the same over the local transport and over a network one. What a player may change is
 // the room's decision (src/net/room.js); this screen only hides what would be refused.
+import { itemIcon } from "./item-icons.js";
 import { itemDef, RARITY, TIER_NAMES } from "../raid/items.js";
 import { carriedLoad, weightEffects, WEIGHT } from "../raid/weight.js";
 import { CHARACTERS } from "../raid/characters.js";
@@ -40,7 +41,7 @@ const GAP = 8; // px between a popover and what is around it
 const RUNNER_NOTES = {
   warden: { code: "WARDEN", role: "生存", skill: "立即恢复 34 点生命。" },
   ghost: { code: "GHOST", role: "侦察", skill: "标记 48 米内的敌人 4 秒。" },
-  quartermaster: { code: "QUARTERMASTER", role: "补给", skill: "为当前武器补充半包备弹。" },
+  quartermaster: { code: "QUARTERMASTER", role: "补给", skill: "向背包补充当前枪械适用的弹药，数量依枪型而定。" },
 };
 // Which body a bot seat shows.
 
@@ -54,7 +55,7 @@ const colourOf = (state, squad) => squadColour(squad.id);
 // A human wears the chosen class, a bot the look of its archetype: both are body styles.
 const lookOf = (id) => (OPERATOR_STYLES[id] ? id : "vanguard");
 
-function weaponStats(id) {
+function weaponStats(id, reserve) {
   const def = ARSENAL.find((entry) => entry.id === id);
   if (!def) return [];
   const pellets = def.pellets || 1;
@@ -62,7 +63,7 @@ function weaponStats(id) {
     { name: "伤害", value: pellets > 1 ? `${def.damage}×${pellets}` : String(def.damage), ratio: (def.damage * pellets) / STAT_MAX.damage },
     { name: "射速", value: `${def.rpm} RPM`, ratio: def.rpm / STAT_MAX.rpm },
     { name: "有效射程", value: `${def.falloff.start} m`, ratio: def.falloff.start / STAT_MAX.range },
-    { name: "弹匣 + 备弹", value: `${def.magSize} + ${kitReserve(def.reserve)} 发`, ratio: def.magSize / STAT_MAX.mag },
+    { name: "弹匣 + 备弹", value: `${def.magSize} + ${reserve} 发`, ratio: def.magSize / STAT_MAX.mag },
     { name: "抵肩", value: `${def.adsTime.toFixed(2)} s`, ratio: 1 - def.adsTime / STAT_MAX.handling },
   ];
 }
@@ -70,7 +71,7 @@ const meters = (bars) => `<dl class="lb-meters">${bars.map((bar) => `<div><dt>${
 const section = (title, code, body, extra = "") => `<section class="lb-sec${extra}"><h3><b>${title}</b><span>${code}</span></h3>${body}</section>`;
 
 // session: { room, me, record, send(action) -> Promise<{ ok, error }> }
-export function createPrepUI(context, { session, onBack, menus }) {
+export function createPrepUI(context, { session, menus }) {
   const root = document.createElement("div");
   root.className = "lb";
   root.hidden = true;
@@ -238,6 +239,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     const mode = MODES.find((entry) => entry.id === state.settings.mode) || MODES[0];
     const colours = stripColours(state);
     patch(rail, railHTML({
+      fullscreen: menus.lobby.fullscreen,
       open: panel,
       colours,
       data: {
@@ -352,29 +354,34 @@ export function createPrepUI(context, { session, onBack, menus }) {
   function kitPanel(player, state) {
     const kit = kitDef(player.kit);
     const ladder = isSkirmish(state); // 3v3 对抗: the squad's rung says which gun, the kit only what else
-    const weapon = itemDef(kit.primary);
+    const primary = ladder ? SKIRMISH.ladder[0] : kit.primary;
+    const weapon = itemDef(primary);
+    const firstReserve = ladder ? kitReserve(ARSENAL.find((gun) => gun.id === primary).reserve) : null;
+    const suppliesFor = (preset) => ladder ? preset.supplies.map((entry) =>
+      itemDef(entry.id).kind === "ammo" ? { id: weapon.ammo, qty: firstReserve } : entry) : preset.supplies;
+    const supplies = suppliesFor(kit);
     const armor = itemDef(kit.armor);
-    const load = carriedLoad({ carry: [kit.primary], armor: kit.armor, bag: kit.supplies });
+    const load = carriedLoad({ carry: [primary], armor: kit.armor, bag: supplies });
     const effects = weightEffects(load.load);
     return `
       <div class="lb-cards" role="listbox" aria-label="装备包">
         ${KITS.map((preset, index) => {
-          const gun = itemDef(preset.primary);
-          const weight = carriedLoad({ carry: [preset.primary], armor: preset.armor, bag: preset.supplies }).load;
+          const gun = ladder ? weapon : itemDef(preset.primary);
+          const weight = carriedLoad({ carry: [ladder ? primary : preset.primary], armor: preset.armor, bag: suppliesFor(preset) }).load;
           return `<button class="lb-card${preset.id === kit.id ? " sel" : ""}" role="option" aria-selected="${preset.id === kit.id}" data-kit="${preset.id}">
             <i>0${index + 1}</i><b>${preset.name}包</b><span>${preset.code} · ${gun.class} · T${gun.tier}</span><em>${weight.toFixed(1)} kg</em><small>${gun.name} · ${itemDef(preset.armor).name}</small></button>`;
         }).join("")}
       </div>
-      ${ladder ? `<p class="lb-note lb-note-hot">3v3 对抗里武器随小队等级发放，从 ${itemDef(SKIRMISH.ladder[0]).name} 起手，一路换到 ${itemDef(SKIRMISH.ladder[SKIRMISH.ladder.length - 1]).name}。装备包在这个模式里只决定护甲和补给，下面这把枪不会带进场。</p>` : ""}
-      ${section(weapon.name, `<i style="color:${RARITY[weapon.rarity].color}">${TIER_NAMES[weapon.tier]}</i> // ${weapon.class}`, meters(weaponStats(kit.primary)))}
+      ${ladder ? `<p class="lb-note lb-note-hot">3v3 对抗里武器随小队等级发放，从 ${itemDef(SKIRMISH.ladder[0]).name} 起手，一路换到 ${itemDef(SKIRMISH.ladder[SKIRMISH.ladder.length - 1]).name}。装备包决定护甲、药品和投掷物。下方显示起手武器和备弹。</p>` : ""}
+      ${section(weapon.name, `<i style="color:${RARITY[weapon.rarity].color}">${TIER_NAMES[weapon.tier]}</i> // ${weapon.class}`, meters(weaponStats(primary, supplies.find((entry) => entry.id === weapon.ammo).qty)))}
       ${section("护甲与负重", "ARMOR · LOAD", `
         <dl class="lb-dl">
-          <div><dt>护甲</dt><dd>${armor.name} · 减伤 ${Math.round(armor.reduction * 100)}% · 耐久 ${armor.durability}</dd></div>
+          <div><dt>护甲</dt><dd>${itemIcon(kit.armor)}${armor.name} · 减伤 ${Math.round(armor.reduction * 100)}% · 耐久 ${armor.durability}</dd></div>
           <div><dt>负重</dt><dd class="lb-load level-${effects.level}"><b class="ax-led">${load.load.toFixed(1)}</b> kg · ${effects.name}${effects.over > 0 ? ` · 移速 −${((1 - effects.speed) * 100).toFixed(1)}%` : ""}<small>${WEIGHT.free} kg 以内不减速</small></dd></div>
         </dl>`)}
-      ${section("随包携带", "SUPPLIES", `<div class="lb-chips">${kit.supplies.map((entry) => `<span>${itemDef(entry.id).name} ×${entry.qty}</span>`).join("")}</div>
-        <p class="lb-note">${kit.description}</p>`)}
-      <p class="lb-note">装备包只有 T1–T2 武器和轻、中甲。T3–T4 武器和重甲要去高危区搜，或从精英小队身上拿；第二把枪只能在战区内拾取。</p>`;
+      ${section("随包携带", "SUPPLIES", `<div class="lb-chips">${supplies.map((entry) => `<span>${itemIcon(entry.id)}${itemDef(entry.id).name} ×${entry.qty}</span>`).join("")}</div>
+        ${ladder ? "" : `<p class="lb-note">${kit.description}</p>`}`)}
+      ${ladder ? "" : `<p class="lb-note">装备包只有 T1–T2 武器和轻、中甲。T3–T4 武器和重甲要去高危区搜，或从精英小队身上拿；第二把枪只能在战区内拾取。</p>`}`;
   }
 
   function seatRow(state, squad, seat, index) {
@@ -463,7 +470,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
       <p class="lb-note">守军对两个阵营都开火。不存档：代号、干员和装备包只在这次打开页面时有效。</p>`;
   }
 
-  // Who you are here, and the two ways out: back to the title, or out of the room altogether.
+  // The identity panel owns the explicit logout action.
   function identityPanel(state, player) {
     const own = ownSquad(state), at = seatOf(state, session.me);
     const record = session.record || { wins: 0, matches: 0, kills: 0 };
@@ -476,7 +483,6 @@ export function createPrepUI(context, { session, onBack, menus }) {
       </dl>
       <p class="lb-note">不存档：代号、配置和战绩只在这次打开页面时有效。代号在进入时确定，要换代号就退出登录再进。</p>
       <div class="lb-rows">
-        <button class="lb-row" data-act="back">${railIcon("back")}<b>回主菜单</b><small>保留代号和座位，准备状态会取消</small></button>
         <button class="lb-row danger" data-act="logout">${railIcon("identity")}<b>退出登录</b><small>离开房间，座位交给 AI，战绩清零</small></button>
       </div>`;
   }
@@ -494,7 +500,6 @@ export function createPrepUI(context, { session, onBack, menus }) {
       <div class="lb-rows">
         ${SYSTEM.map((entry) => `<button class="lb-row" data-nav="${entry.id}">${railIcon(entry.id)}<b>${entry.name}</b><small>${{ settings: "画质、灵敏度、音量、视野", controls: "键位和地图标记", identity: "代号、战绩、退出登录" }[entry.id]}</small></button>`).join("")}
         ${full ? `<button class="lb-row" data-act="fullscreen">${railIcon("full")}<b>${full === "on" ? "退出全屏" : "进入全屏"}</b><small>${full === "on" ? "回到窗口" : "铺满整个屏幕"}</small></button>` : ""}
-        <button class="lb-row" data-act="back">${railIcon("back")}<b>回主菜单</b><small>保留代号和座位</small></button>
       </div>`;
   }
 
@@ -682,8 +687,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
     } else if (what === "ready") {
       cues.cue(player.ready ? "unready" : "ready");
       act({ type: "setReady", ready: !player.ready });
-    } else if (what === "back") api.close();
-    else if (what === "logout") menus.lobby.logout();
+    } else if (what === "logout") menus.lobby.logout();
   });
   // On the window, not the lobby element: the focus may be anywhere, or nowhere.
   window.addEventListener("keydown", (event) => {
@@ -697,7 +701,7 @@ export function createPrepUI(context, { session, onBack, menus }) {
         placing = null;
         render();
       } else if (panel) show(null);
-      else api.close();
+      else show("sys");
       return;
     }
     const digit = /^Digit([1-5])$/.exec(event.code);
@@ -778,12 +782,6 @@ export function createPrepUI(context, { session, onBack, menus }) {
       }
       idle.stop();
       stage.stop();
-    },
-    // `onBack(hide)` leaves when and how the owner likes (behind a transition); it must call hide.
-    close() {
-      if (onBack) return onBack(() => api.hide());
-      api.hide();
-      menus && menus.show("title");
     },
     // The room changed (any client's action): redraw if showing.
     refresh() {
