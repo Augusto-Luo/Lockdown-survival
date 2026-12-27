@@ -29,6 +29,9 @@ function aimedAt(shot, target) {
   return along > 0 && along * along > projected.lengthSq() * 0.93;
 }
 
+const SIGHT_RAYS = 6;
+const HEARD = 70, FELT = 110; // metres: gunfire a squad bot hears, and how far off it can still find whoever hit it
+
 export function chooseTarget(enemy, context, order) {
   if ((context.time?.t ?? enemy.hunt.match.rules.state.time) < (enemy.blindUntil || 0)) return null;
   const { match, id, target, companion } = enemy.hunt;
@@ -56,14 +59,21 @@ export function chooseTarget(enemy, context, order) {
     if (enemy.hunter?.archetype === "vulture" && body.squadId === "lair" && body.hunt.target !== enemy &&
         !match.roster.members(enemy.hunter.team).some(member => member.body !== enemy && member.body.hunt?.target === body)) continue;
     const dist = enemy.pos.distanceToSquared(body.pos);
-    if (dist > enemy.sightRange ** 2) continue;
+    // A squad bot turns to whoever just hit it, and to gunfire in earshot (src/enemies/hunter-bots.js):
+    // neither has to be in front of it, nor inside the distance it watches on its own. Sight still
+    // decides whether it has a target, and the gun's range whether it shoots back.
+    const clock = match.rules.state.time;
+    const felt = enemy.hunter && (enemy.hunt.hurtBy === body && clock - (enemy.hunt.hurtAt ?? -9) < 4 ||
+      enemy.hunt.toldBy === body && clock - (enemy.hunt.toldAt ?? -9) < 3);
+    const loud = enemy.hunter && dist < HEARD ** 2 && clock - ((body === match.player ? match.shot?.time : body.hunt?.firedAt) ?? -9) < 1.5;
+    if (dist > (felt ? Math.max(enemy.sightRange, FELT) : loud ? Math.max(enemy.sightRange, HEARD) : enemy.sightRange) ** 2) continue;
     const dx = body.pos.x - enemy.pos.x, dz = body.pos.z - enemy.pos.z;
     const aiming = companion && match.shot && match.rules.state.time - match.shot.time < 3 && aimedAt(match.shot, body);
     const threatening = body.hunt?.target === (companion ? match.player : enemy) || enemy.alarm?.by === body;
-    if (!aiming && !threatening && body !== target && body !== order && dist > enemy.hearRadius ** 2 &&
+    if (!aiming && !threatening && !felt && !loud && body !== target && body !== order && dist > enemy.hearRadius ** 2 &&
         dx * Math.sin(enemy.yaw) + dz * Math.cos(enemy.yaw) < -0.17 * Math.hypot(dx, dz)) continue;
     let score = dist * (body === target ? 0.72 : 1);
-    if (aiming || threatening || body === order) score *= 0.25;
+    if (aiming || threatening || felt || body === order) score *= 0.25;
     // Against the garrison a squad focuses fire: what a squadmate is already shooting comes first.
     // For the player's bots that counts less than what threatens the player or what they shoot at.
     if (enemy.hunter && !body.hunter && match.roster.members(enemy.hunter.team).some(member =>
@@ -73,7 +83,16 @@ export function chooseTarget(enemy, context, order) {
     candidates.push({ body, score });
   }
   candidates.sort((a, b) => a.score - b.score);
-  return candidates.find(c => eyesClear(context.physics, enemy, c.body))?.body || null;
+  if (!enemy.hunter || candidates.length <= SIGHT_RAYS) return candidates.find(c => eyesClear(context.physics, enemy, c.body))?.body || null;
+  // A squad bot looks often (hunter-bots.js BOT_PACE), so one look is a bounded number of rays:
+  // the two best always, then the rest in turn, a few each look.
+  const hunt = enemy.hunt, rest = candidates.length - 2;
+  for (let i = 0; i < SIGHT_RAYS; i++) {
+    const c = i < 2 ? candidates[i] : candidates[2 + (((hunt.sightTurn || 0) + i - 2) % rest)];
+    if (eyesClear(context.physics, enemy, c.body)) return c.body;
+  }
+  hunt.sightTurn = ((hunt.sightTurn || 0) + SIGHT_RAYS - 2) % rest;
+  return null;
 }
 
 export function resolveDistantShot(enemy, target, rng, baseDamage) {
@@ -125,6 +144,14 @@ function distantGuardRounds(enemy, target) {
   return Math.ceil(enemy.burstCount * 0.55);
 }
 
+// A squad bot against another hunter or a human: the pause between two bursts (seconds: base, spread).
+// It was 1.5–2.9 s for every gun, which read as a bot standing there between shots.
+export const DUEL_PAUSE = Object.freeze({
+  bully: [0.95, 0.75], m77: [0.95, 0.75], twin_tap: [0.95, 0.75], b33: [0.95, 0.75],
+  magnum: [1.15, 0.8], wstr: [1.15, 0.8], longshot: [1.3, 0.8], zeus: [1.6, 0.8],
+});
+const GUARD_PAUSE = [1.5, 1.4];
+
 export function updateVolley(enemy, context, now) {
   if ((context.time?.t ?? now) < (enemy.blindUntil || 0)) return;
   const hunt = enemy.hunt;
@@ -174,7 +201,7 @@ export function updateVolley(enemy, context, now) {
   // Offscreen volleys include time under cover between exposures.
   const interval = hunt.distant
     ? (enemy.hunter ? 7 + rng() * 8 : 17 + rng() * 15)
-    : (pve ? pve.pause + rng() * 0.22 : 1.5 + rng() * 1.4);
+    : (pve ? pve.pause + rng() * 0.22 : (([base, spread]) => base + rng() * spread)(enemy.hunter ? DUEL_PAUSE[weapon] || DUEL_PAUSE.m77 : GUARD_PAUSE));
   // Carry the remaining fraction of a frame between rounds, not a long stall.
   if (pinning && fired && hunt.rounds) {
     const gap = Math.max(0.068, 60 / enemy.issuedWeapon.rpm);

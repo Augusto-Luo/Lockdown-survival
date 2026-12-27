@@ -8,6 +8,8 @@ import { chooseTarget, resolveDistantShot, updateVolley } from "../src/enemies/h
 import { advanceTravel } from "../src/enemies/hunt-navigation.js";
 import { hunterPlan, squadState } from "../src/enemies/hunt-plans.js";
 import { currentTarget } from "../src/combat/combatants.js";
+import { BOT_PACE } from "../src/enemies/hunter-bots.js";
+import { Vector3 } from "../src/vendor/three-r180.js";
 
 const team = (id, start, ...slots) => ({ id, start: { pos: v(start), yaw: 0 },
   members: slots.map((slot, i) => ({ id: slot === "player" ? slot : id + i, slot, name: id + i })) });
@@ -729,4 +731,89 @@ test("the Boss still throws at humans only and follows a frag with a delayed fla
   });
   botsOnly.run(9);
   assert.equal(throws.length, 2);
+});
+
+// (a body is never handed to assert.equal here: a failure would print the whole match)
+// ---- how quickly a squad bot notices and answers (src/enemies/hunter-bots.js BOT_PACE) ----
+
+test("a target lost for a moment and found again keeps the gun up; a new one costs the time to bring it round", async () => {
+  const { context, body, move, run, rules } = await game({}, botTeams);
+  move("hounds0", 0); move("alpha0", 12); move("hounds1", 150); move("hounds2", 154); move("alpha1", 165); move("alpha2", 230);
+  const shooter = body("hounds0"), mark = body("alpha0");
+  run(0.5);
+  assert.ok(shooter.hunt.target === mark, "seen within half a second, from standing with nobody in sight");
+  const sight = context.physics.lineOfSight;
+  context.physics.lineOfSight = () => false; // a pillar between them
+  run(0.5);
+  assert.ok(shooter.hunt.target === null);
+  const due = shooter.hunt.lost.shotAt;
+  context.physics.lineOfSight = sight;
+  run(0.5);
+  assert.ok(shooter.hunt.target === mark);
+  assert.ok(shooter.hunt.shotAt <= Math.max(due, rules.state.time) + 3, "no new wait was put on top of the cadence it had");
+  // gone for longer than the grace, it is a new target again
+  context.physics.lineOfSight = () => false;
+  run(BOT_PACE.regain + 0.8);
+  context.physics.lineOfSight = sight;
+  run(0.5);
+  assert.ok(shooter.hunt.target === mark);
+  assert.ok(shooter.hunt.lost.body === mark);
+});
+
+test("a bot hit from behind turns on whoever did it, and gunfire in earshot makes it look up", async () => {
+  const { context, body, move, run, rules } = await game({}, botTeams);
+  move("hounds0", 0); move("alpha0", -40); move("hounds1", 150); move("hounds2", 154); move("alpha1", 165); move("alpha2", 230);
+  const bot = body("hounds0"), rival = body("alpha0");
+  bot.yaw = Math.PI / 2; // facing +X: the rival is 40 m behind it
+  bot.hunt.thinkAt = bot.hunt.beatAt = rules.state.time + 30;
+  rival.hunt.thinkAt = rival.hunt.beatAt = rules.state.time + 30;
+  run(0.3);
+  assert.ok(bot.hunt.target === null, "nothing has happened: it is not looking that way");
+  const before = bot.hunt.thinkAt;
+  bot.damage(5, bot.pos.clone(), new Vector3(1, 0, 0), "body", rival);
+  assert.ok(bot.hunt.thinkAt < rules.state.time + 0.2 && bot.hunt.thinkAt < before, "the hit wakes it");
+  run(0.25);
+  assert.ok(bot.hunt.target === rival, "and it has turned on the one who hit it");
+
+  // gunfire: a rival shoots somebody else, 40 m behind a bot with nobody in sight
+  const other = body("hounds1"), shooter = body("alpha1");
+  move("hounds1", 300); move("alpha1", 260);
+  other.yaw = Math.PI / 2;
+  other.hunt.target = null;
+  other.hunt.thinkAt = other.hunt.beatAt = rules.state.time + 30;
+  shooter.hunt.thinkAt = shooter.hunt.beatAt = rules.state.time + 30;
+  context.events.emit("enemy:fire", { enemy: shooter, pos: shooter.pos.clone(), dir: new Vector3(0, 0, 1), type: "hound" });
+  assert.ok(other.hunt.thinkAt < rules.state.time + 0.4, "the shot is heard");
+  const woke = other.hunt.thinkAt;
+  other.hunt.thinkAt = rules.state.time + 30;
+  context.events.emit("enemy:fire", { enemy: shooter, pos: shooter.pos.clone(), dir: new Vector3(0, 0, 1), type: "hound" });
+  assert.equal(other.hunt.thinkAt, rules.state.time + 30, "one wake per burst of fire, not one per round");
+  other.hunt.thinkAt = woke;
+  run(0.5);
+  assert.ok(other.hunt.target === shooter, "and whoever fired is noticed, wherever the bot was facing");
+});
+
+test("a bot somebody is on does not stand still with a syringe", async () => {
+  const { body, move, run, rules, context } = await game();
+  move("hounds0", -95); move("hounds1", -90, 6); move("hounds2", -88, -6); move("player", 300); move("alpha1", 310); move("alpha2", 306);
+  const point = body("hounds0");
+  point.hp = point.maxHp * 0.5;
+  const doses = point.medical.length;
+  assert.ok(doses > 0);
+  run(1);
+  assert.ok(point.hunt.healUntil > rules.state.time, "left alone it starts on its medicine");
+  // a human's sight comes onto it, 40 m off with nothing in between
+  move("player", -55);
+  context.player.yaw = Math.PI / 2; // looking down -X, at the bot
+  context.player.pitch = 0;
+  point.hunt.thinkAt = point.hunt.beatAt = rules.state.time + 30; // (so that only the sight on it can be what stops the medicine)
+  run(0.1);
+  assert.equal(point.hunt.healUntil, null, "the medicine is dropped");
+  assert.ok(point.hunt.thinkAt < rules.state.time + 0.2, "and it thinks at once");
+  assert.equal(point.medical.length, doses, "nothing was used");
+  // looked away: it goes back to it
+  context.player.yaw = -Math.PI / 2;
+  move("player", 300);
+  run(8);
+  assert.ok(point.medical.length < doses, `left alone again it heals (${point.hp})`);
 });

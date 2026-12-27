@@ -113,7 +113,9 @@ export function movementStalled(enemy, dt, trying) {
     return false;
   }
   enemy.stuckT += dt;
-  if (enemy.stuckT < 0.95) return false;
+  // A squad bot gives a blocked step 0.6 s before it asks for another path, and the same again
+  // before it steps aside (drone.js): 1.2 s where the garrison's 1.9 s left it leaning on a crate.
+  if (enemy.stuckT < (enemy.hunter ? 0.6 : 0.95)) return false;
   enemy.stuckT = 0;
   enemy.stalls++;
   return true;

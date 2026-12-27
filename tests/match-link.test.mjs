@@ -192,7 +192,9 @@ test("only the host thinks for the bots and the garrison; the guests are shown w
     run(0.05);
   }
   assert.ok(apart(h.body("alpha-2").pos, start["alpha-2"]) > 5, "the companion followed");
-  run(0.6);
+  // Long enough for a companion that set off as the human stopped to arrive: a guest shows a
+  // walking bot a snapshot behind (about 0.6 m at a run), a standing one where it stands.
+  run(1.6);
   for (const guest of [g, k]) {
     assert.deepEqual(guest.bots.update(0.05), {}, "a guest's bots want nothing");
     for (const id of Object.keys(start)) {

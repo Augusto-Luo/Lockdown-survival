@@ -348,6 +348,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           damage: hit.damage,
           absorbed: hit.absorbed,
           armorDurability: m.armorDurability,
+          by: attacker || s.player, // whose shot (src/enemies/hunter-bots.js turns the bot to them)
         });
         if (C) {
           let j = Math.cos(m.yaw),

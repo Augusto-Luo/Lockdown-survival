@@ -2,9 +2,33 @@ import { Vector3 } from "../vendor/three-r180.js";
 import { BOUNTY } from "../match/bounty-config.js";
 import { GARRISON } from "../match/teams.js";
 import { armHunter, deployHunt, deployHunter, resupplyHunter } from "./hunt-deployment.js";
-import { chooseTarget, needsDetail, updateVolley } from "./hunt-perception.js";
+import { chooseTarget, eyesClear, needsDetail, updateVolley } from "./hunt-perception.js";
 import { squadState, hunterPlan, guardPlan } from "./hunt-plans.js";
 import { behindGates } from "../match/gates.js";
+
+// How quickly a squad bot notices and answers. The garrison is not in this: its own brain runs
+// every frame (src/enemies/drone.js) and only its target choice waits on the beat below.
+export const BOT_PACE = Object.freeze({
+  engaged: [0.21, 0.1],  // think again this often with a target in a detailed fight (seconds: base, spread)
+  idle: [0.24, 0.12],    // …and with none, near a human (was 0.45–0.7: most of a second to notice anybody)
+  coarse: [0.45, 0.25],  // far from every human, and the garrison's target choice
+  // Looking is cheap and planning is not (a route, cover, the squad's state: up to milliseconds).
+  // Near a human a squad bot looks on the beats above and plans on these, or at once when its
+  // target changes, a frag lands by it or something wakes it. That is what holds the frame budget.
+  plan: [0.34, 0.16], planIdle: [0.45, 0.25],
+  acquire: [0.25, 0.3],  // a new target: this long before the first tell (was 0.4–0.8)
+  regain: 1.2,           // a target lost for less than this and found again is not a new one: the aim is kept
+  regainShot: 0.12,
+  wake: [0.06, 0.1],     // hit, or a squadmate hit beside it: think this soon…
+  hear: [0.15, 0.2],     // …and this soon after gunfire within earshot with nobody in sight
+  hearRange: 70,
+  wakeEvery: 0.8,        // one wake by gunfire per bot in this long (the P95 budget: tests/bounty-match.test.mjs)
+  nearby: 30,            // squadmates this close to one that is hit are told
+  threat: 3,             // hit in the last this many seconds: no medicine, no patching
+  aimedRange: 70, aimedCos: Math.cos(7 * Math.PI / 180), // a human's sight this close to it counts too
+});
+const beat = ([base, spread], rng) => base + rng() * spread;
+const sightLine = new Vector3(), toBot = new Vector3();
 
 export function createHunterBots(context) {
   const { enemies, events } = context;
@@ -175,7 +199,9 @@ export function createHunterBots(context) {
     const hunt = enemy.hunt, now = match.rules.state.time;
     const team = teamsById.get(enemy.hunter?.team);
     if (team?.report?.until <= now) team.report = null;
+    const early = hunt.thinkAt < (hunt.beatAt ?? 0) - 1e-6; // something pulled this think forward
     const target = chooseTarget(enemy, context, enemy.squadTarget);
+    const changed = target !== hunt.target;
     if (enemy.hunter && target && context.throwables && enemy.grenades) throwAt(enemy, target, now);
     if (enemy.archetype === "boss" && context.throwables) bossThrow(enemy, target, now);
     // Rival hunters the team has seen, for picking a way up out of the bunker (hunt-plans.js).
@@ -184,12 +210,19 @@ export function createHunterBots(context) {
       if (rival) (team.seen ??= new Map()).set(target.hunt?.id || "player", { pos: target.pos.clone(), time: now });
     }
     if (target !== hunt.target) {
+      // A target that slipped out of sight for a moment (a pillar, a doorway, one bad ray) and is
+      // back is the same fight: the gun stays up and the cadence carries on. Only somebody new
+      // costs the time it takes to bring the gun onto them.
+      const lost = hunt.lost;
+      const again = Boolean(target && enemy.hunter && lost?.body === target && now - lost.at < BOT_PACE.regain);
+      if (hunt.target && !target) hunt.lost = { body: hunt.target, at: now, shotAt: hunt.shotAt };
       enemy.dropTarget();
       hunt.target = target;
       hunt.bound = null;
       hunt.rounds = 0;
       hunt.winding = false;
-      hunt.shotAt = Math.max(hunt.shotAt, now + 0.4 + match.rng() * 0.4);
+      if (again) hunt.shotAt = Math.max(lost.shotAt, now + BOT_PACE.regainShot);
+      else hunt.shotAt = Math.max(hunt.shotAt, now + (enemy.hunter ? beat(BOT_PACE.acquire, match.rng) : 0.4 + match.rng() * 0.4));
     }
     const distant = !needsDetail(context, enemy);
     // A simulated off-screen volley includes several seconds spent out of
@@ -212,12 +245,20 @@ export function createHunterBots(context) {
         enemy.modeT = enemy.searchTime;
       }
     }
+    const near = Boolean(enemy.hunter) && !hunt.distant;
+    const frag = enemy.hunter && fragNear(enemy);
+    if (near && !changed && !early && !frag && now < (hunt.planAt ?? 0)) {
+      hunt.thinkAt = hunt.beatAt = now + beat(target ? BOT_PACE.engaged : BOT_PACE.idle, match.rng);
+      return; // it looked; the plan it has stands
+    }
+    // (the look after a new target plans as well: the first plan of a fight is made before the
+    // other side has answered, the second is the one that steps out of its fire)
+    hunt.planAt = near && !changed ? now + beat(target ? BOT_PACE.plan : BOT_PACE.planIdle, match.rng) : 0;
     if (team && team.decidedAt !== now) {
       team.state = squadState(team, match);
       team.decidedAt = now;
     }
     Object.assign(hunt, team ? hunterPlan(enemy, team, team.state) : guardPlan(enemy));
-    const frag = enemy.hunter && fragNear(enemy);
     if (frag) Object.assign(hunt, dodge(enemy, frag));
     const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
     const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
@@ -226,7 +267,48 @@ export function createHunterBots(context) {
     if (match.arena) { if (hunt.destination && !match.arena.contains(hunt.destination)) hunt.destination = null; }
     else if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.companion && behindGates(gates, match.player?.pos))) ||
         (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
-    hunt.thinkAt = now + (target && enemy.hunter && !hunt.distant ? 0.21 + match.rng() * 0.1 : 0.45 + match.rng() * 0.25);
+    hunt.thinkAt = hunt.beatAt = now + beat(!near ? BOT_PACE.coarse : target ? BOT_PACE.engaged : BOT_PACE.idle, match.rng);
+  }
+
+  // Something happened to a squad bot: it thinks again `pace` from now instead of on its beat.
+  function wake(body, now, pace) {
+    const hunt = body.hunt;
+    if (!body.hunter || !body.alive || body.downed || body.remote || hunt.match !== match) return false;
+    hunt.thinkAt = Math.min(hunt.thinkAt, now + beat(pace, match.rng));
+    hunt.planAt = 0; // and plans, whatever its plan beat says
+    return true;
+  }
+
+  // Shots near a squad bot that has nobody in sight: it looks up (chooseTarget then counts whoever
+  // fired as noticed, wherever the bot was facing). At most once in `wakeEvery` per bot.
+  function heard(shooterId, origin, now) {
+    for (const { body } of units) {
+      const hunt = body.hunt;
+      if (!body.hunter || hunt.target || now - (hunt.heardAt ?? -9) < BOT_PACE.wakeEvery) continue;
+      if (body.pos.distanceToSquared(origin) > BOT_PACE.hearRange ** 2 || !match.roster.hostile(shooterId, hunt.id)) continue;
+      if (wake(body, now, BOT_PACE.hear)) hunt.heardAt = now;
+    }
+  }
+
+  // Is somebody on this bot right now? Then it does not stand still with a syringe: it was hit a
+  // moment ago, a burst at it has been called, a rival still up has it as its target, or a human's
+  // sight is on it with nothing in between.
+  function threatened(body, now) {
+    const hunt = body.hunt;
+    if (now - (hunt.hurtAt ?? -9) < BOT_PACE.threat || now < (hunt.threatUntil || 0)) return true;
+    for (const other of match.roster.list) {
+      const rival = other.body;
+      if (rival === body || !rival?.alive || rival.downed || rival.hunt?.target !== body) continue;
+      if (match.roster.hostile(other.id, hunt.id) && rival.pos.distanceToSquared(body.pos) < BOT_PACE.aimedRange ** 2) return true;
+    }
+    const player = match.player;
+    if (!player?.alive || !match.roster.hostile("player", hunt.id)) return false;
+    toBot.copy(body.pos).setY(body.pos.y + 1.2).sub(player.eye || player.pos);
+    const far = toBot.length();
+    if (far > BOT_PACE.aimedRange || far < 0.01) return false;
+    const pitch = player.pitch || 0, yaw = player.yaw || 0;
+    sightLine.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    return toBot.dot(sightLine) > far * BOT_PACE.aimedCos && eyesClear(match.physics, body, player);
   }
 
   function update(dt) {
@@ -262,7 +344,13 @@ export function createHunterBots(context) {
       if (now >= hunt.thinkAt) replan(body);
       // Out of the fight: heal, then patch the vest. Pulled back on purpose, a bot tops up sooner.
       const mending = hunt.plan === "regroup" || hunt.plan === "retreat";
-      if (body.hunter && body.medical?.length && body.hp < body.maxHp * (mending ? 0.85 : 0.65) && !hunt.target) {
+      // (somebody on it: no medicine and no patching, and what was started is dropped)
+      const wantsCare = body.hunter && !hunt.target && (
+        body.medical?.length && body.hp < body.maxHp * (mending ? 0.85 : 0.65) ||
+        body.repairs > 0 && body.maxArmor > 0 && body.armorDurability < body.maxArmor * (mending ? 0.7 : 0.5));
+      const exposed = wantsCare && threatened(body, now);
+      if (exposed && (hunt.healUntil || hunt.repairUntil)) wake(body, now, BOT_PACE.wake);
+      if (!exposed && body.hunter && body.medical?.length && body.hp < body.maxHp * (mending ? 0.85 : 0.65) && !hunt.target) {
         const medicine = body.medical[0];
         hunt.healUntil ??= now + (medicine === "medkit" ? 3 : 1.6) * (1 + rules.perkValue(id, "handling"));
         if (now >= hunt.healUntil) {
@@ -274,7 +362,7 @@ export function createHunterBots(context) {
           continue;
         }
       } else hunt.healUntil = null;
-      if (body.hunter && body.repairs > 0 && body.maxArmor > 0 && !hunt.target &&
+      if (!exposed && body.hunter && body.repairs > 0 && body.maxArmor > 0 && !hunt.target &&
           body.armorDurability < body.maxArmor * (mending ? 0.7 : 0.5)) {
         hunt.repairUntil ??= now + 2.5 * (1 + rules.perkValue(id, "handling"));
         if (now >= hunt.repairUntil) {
@@ -301,11 +389,36 @@ export function createHunterBots(context) {
         hunt.match !== match || hunt.target !== enemy || hunt.distant) return;
     const now = match.rules.state.time;
     hunt.threatUntil = now + 0.85;
+    hunt.planAt = 0; // the step out of the burst is a plan (hunt-evasion.js): not on the next look only
     hunt.thinkAt = Math.min(hunt.thinkAt, now + 0.12 + match.rng() * 0.09);
   });
   events.on("weapon:fire", shot => {
-    if (match?.player && shot?.dir) match.shot = { origin: (shot.origin || match.player.eye).clone(),
-      dir: shot.dir.clone(), time: match.rules.state.time };
+    if (!match?.player || !shot?.dir || match.remote) return;
+    match.shot = { origin: (shot.origin || match.player.eye).clone(), dir: shot.dir.clone(), time: match.rules.state.time };
+    if (!match.rules.state.over) heard("player", match.shot.origin, match.shot.time);
+  });
+  // Another body's shot: whoever fired is heard for a moment (chooseTarget), and bots in earshot look up.
+  events.on("enemy:fire", ({ enemy, pos }) => {
+    const hunt = enemy?.hunt;
+    if (!match || match.remote || hunt?.match !== match || match.rules.state.over) return;
+    const now = match.rules.state.time;
+    hunt.firedAt = now;
+    heard(hunt.id, pos || enemy.pos, now);
+  });
+  // A squad bot is hit: it thinks at once and remembers who did it; squadmates beside it are told.
+  events.on("enemy:hit", ({ enemy, by, remote }) => {
+    const hunt = enemy?.hunt;
+    if (!match || match.remote || remote || !enemy.hunter || hunt?.match !== match || match.rules.state.over) return;
+    const now = match.rules.state.time;
+    hunt.hurtAt = now;
+    if (by && by !== enemy) hunt.hurtBy = by;
+    wake(enemy, now, BOT_PACE.wake);
+    for (const member of match.roster.members(enemy.hunter.team)) {
+      const mate = member.body;
+      if (mate === enemy || !mate?.hunter || mate.hunt.target || mate.pos.distanceToSquared(enemy.pos) > BOT_PACE.nearby ** 2) continue;
+      if (by && by !== mate) Object.assign(mate.hunt, { toldBy: by, toldAt: now }); // told who; not itself under fire
+      wake(mate, now, BOT_PACE.hear);
+    }
   });
   // A frag in the air: the squad bots it will land on think again at once instead of on their beat.
   events.on("throwable:thrown", ({ kind, by, aim }) => {
@@ -316,6 +429,7 @@ export function createHunterBots(context) {
       const hunt = body.hunt;
       if (!body.hunter || !body.alive || body.downed || body.remote || !match.roster.hostile(by, hunt.id)) continue;
       if (body.pos.distanceToSquared(aim) >= tune.radius ** 2) continue;
+      hunt.planAt = 0;
       hunt.thinkAt = Math.min(hunt.thinkAt, now + tune.react[0] + match.rng() * (tune.react[1] - tune.react[0]));
     }
   });
@@ -331,13 +445,20 @@ export function createHunterBots(context) {
   events.on("bounty:event", event => {
     if (!match) return;
     const unit = match.roster.get(event.id)?.body;
+    if ((event.type === "hunter:downed" || event.type === "hunter:dead") && !match.remote) {
+      // one of the squad is out of the fight, or the one a bot was shooting at is: no waiting for the beat
+      const victim = match.roster.get(event.id), now = match.rules.state.time;
+      for (const { body, team } of units) {
+        if (body !== victim?.body && (team === victim?.team || body.hunt?.target === victim?.body)) wake(body, now, BOT_PACE.hear);
+      }
+    }
     if (event.type === "hunter:downed") {
       if (unit?.hunter) unit.setDowned(true);
       if (event.id === "player") match.playerDownAt = match.rules.state.time;
     } else if (event.type === "hunter:revived" && unit?.hunter) {
       unit.setDowned(false);
       unit.hp = event.health;
-      unit.hunt.thinkAt = 0;
+      unit.hunt.thinkAt = unit.hunt.planAt = 0;
     } else if (event.type === "hunter:dead" && unit?.hunter) {
       unit.die(event.cause === "bleed" ? "bleed" : event.cause === "player" ? "player" : "bot",
         event.cause === "bleed" ? null : unit.hunt.attacker);
