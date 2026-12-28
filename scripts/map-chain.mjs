@@ -3,6 +3,7 @@
 //   npm run map:region -- tower                 a look at one place, in about two minutes
 //   npm run map:region -- tower --pass relay_works.py   the same with an art pass applied first
 //   npm run map:region -- tower --look          looks only, about a minute: no collision audit, no nav mesh
+//   npm run map:region -- walls --look          the folded walls: fold_works.py on the last folded blend
 //   npm run map:full                            the whole map, into public/campus
 //   npm run map:full -- --pass relay_works.py   run the pass and save it to the styled blend first
 //
@@ -25,6 +26,7 @@ const REGIONS = {
   tower: [-6, -40, 124, 112], // E2 relay works: the 3v3 arena's fence and about 20 m of street round it
   west: [-110, -40, 24, 112], // B09, B11 and the array yard's south half
   station: [-20, -120, 80, -30], // the research station and the north yard
+  walls: [-140, -222, 5, 120], // the folded campus (fold_works.py on the last lockdown-fold.blend) and the ground before it
 };
 const BLENDER = process.env.BLENDER || "/Applications/Blender.app/Contents/MacOS/Blender";
 const PYTHON = process.env.BLENDER_PYTHON || "/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13";
@@ -50,6 +52,9 @@ delete env.LOCKDOWN_REGION;
 delete env.LOCKDOWN_RUNTIME_DIR;
 if (folder) { mkdirSync(folder, { recursive: true }); env.LOCKDOWN_RUNTIME_DIR = folder; }
 if (box) env.LOCKDOWN_REGION = box.join(",");
+
+const onWalls = region === "walls"; // the only region that exists after folding, so it starts from that blend
+if (onWalls && !passes.length) passes.push(resolve(repo, "tools/map/fold_works.py"));
 
 const T0 = Date.now();
 const clock = (since) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
@@ -84,7 +89,7 @@ const after = [
     node("nav", "bake-nav.mjs").then(() => node("diet", "diet-map.mjs"))])],
 ];
 const steps = box
-  ? [["export", () => blender("export", styled, [...(passes.length ? [tool("in_memory.py")] : []), ...passes, tool("export_runtime.py")])],
+  ? [["export", () => blender("export", onWalls ? folded : styled, [...(passes.length ? [tool("in_memory.py")] : []), ...passes, tool("export_runtime.py")])],
     ...(lookOnly ? [after[0], ["diet", () => node("diet", "diet-map.mjs")]] : after)]
   : [
     ["pass", async () => { for (const pass of passes) await blender(pass.split("/").pop(), styled, [pass]); }],

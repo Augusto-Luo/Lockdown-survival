@@ -451,6 +451,8 @@ def run():
 
 if __name__ == "__main__":
     run()
+    import fold_works
+    fold_works.run()     # the walls' own look: what was folded up is hidden and drawn again at about a hundredth of the triangles
     _args = script_args()
     _out = _args[_args.index("--out") + 1] if "--out" in _args else str(FOLD_BLEND)
     bpy.ops.wm.save_as_mainfile(filepath=_out, compress=False)

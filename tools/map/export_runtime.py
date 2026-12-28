@@ -210,7 +210,8 @@ for obj in candidates(bpy.context.scene):
     x0, z0, x1, z1 = obj.get("lockdown_play_ref", (lo[0], lo[2], hi[0], hi[2]))
     cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
     # ground_level.py: the level sheet banks down a few metres outside the ring; its pieces are play ground
-    play = stadium or in_play(cx, cz) or obj.name.startswith("GL_")
+    # (what fold.py stood up is scenery wherever it leans: big cells, no part in the play area's batches)
+    play = (stadium or in_play(cx, cz) or obj.name.startswith("GL_")) and not obj.get("lockdown_fold")
     touches = play or any(in_play(x, z) for x, z in ((x0, z0), (x0, z1), (x1, z0), (x1, z1)))
     if is_tree(obj):
         trees[obj.data.name].append(obj)
