@@ -60,9 +60,9 @@ test('every exported shelter volume reaches the rain shader, including the final
 
 test('the actual upper deck shelters its underside while its top and open courtyard remain exposed', t => {
   const { weather } = setup(t);
-  const deck = map.shelters.filter(shelter => /UpperDeck_R05_/.test(shelter.id));
+  const deck = map.shelters.filter(shelter => /UpperDeck_R05_|YW_环廊_/.test(shelter.id));
   assert.equal(deck.length, 10);
-  for (const shelter of deck.filter(shelter => /连廊_平台|转接梯顶_平台|北环廊接驳_平台/.test(shelter.id))) {
+  for (const shelter of deck.filter(shelter => /环廊_\d|转接梯顶_平台|北环廊接驳_平台/.test(shelter.id))) {
     const x = (shelter.min[0] + shelter.max[0]) / 2;
     const z = (shelter.min[2] + shelter.max[2]) / 2;
     assert.equal(weather.exposureAt(x, z, 8), 0, `under ${shelter.id}`);

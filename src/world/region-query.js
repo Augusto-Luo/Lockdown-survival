@@ -40,7 +40,7 @@ export function nearestSite(x, z, range = 18) {
   return best;
 }
 
-// The eight shafts and the corridors at their feet stand outside the hall's outline. For a label
+// The four shafts and the corridors at their feet stand outside the hall's outline. For a label
 // they belong to the bunker once below the first landings (east -3.6 m, the west terrace -2.7 m);
 // zoneAt keeps the hall's own outline, which the match rules use.
 const SHAFT_MARGIN = 12,

@@ -28,10 +28,10 @@ test("official campus arena has clear insertion, bunker door, hall and loot posi
   assert.equal(map.shelters.length, map.build.shelters);
   assert.ok(playerStarts.length >= 12);
   assert.ok(lootPoints.length >= 30 && lootPoints.length <= 40);
-  // eight bunker gates: the east four on the -1 landing of their shafts (street door and first
-  // flight open), the west four in the cliff doors at terrace level; each with the frame its leaf
+  // four bunker gates: the east two on the -1 landing of their shafts (street door and first
+  // flight open), the west two in the cliff doors at terrace level; each with the frame its leaf
   // closes and a terminal in front of it
-  assert.deepEqual(gates.map((gate) => gate.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
+  assert.deepEqual(gates.map((gate) => gate.id), ["UG01", "UG04", "WG02", "WG03"]);
   for (const gate of gates) {
     if (gate.side === "east") assert.ok(gate.pos.y < -3.2 && gate.pos.y > BOUNTY.gate.belowY && !gate.behind, gate.id);
     else assert.ok(gate.pos.y > -3.2 && gate.pos.y < -2 && gate.behind, `${gate.id} on the terrace, with its passage behind`);

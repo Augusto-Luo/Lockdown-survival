@@ -1,4 +1,6 @@
 import { behindGates } from "../match/gates.js";
+import { ROPE_SECONDS, ropeStep } from "../world/ropes.js";
+
 // Hunters travel without body collision, and squadmates bound for the same place share a route: the
 // one behind falls back a little instead of walking inside the one ahead.
 function trafficSpeed(enemy, speed) {
@@ -92,6 +94,16 @@ export function advanceTravel(enemy, nav, budget, now, dt, speed) {
   let left = pace * dt;
   while (enemy.path && left > 0) {
     const waypoint = enemy.path[enemy.wp], distance = enemy.pos.distanceTo(waypoint);
+    // A rope: held still for as long as it takes, then at its other end.
+    if (ropeStep(enemy.pos, waypoint)) {
+      bot.rope = (bot.rope || 0) + dt;
+      if (bot.rope < ROPE_SECONDS) return;
+      bot.rope = 0;
+      enemy.pos.copy(waypoint);
+      (bot.footing ??= waypoint.clone()).copy(waypoint);
+      if (++enemy.wp >= enemy.path.length) enemy.path = null;
+      return;
+    }
     const step = Math.min(left, distance);
     if (distance > 0.001) {
       enemy.moveYaw = Math.atan2(waypoint.x - enemy.pos.x, waypoint.z - enemy.pos.z);

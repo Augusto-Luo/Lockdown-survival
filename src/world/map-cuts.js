@@ -5,32 +5,9 @@
 // The list is applied at load, so a fresh map export needs nothing redone.
 import { BufferAttribute } from "../vendor/three-r180.js";
 
-// The four bunker stairs (UG01-04) are copies of one another, this far apart in x and z.
-const SHAFT_STEP = [-5.688, -24];
-const END_WALL = [0.23, 0, 0.973]; // faces up the first flight
-const HALL_WALL = [0.973, 0, -0.23]; // the hall's east wall, facing the hall
-const SLAB_UNDERSIDE = [0, -1, 0];
-const perShaft = (why, min, max, normal) => [0, 1, 2, 3].map((n) => ({
-  why: `UG0${n + 1}: ${why}`,
-  min: [min[0] + n * SHAFT_STEP[0], min[1], min[2] + n * SHAFT_STEP[1]],
-  max: [max[0] + n * SHAFT_STEP[0], max[1], max[2] + n * SHAFT_STEP[1]],
-  normal,
-  minDot: 0.95,
-}));
-
-export const MAP_CUTS = [
-  // One-sided end wall of the old stair, standing on the -3.6 m landing the route now crosses.
-  // The strip above head height stays as a lintel.
-  ...perShaft("end wall across the first landing", [-35.4, -4.7, -3.7], [-31.3, -1, -2.2], END_WALL),
-  // The paint band along the hall's east wall runs unbroken over the corridor openings.
-  ...perShaft("paint band across the corridor mouth", [-38.6, -13.65, -0.45], [-36.3, -11.15, 2.65], HALL_WALL),
-  // The underside of the ground slab, 5 m down, has no opening where the second flight goes
-  // through it: a ceiling that rises out of the steps as one walks down. Three boxes follow the
-  // flight, which runs 13 degrees off the z axis.
-  ...perShaft("ground slab across the second flight", [-31.05, -5.1, -2.0], [-29.0, -4.9, -0.1], SLAB_UNDERSIDE),
-  ...perShaft("ground slab across the second flight", [-30.6, -5.1, -0.1], [-28.5, -4.9, 1.8], SLAB_UNDERSIDE),
-  ...perShaft("ground slab across the second flight", [-30.1, -5.1, 1.8], [-27.75, -4.9, 3.8], SLAB_UNDERSIDE),
-];
+// { why, min, max, normal, minDot }: a box, and which way a surface faces to be cut by it. Empty now:
+// the bunker stairs that needed it were rebuilt (tools/map/shaft_works.py).
+export const MAP_CUTS = [];
 
 // Keeps the part of a convex polygon where sign * (v[axis] - value) >= 0. Vertices are plain arrays;
 // everything after x, y, z rides along and is interpolated.

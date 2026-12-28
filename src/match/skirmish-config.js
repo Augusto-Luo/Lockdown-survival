@@ -30,10 +30,10 @@ export const SKIRMISH = {
   gifts: ["frag", "flashbang"],
 
   // Arenas. `ring`: [x, z] corners, a convex polygon (the fence slides bodies along its edges).
-  // The bunker has no ring: its walls and the eight shut gates are the limit. Nobody's spawn is
+  // The bunker has no ring: its walls and the four shut gates are the limit. Nobody's spawn is
   // written down here: they are read off the level at run time (src/raid/skirmish-arena.js).
   arenas: {
-    bunker: { id: "bunker", name: "地下掩体", code: "BUNKER HALL", line: "地下大厅 · 八道闸门全程封闭" },
+    bunker: { id: "bunker", name: "地下掩体", code: "BUNKER HALL", line: "地下大厅 · 四道闸门全程封闭" },
     tower: {
       id: "tower", name: "中继塔工地", code: "RELAY WORKS", line: "二教围院 · 中继塔 · 脚手架平台",
       // The relay tower (E2, at about x 51, z 30) and the three wings that stand round its court:

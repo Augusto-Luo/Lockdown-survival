@@ -206,7 +206,7 @@ export function createBountyHud(context) {
         g.fillText(elite.perk, px(elite.pos.x), y + r + 22);
       }
     }
-    // the eight bunker doors: amber while sealed, blinking red while they open, lime once open
+    // the four bunker doors: amber while sealed, blinking red while they open, lime once open
     for (const door of view.gates || []) {
       const opening = view.gateState === "opening";
       const colour = view.gateState === "open" ? LIME : opening && pulse % 0.5 < 0.25 ? RED : AMBER;

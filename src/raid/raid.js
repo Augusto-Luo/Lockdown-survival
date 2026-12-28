@@ -44,6 +44,7 @@ import { ARSENAL } from "../weapons/arsenal.js";
 import { insertSquad } from "../enemies/hunt-deployment.js";
 import { openArena, closeArena, skirmishSites } from "./skirmish-arena.js";
 import { createArenaFence } from "./arena-fence.js";
+import { ROPE, ropeAt } from "../world/ropes.js";
 
 const TUNE = {
   searchSeconds: 1.8,
@@ -940,10 +941,10 @@ function createRaidFlow(context, front) {
       raid.gateOurs = true;
     } else if (type === "gate:opening") {
       hud.warn("地下闸门开启中");
-      hud.radio(raid.gateOurs ? `密钥已插入。${payload.seconds} 秒后八道闸门同时打开，全图都听得到警报` : `有队伍插入了密钥。${payload.seconds} 秒后八道地堡闸门同时打开`, 7);
+      hud.radio(raid.gateOurs ? `密钥已插入。${payload.seconds} 秒后四道闸门同时打开，全图都听得到警报` : `有队伍插入了密钥。${payload.seconds} 秒后四道地堡闸门同时打开`, 7);
     } else if (type === "gate:open") {
       hud.warn("地下闸门已开启");
-      hud.radio("八道地堡闸门已打开。Boss 在地下掩体，杀掉它拿赏金核心", 7);
+      hud.radio("四道地堡闸门已打开。Boss 在地下掩体，杀掉它拿赏金核心", 7);
     } else if (type === "bounty:picked" && mine) {
       if (payload.by === PLAYER) raid.held++;
       hud.warn("赏金到手");
@@ -1345,7 +1346,7 @@ function createRaidFlow(context, front) {
       const def = itemDef(using.id);
       return { prompt: `${def.kind === "armor_kit" ? "修复护甲" : `使用${def.name}`} · ${(using.duration - using.t).toFixed(1)}s`, progress: using.t / using.duration };
     }
-    if (raid.downed || raid.container) return { prompt: "", progress: 0 }; // the search panel owns input
+    if (raid.downed || raid.container || raid.rope) return { prompt: "", progress: 0 }; // the search panel owns input
     // A sealed terminal only has something to say when there is nothing else to do here.
     const locked = hold?.kind === "locked" ? hold : null;
     if (hold && !locked) {
@@ -1370,6 +1371,11 @@ function createRaidFlow(context, front) {
     }
     const crate = nearest(containers, TUNE.interactRange);
     const drop = !crate && nearest(drops, TUNE.interactRange);
+    const rope = player.alive && !player.climbing && ropeAt(player.pos);
+    if (rope && !crate && !(drop && drop.pos.distanceTo(player.pos) < rope.distance)) {
+      if (input.pressed && input.pressed("interact")) raid.rope = { ...rope, t: 0, moved: false };
+      return { prompt: rope.end === "top" ? "按 F 沿绳索下到地下掩体" : "按 F 沿绳索上到闸门", progress: 0 };
+    }
     if (crate) {
       if (input.pressed && input.pressed("interact")) {
         if (crate.loot?.length) openContainer(crate);
@@ -1382,6 +1388,27 @@ function createRaidFlow(context, front) {
       return { prompt: `按 F 搜索${drop.label}`, progress: 0 };
     }
     return locked ? { prompt: locked.label, progress: locked.progress } : { prompt: "", progress: 0 };
+  }
+
+  // On a rope (src/world/ropes.js): the view goes dark, the body stands at the other end, the view
+  // comes back. Hit hard enough on the way and it stays where it was.
+  function updateRope(dt) {
+    const ride = raid.rope, post = context.render?.post;
+    if (!ride) return;
+    ride.t += dt;
+    if (!player.alive || raid.downed) ride.t = Infinity;
+    else if (!ride.moved && ride.t >= ROPE.out) {
+      ride.moved = true;
+      ride.t = ROPE.out;
+      player.place(new Vector3(...ride.to), ride.yaw);
+      events.emit("player:land", { speed: 3 });
+    }
+    const dark = ride.moved ? 1 - (ride.t - ROPE.out) / ROPE.back : ride.t / ROPE.out;
+    if (post) post.fade = Math.max(0, Math.min(1, dark || 0));
+    if (ride.moved ? dark <= 0 : ride.t === Infinity) {
+      if (post) post.fade = 0;
+      raid.rope = null;
+    }
   }
 
   // G throws, Z changes which kind is in hand. They come out of the pack like anything else.
@@ -1507,6 +1534,7 @@ function createRaidFlow(context, front) {
     // Bots think, then the rules take everyone's intent for this frame at once.
     const intents = bots.update(dt) || {};
     const hold = rules.statusOf(PLAYER) === "up" ? rules.prompt(PLAYER) : null;
+    updateRope(dt);
     const action = interaction(dt, hold);
     if (action.intent) intents[PLAYER] = { interact: true };
     // Over a relay: this player's report goes out, the other humans' held keys come in (the host
@@ -1522,7 +1550,7 @@ function createRaidFlow(context, front) {
     updateThrowing(dt);
     throwables.update(dt);
     updateMotion();
-    if (raid.frozen) Object.assign(raid.motion, { speed: 0, crawl: 0, sprint: false, jump: false });
+    if (raid.frozen || raid.rope) Object.assign(raid.motion, { speed: 0, crawl: 0, sprint: false, jump: false });
     refreshMarkers();
 
     // 3v3 对抗: dead is not out. The player lies where they fell until the rules put them back
@@ -1547,7 +1575,7 @@ function createRaidFlow(context, front) {
     const handsBusy = Boolean(useActions.current) || throwAction.active;
     context.weapon.setUsing?.(handsBusy || !!equipmentMove);
     const supplies = fallen ? {} : updateWheel(dt);
-    if (context.weapon.debug) context.weapon.debug.noFire = fallen || handsBusy || raid.downed || wheel.open || raid.frozen;
+    if (context.weapon.debug) context.weapon.debug.noFire = fallen || handsBusy || raid.downed || wheel.open || raid.frozen || Boolean(raid.rope);
 
     if (input.pressed && !raid.container && !raid.downed && !fallen) {
       input.pressed("use_medkit") && useConsumable("medkit");

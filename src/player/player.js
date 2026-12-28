@@ -183,6 +183,17 @@ function createPlayer(context) {
         let ne = t();
         ((ne.damage = 0), (ne.lowHealth = 0), (ne.ads = 0), K(0));
       },
+      // Put the body somewhere else as it is (the far end of a rope): standing still, on its feet.
+      place(pos, yaw = C.yaw) {
+        C.pos.copy(pos);
+        C.vel.set(0, 0, 0);
+        C.yaw = yaw;
+        C.pitch = 0;
+        C.onGround = l = !0;
+        C.sprinting = !1;
+        C.speed = d = 0;
+        D.copy(C.pos);
+      },
       damage(F, X) {
         !C.alive ||
           C.invulnerable ||

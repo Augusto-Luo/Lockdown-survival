@@ -58,9 +58,9 @@ test("one elite squad per surface zone, two of them keyed, each with its own per
   assert.equal(perks.size, Object.keys(BOUNTY.perks).length, "every perk turns up");
 });
 
-test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all eight bunker doors, the strongholds and each other", () => {
+test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all four bunker doors, the strongholds and each other", () => {
   const lairs = new Set(), rooms = new Set(), exits = new Set();
-  assert.deepEqual(shafts.map((shaft) => shaft.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
+  assert.deepEqual(shafts.map((shaft) => shaft.id), ["UG01", "UG04", "WG02", "WG03"]);
   // every way up has its gate, and comes out in front of it
   for (const shaft of shafts) {
     assert.equal(shaft.gate, shaft.id);
@@ -91,8 +91,8 @@ test("the Boss is in a bunker room that can hold it; every team's way out is on 
       exits.add(`${Math.round(point.pos.x / 18)},${Math.round(point.pos.z / 18)}`);
     }
     assert.ok(Math.max(...runs) - Math.min(...runs) <= 40, `seed ${seed}: fair runs ${runs.map(Math.round)}`);
-    assert.deepEqual(sites.gates.map((gate) => gate.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
-    assert.equal(sites.shafts.length, 8);
+    assert.deepEqual(sites.gates.map((gate) => gate.id), ["UG01", "UG04", "WG02", "WG03"]);
+    assert.equal(sites.shafts.length, 4);
     lairs.add(`${Math.round(sites.lair.pos.x / 8)},${Math.round(sites.lair.pos.z / 8)}`);
   }
   assert.ok(lairs.size >= 10, "the Boss moves around the hall");

@@ -1,20 +1,20 @@
 {
   "source": {
-    "sha256": "b4980bad6b47110f849b19ff82710f2bbeb87089fc01dea05d1e2665e7efc3b2",
-    "bytes": 68481404,
-    "triangles": 1221876,
-    "vertices": 1615306,
-    "primitives": 997,
-    "materials": 354,
+    "sha256": "4adbb37e98b228890b8cec6065e335df090d4d4eb3bed3765631d5fe47e4dada",
+    "bytes": 60129680,
+    "triangles": 1016224,
+    "vertices": 1356493,
+    "primitives": 1021,
+    "materials": 357,
     "imageBytes": 7184025
   },
   "output": {
-    "sha256": "cc832b54f11cd5ee6c44e3365a521483c353805ab6e81586d219e31d336f76df",
-    "bytes": 23179208,
-    "triangles": 1221876,
-    "vertices": 1582336,
-    "primitives": 495,
-    "staticBatches": 459,
+    "sha256": "11ce6173fe836b6a122c9a6cc329ce8244f647f9508a2963f894a8b8211a8c99",
+    "bytes": 21476476,
+    "triangles": 1016224,
+    "vertices": 1323523,
+    "primitives": 517,
+    "staticBatches": 481,
     "treeParts": 22,
     "treeCopiesDropped": 14,
     "materials": 105,
@@ -40,7 +40,7 @@
         -87.285
       ],
       "max": [
-        -24.972,
+        -25,
         32,
         27
       ]
@@ -49,39 +49,36 @@
   "positionStepMillimetres": 0.1221,
   "normalBits": 16,
   "worstNormalDegrees": 0.00473,
-  "zeroNormalsInSource": 233,
+  "zeroNormalsInSource": 229,
   "streamBytes": {
-    "position": 9076462,
-    "normal": 3358585,
-    "colour": 228501,
-    "pbr": 115087,
-    "index": 1289345,
-    "uv": 3545385,
+    "position": 7858931,
+    "normal": 2890164,
+    "colour": 197253,
+    "pbr": 100011,
+    "index": 1066849,
+    "uv": 3741086,
     "instances": 1120,
     "images": 4559500
   },
   "mergedMaterials": [
     {
-      "name": "WET_MIX46_M37_近黑沥青步道",
+      "name": "WET_MIX44_M37_近黑沥青步道",
       "members": [
         "WET_M37_近黑沥青步道",
         "WET_base",
-        "WET_M26_暖白图形与设备",
         "WET_green",
         "WET_H10_运动场白线.001",
-        "WET_M26_近黑结构与图形",
         "WET_DECOR_asphalt",
-        "WET_V09_灰色花岗岩踏步",
+        "WET_M26_近黑结构与图形",
+        "WET_M26_暖白图形与设备",
         "WET_MX_品红设备",
         "WET_V09_浅灰防滑石材",
         "WET_MX_UG_涂装_green",
         "WET_path",
         "WET_PK14_深灰护栏",
         "WET_DECOR_light",
-        "WET_LOWRISE_橡胶缓冲",
         "WET_MX_UG_涂装_red",
         "WET_DECOR_panel",
-        "WET_V09_编号白",
         "WET_MX_UG_涂装_blue",
         "WET_B07B05_步道边线",
         "WET_MX_青绿管线",
@@ -94,58 +91,49 @@
         "WET_MX_酸性涂装",
         "WET_MX_UG_地面标线黑",
         "WET_G11_浅灰石材直梯",
-        "WET_M24_珊瑚红服务设施",
-        "WET_W13_浅灰混凝土",
         "WET_V08_floor",
         "WET_B04_瓷砖外墙",
         "WET_G11_接驳浅色铺地",
         "WET_PK14_车道黄色标线",
         "WET_MX_白色面板",
         "WET_DECOR_warm",
-        "WET_H10_清水混凝土",
+        "WET_M24_珊瑚红服务设施",
+        "WET_W13_浅灰混凝土",
         "WET_PK14_自然灰混凝土",
         "WET_MX_橙色设备",
         "WET_M31_承重墙哑光混凝土",
         "WET_H10_浅灰耐磨地面",
         "WET_V05_stone",
         "WET_M27_深灰平直屋顶",
+        "WET_V09_灰色花岗岩踏步",
+        "WET_V09_编号白",
         "WET_V03_deck"
       ]
     },
     {
-      "name": "DRY_MIX89_M26_暖白图形与设备",
+      "name": "DRY_MIX88_MX_白色面板",
       "members": [
-        "DRY_M26_暖白图形与设备",
-        "DRY_V09_浅米黄提示砖",
-        "DRY_H10_深灰金属.001",
         "DRY_MX_白色面板",
         "DRY_MX_黑色结构",
-        "DRY_M26_近黑结构与图形",
-        "DRY_W13_深灰金属扶手",
+        "DRY_M26_暖白图形与设备",
         "DRY_MX_UG_设备黄",
-        "DRY_V09_灰色花岗岩踏步",
-        "DRY_W13_踏步白色鼻口",
+        "DRY_M26_近黑结构与图形",
         "DRY_MX_橙色设备",
-        "DRY_W13_浅灰混凝土",
-        "DRY_H10_清水混凝土",
         "DRY_M42_近黑设备金属",
-        "DRY_V09_不锈钢扶手",
+        "DRY_H10_深灰金属.001",
+        "DRY_W13_踏步白色鼻口",
         "DRY_G11_细深灰护栏",
-        "DRY_H10_运动场白线.001",
         "DRY_MX_UG_软管黑",
-        "DRY_V09_入口浅色混凝土",
         "DRY_PK14_白色车位线",
         "DRY_MX_石墨模块",
-        "DRY_M42_信号塔深色混凝土",
         "DRY_W13_深灰瓷砖分缝",
         "DRY_MX_酸性涂装",
-        "DRY_M24_珊瑚红服务设施",
         "DRY_MX_UG_机械臂绿",
         "DRY_DECOR_panel",
         "DRY_green",
         "DRY_MX_UG_货箱灰",
-        "DRY_V09_浅灰防滑石材",
         "DRY_W13_机房金属百叶",
+        "DRY_M42_信号塔深色混凝土",
         "DRY_PK14_自然灰混凝土",
         "DRY_G11_挡墙压顶",
         "DRY_MX_UG_风管藏青",
@@ -154,21 +142,26 @@
         "DRY_MX_拉丝钢",
         "DRY_G11_浅灰石材直梯",
         "DRY_H10_混凝土分缝",
-        "DRY_M24_青灰暗色窗面",
+        "DRY_M24_珊瑚红服务设施",
+        "DRY_H10_清水混凝土",
+        "DRY_V09_灰色花岗岩踏步",
         "DRY_DECOR_light",
         "DRY_DECOR_dark",
         "DRY_DECOR_accent",
         "DRY_V08_seam",
         "DRY_PK14_深灰护栏",
-        "DRY_W13_入口灰石框",
         "DRY_V04_bronze",
         "DRY_M31_承重墙哑光混凝土",
+        "DRY_W13_浅灰混凝土",
         "DRY_G11_浅灰混凝土挡墙",
         "DRY_M33_穹顶缎面银灰",
         "DRY_MX_UG_涂装_green",
         "DRY_M24_近黑结构涂层",
+        "DRY_M24_青灰暗色窗面",
         "DRY_MX_UG_涂装_blue",
+        "DRY_W13_深灰金属扶手",
         "DRY_MX_UG_设备蓝",
+        "DRY_W13_入口灰石框",
         "DRY_W13_机房内腔暗面",
         "DRY_MX_品红设备",
         "DRY_W13_深炭灰瓷砖",
@@ -180,6 +173,7 @@
         "DRY_V08_floor",
         "DRY_white",
         "DRY_DECOR_mid",
+        "DRY_V09_浅米黄提示砖",
         "DRY_gate",
         "DRY_MX_青绿管线",
         "DRY_courtbase",
@@ -193,6 +187,9 @@
         "DRY_V05_recess",
         "DRY_V06_core",
         "DRY_V08_slab",
+        "DRY_V09_入口浅色混凝土",
+        "DRY_V09_浅灰防滑石材",
+        "DRY_V09_不锈钢扶手",
         "DRY_PK14_暖灰停车地坪",
         "DRY_BR16_暖灰石材墙面",
         "DRY_BR16_浅石色檐口窗套",
@@ -207,12 +204,11 @@
       ]
     },
     {
-      "name": "DRY_MIX5_M37_近黑沥青步道",
+      "name": "DRY_MIX4_M37_近黑沥青步道",
       "members": [
         "DRY_M37_近黑沥青步道",
         "DRY_path",
         "DRY_DECOR_asphalt",
-        "DRY_H10_浅灰耐磨地面",
         "DRY_B07B05_步道边线"
       ]
     },
@@ -229,17 +225,16 @@
       "name": "ROOF_MIX24_M26_暖白图形与设备",
       "members": [
         "ROOF_M26_暖白图形与设备",
-        "ROOF_M27_深灰平直屋顶",
         "ROOF_M26_近黑结构与图形",
         "ROOF_M24_珊瑚红服务设施",
         "ROOF_M42_暖白烤漆金属",
+        "ROOF_M27_深灰平直屋顶",
         "ROOF_DECOR_panel",
-        "ROOF_M42_信号塔深色混凝土",
-        "ROOF_H10_清水混凝土",
-        "ROOF_W13_浅灰混凝土",
         "ROOF_MX_黑色结构",
         "ROOF_MX_青绿管线",
         "ROOF_H10_深灰金属.001",
+        "ROOF_W13_浅灰混凝土",
+        "ROOF_M42_信号塔深色混凝土",
         "ROOF_DECOR_dark",
         "ROOF_MX_品红设备",
         "ROOF_DECOR_mid",
@@ -247,6 +242,7 @@
         "ROOF_MX_酸性涂装",
         "ROOF_PK14_浅灰混凝土屋面",
         "ROOF_MX_拉丝钢",
+        "ROOF_H10_清水混凝土",
         "ROOF_MX_斜屋面_深色金属",
         "ROOF_V05_canopy",
         "ROOF_PK14_自然灰混凝土",
@@ -339,8 +335,8 @@
         "DRY_RCP_石墨涂装",
         "DRY_RCP_信号橙涂装",
         "DRY_RCP_骨白涂装",
-        "DRY_RCP_警示黄涂装",
         "DRY_RCP_中灰涂装",
+        "DRY_RCP_警示黄涂装",
         "DRY_RCP_拉丝金属",
         "DRY_RCP_浅灰涂装",
         "DRY_RCP_品红涂装",
@@ -357,19 +353,24 @@
       ]
     },
     {
-      "name": "DRY_MIX11_RW_dark",
+      "name": "DRY_MIX16_RW_dark",
       "members": [
         "DRY_RW_dark",
         "DRY_CW_night",
         "DRY_CW_dark",
         "DRY_RW_green",
+        "DRY_CW_acid",
         "DRY_RW_acid",
         "DRY_RW_blue",
         "DRY_RW_bone",
         "DRY_CW_wine",
         "DRY_CW_red",
-        "DRY_CW_acid",
-        "DRY_CW_slate"
+        "DRY_SW_figure",
+        "DRY_CW_slate",
+        "DRY_SW_rope",
+        "DRY_SW_wall",
+        "DRY_SW_tread",
+        "DRY_SW_wall2"
       ]
     },
     {
@@ -391,20 +392,30 @@
       ]
     },
     {
-      "name": "WET_MIX4_CW_night",
+      "name": "DRY_MIX11_WW_acid",
       "members": [
-        "WET_CW_night",
-        "WET_CW_acid",
-        "WET_CW_wine",
-        "WET_CW_red"
+        "DRY_WW_acid",
+        "DRY_WW_night",
+        "DRY_WW_pipe",
+        "DRY_WW_bone",
+        "DRY_WW_orange",
+        "DRY_WW_dark",
+        "DRY_WW_grey",
+        "DRY_WW_concrete",
+        "DRY_WW_blue",
+        "DRY_WW_teal",
+        "DRY_WW_green"
       ]
     },
     {
-      "name": "DRY_MIX3_H10_出口灯文字",
+      "name": "WET_MIX6_CW_acid",
       "members": [
-        "DRY_H10_出口灯文字",
-        "DRY_W13_入口青绿指示",
-        "DRY_H10_出口青绿"
+        "WET_CW_acid",
+        "WET_CW_night",
+        "WET_SW_figure",
+        "WET_CW_wine",
+        "WET_CW_red",
+        "WET_CW_dark"
       ]
     },
     {
@@ -428,24 +439,9 @@
       "name": "WET_MIX4_RCP_骨白涂装",
       "members": [
         "WET_RCP_骨白涂装",
-        "WET_RCP_白色面板",
         "WET_RCP_哑光黑涂装",
+        "WET_RCP_白色面板",
         "WET_RCP_朱红涂装"
-      ]
-    },
-    {
-      "name": "DRY_MIX10_WW_acid",
-      "members": [
-        "DRY_WW_acid",
-        "DRY_WW_night",
-        "DRY_WW_pipe",
-        "DRY_WW_bone",
-        "DRY_WW_dark",
-        "DRY_WW_grey",
-        "DRY_WW_orange",
-        "DRY_WW_blue",
-        "DRY_WW_teal",
-        "DRY_WW_concrete"
       ]
     },
     {
@@ -472,6 +468,13 @@
       "members": [
         "WET_WW_perfdark",
         "WET_WW_perf"
+      ]
+    },
+    {
+      "name": "WET_MIX2_CW_bone",
+      "members": [
+        "WET_CW_bone",
+        "WET_CW_grey"
       ]
     },
     {

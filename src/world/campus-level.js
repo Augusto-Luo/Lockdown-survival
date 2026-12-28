@@ -170,6 +170,8 @@ export function createCampusFloorQuery(map, bounds = CAMPUS_ARENA) {
   };
 }
 
+const YARD_LANES = [[-59, -72], [-41, -67], [-47, -54], [-84, -51], [-44, -42]];
+
 export function createCampusGroundField(query, bounds, colliders = []) {
   const clearOfExpansion = (pos) => colliders.every((box) =>
     box.maxY <= pos.y + 0.1 || box.minY >= pos.y + 1.75 ||
@@ -193,16 +195,26 @@ export function createCampusGroundField(query, bounds, colliders = []) {
       });
     }
   }
+  // The freight in W1's loading yard stands on most of the field's points there; these are on its
+  // lanes, with room for an elite squad.
+  for (const [x, z] of YARD_LANES) {
+    const pos = query.findSupport(x, z, 1, 0.45, 1.2);
+    if (pos && clearOfExpansion(pos)) points.push({ id: `yard-${points.length}`, type: "ground", zone: "yard", pos, spawnRadius: 0 });
+  }
   return points;
 }
 
 const GATE_STEP = [-5.688, -24]; // from one bunker door to the next (x, z)
-// Each of the four shafts (copies of one another) runs along GATE_STEP: a first flight from the
+// The bunker once had eight entrances, numbered from the south on either side; the ids and the
+// arithmetic still count them. Open now: UG01 and UG04, WG02 and WG03 (tools/map/shaft_works.py
+// closed the others for good and blocked the stairs below the gates: src/world/ropes.js goes down).
+const EAST_OPEN = [0, 3], WEST_OPEN = [1, 2];
+// Each of the east shafts (copies of one another) runs along GATE_STEP: a first flight from the
 // street door down to the -1 landing (y -3.6), a turn, then a second flight back under the first,
 // behind a centre wall, toward the hall. The gate shuts the head of that second flight, 0.45 m down
 // from the landing, jamb to jamb (centre wall to outer wall) and full height up to the underside of
 // the street slab, so the first flight and the landing stay open to everyone. The terminal stands
-// on the landing in front of it. Measured on UG01 (tests/bunker-shafts.test.mjs checks all four).
+// on the landing in front of it. Measured on UG01 (tests/bunker-shafts.test.mjs checks both).
 const SHAFT_AXIS = GATE_STEP.map((n) => n / Math.hypot(...GATE_STEP)); // down the first flight
 const SHAFT_ACROSS = [-SHAFT_AXIS[1], SHAFT_AXIS[0]]; // from the first flight to the second
 const LANDING_GATE = { centre: [-29.126, -3.892], toCentreWall: 2.4, toOuterWall: 1.27, minY: -3.95, maxY: -0.45, terminal: 1.6, landingY: -3.6 };
@@ -250,7 +262,7 @@ export function createCampusRaidPoints(query) {
     // W1's own insertion, at its south end: the west doors put its old one (西侧装卸场, -90 -3)
     // 22 m from WG01. W2, the sunken terrace, has none any more: it is the forecourt of the four
     // west doors, which stand 28 m apart along it, and nowhere on it is 30 m clear of them.
-    { id: "dock", label: "回收站南侧", short: "A", x: -71, z: -1 },
+    { id: "dock", label: "装卸区南侧", short: "A", x: -76, z: 4 },
     { id: "boulevard", label: "北侧林荫道", short: "C", x: -10.2, z: -84.5 },
     { id: "link", label: "B12 连廊", short: "D", x: 4, z: 73 },
     { id: "grove", label: "西北林地", short: "F", x: -58, z: -121 },
@@ -262,7 +274,7 @@ export function createCampusRaidPoints(query) {
     { id: "gardens", label: "南门花园", short: "L", x: 60, z: 112 },
     // Picked off the 18 m ground field by farthest-point sampling over the twelve above: every one
     // is walkable nav joined to the main graph, has room for a squad (3 m disc), stays 30 m from
-    // all eight bunker doors and outside the elite zones (N1, W1, E2). The old research-station start sat in
+    // all the bunker doors and outside the elite zones (N1, W1, E2). The old research-station start sat in
     // the middle of N1, where no stronghold could keep 60 m from it, so it moved to N1's east tip. tests/match-sites.test.mjs holds
     // them to that.
     { id: "antenna-east", label: "天线场东端", short: "M", x: 97, z: -70 },
@@ -293,16 +305,16 @@ export function createCampusRaidPoints(query) {
     return { ...point, pos, yaw: Math.atan2(pos.x + 45, pos.z + 15) };
   }).filter(Boolean).filter((point, index, list) =>
     list.findIndex((other) => other.pos.distanceToSquared(point.pos) < 64) === index);
-  // The eight bunker gates down to the hall, one key opens them all. East (UG01-04): on the -1
-  // landing of each shaft. West (WG01-04): in the cliff door on the terrace, with the passage behind
+  // The four bunker gates down to the hall, one key opens them all. East (UG01, UG04): on the -1
+  // landing of each shaft. West (WG02, WG03): in the cliff door on the terrace, with the passage behind
   // as their `behind` box. `pos` is where a body stands to work the terminal; `door` is the opening
   // the gate leaf closes, jamb to jamb, from minY to maxY; `stow` is the jamb the leaf slides into.
-  const east = [0, 1, 2, 3].map((n) => {
+  const east = EAST_OPEN.map((n, index) => {
     const { centre, toCentreWall, toOuterWall, minY, maxY, terminal, landingY } = LANDING_GATE;
     const cx = centre[0] + n * GATE_STEP[0], cz = centre[1] + n * GATE_STEP[1];
     const pos = chooseOpen(cx + SHAFT_AXIS[0] * terminal, cz + SHAFT_AXIS[1] * terminal, landingY + 0.6);
     return pos && {
-      id: `UG0${n + 1}`, side: "east", label: `地堡闸门 UG0${n + 1} · 东侧入口 -1 层`, short: `东${n + 1}`, pos,
+      id: `UG0${n + 1}`, side: "east", label: `地堡闸门 UG0${n + 1} · 东侧入口 -1 层`, short: `东${index + 1}`, pos,
       door: {
         a: [cx - SHAFT_ACROSS[0] * toCentreWall, cz - SHAFT_ACROSS[1] * toCentreWall],
         b: [cx + SHAFT_ACROSS[0] * toOuterWall, cz + SHAFT_ACROSS[1] * toOuterWall],
@@ -310,12 +322,13 @@ export function createCampusRaidPoints(query) {
       },
     };
   }).filter(Boolean);
-  const west = WEST_DOORS.map(({ centre: [cx, cz] }, n) => {
+  const west = WEST_OPEN.map((n, index) => {
+    const [cx, cz] = WEST_DOORS[n].centre;
     const { along, inward, half, minY, maxY, terminal, passage } = WEST_GATE;
     const pos = chooseOpen(cx - inward[0] * terminal, cz - inward[1] * terminal, minY + 0.6);
     const middle = (passage.from + passage.to) / 2;
     return pos && {
-      id: `WG0${n + 1}`, side: "west", label: `地堡闸门 WG0${n + 1} · 西缘台地`, short: `西${n + 1}`, pos,
+      id: `WG0${n + 1}`, side: "west", label: `地堡闸门 WG0${n + 1} · 西缘台地`, short: `西${index + 1}`, pos,
       door: {
         a: [cx - along[0] * half, cz - along[1] * half],
         b: [cx + along[0] * half, cz + along[1] * half],
@@ -439,12 +452,12 @@ async function loadOptionalBuffer(url) {
   }
 }
 
-// Where the eight bunker gates are on a map of the theatre: the middle of each door, from the
+// Where the bunker gates are on a map of the theatre: the middle of each door, from the
 // constants alone. The deployment card draws them before the level is there (the level's own
 // `gates` stand a body's reach away from these).
 export function gateDoorCentres() {
-  const east = [0, 1, 2, 3].map((n) => [LANDING_GATE.centre[0] + n * GATE_STEP[0], LANDING_GATE.centre[1] + n * GATE_STEP[1]]);
-  return [...east, ...WEST_DOORS.map((door) => [...door.centre])];
+  const east = EAST_OPEN.map((n) => [LANDING_GATE.centre[0] + n * GATE_STEP[0], LANDING_GATE.centre[1] + n * GATE_STEP[1]]);
+  return [...east, ...WEST_OPEN.map((n) => [...WEST_DOORS[n].centre])];
 }
 
 /** Attach the baked nav graph when it was made from exactly this map.json text. */
@@ -856,6 +869,7 @@ export async function createCampusLevel(context) {
   const shadowProxies = buildShadowProxies(root);
   context.scene.add(shadowProxies);
   stats.shadowProxies = shadowProxies.children.length;
+  const FOOT_EYE = -8.4; // between the eye of a body in a gate room (-4) and at a rope's foot (-12)
   const visibility = { inHall: false, hall: true, surface: true };
   // 3v3 对抗 closes the world around an arena for a whole match (src/raid/skirmish-arena.js), with
   // every bunker gate shut. `sealed` says which side of the gates no eye can then be on:
@@ -903,10 +917,12 @@ export async function createCampusLevel(context) {
       r < hallFrame.r[1] + margin;
     // inside the shell and under the roof: the surface is out of sight
     const inShell = !showAll && p.y < hallFrame.top - 0.6 && within(0.5);
-    const inHall = inShell || (!showAll && sealed === "surface");
-    // The hall shows from inside and from the eight shafts around it. An eye below -2.4 m is in a
-    // shaft or the hall: on the sunken west terrace (-3 m) even a crouched eye is higher than that.
-    const hall = showAll || sealed === "surface" || (sealed !== "hall" && p.y < -2.4 && within(16));
+    // The entrances (tools/map/shaft_works.py) come in two rooms one over the other, joined by the
+    // rope's chute alone. No line of sight leads from the gate room into the hall, nor from the
+    // chamber at the foot out to the surface: above FOOT_EYE the hall is off, below it the surface.
+    const atFoot = !showAll && p.y < FOOT_EYE && within(16);
+    const inHall = inShell || atFoot || (!showAll && sealed === "surface");
+    const hall = showAll || sealed === "surface" || inShell || (sealed !== "hall" && atFoot);
     visibility.inHall = inHall;
     if (hall !== visibility.hall) {
       visibility.hall = hall;
@@ -914,7 +930,7 @@ export async function createCampusLevel(context) {
     }
     // The surface: none of it from inside the shell, all of it from outside the hall; from the
     // shafts of a sealed bunker only what closes them in.
-    const surface = inShell ? 0 : inHall ? 1 : 2;
+    const surface = inShell || atFoot ? 0 : inHall ? 1 : 2;
     if (surface !== surfaceSet) {
       surfaceSet = surface;
       visibility.surface = surface === 2;

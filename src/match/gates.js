@@ -1,9 +1,9 @@
 // Which side of the bunker gates a point is on: the one rule bot routing, bot plans and the raid's
 // HUD share. Pure, safe to import from Node unit tests.
 //
-// Everything lower than BOUNTY.gate.belowY is behind the gates: the east shafts (UG01-04) close
+// Everything lower than BOUNTY.gate.belowY is behind the gates: the east shafts (UG01, UG04) close
 // the head of each second flight under the -1 landing, and the hall lies under it all. A gate in a
-// wall at ground level (the west doors, WG01-04, on the sunken terrace) also closes the flat
+// wall at ground level (the west doors, WG02 and WG03, on the sunken terrace) also closes the flat
 // passage behind it, which is no lower than the ground outside; such a gate says so with
 //   behind: { centre: [x, z], inward: [nx, nz], depth, halfWidth, below }
 // a box from the door line `depth` metres inward (unit vector `inward`), `halfWidth` to each side

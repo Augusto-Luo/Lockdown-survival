@@ -98,8 +98,8 @@ for(const[name,route]of Object.entries(routes))test(`real ${name} stairs allow a
   const up=walkRoute(route),down=walkRoute([...route].reverse());
   assert.ok(Math.abs(up.y-route.at(-1)[1])<.1);assert.ok(Math.abs(down.y-route[0][1])<.1);
 });
-test('B03 underground flights retain support and the opened end door leads into the stadium shaft',()=>{
-  const pos=vector([-41.1,.41,-34]),vel=new Vector3();let grounded=true,blocked=0;
+test('the street stair of a bunker entrance retains support down to the landing before its gate',()=>{
+  const pos=vector([-29.724,.41,14]),vel=new Vector3();let grounded=true,blocked=0;
   function advance(seconds, direction) {
     for(let i=0;i<Math.round(seconds*60);i++) {
       vel.set(-.232*3.5*direction,vel.y-21/120,-.972*3.5*direction);
@@ -108,10 +108,10 @@ test('B03 underground flights retain support and the opened end door leads into 
     }
   }
   advance(3,1);assert.ok(pos.y>-1.85&&pos.y<-1.45,`intermediate landing ${pos.y}`);
-  // the end door now opens into the H10 stair shaft (full-campus stadium); straight-line
-  // movement passes the old door line (z -49..-51.5) and stops at the shaft's turn-landing wall
-  advance(4,1);assert.ok(pos.z<-52.5&&pos.z>-55,`shaft landing ${pos.z}`);assert.ok(blocked>0);assert.ok(Math.abs(pos.y+3.6)<.06);assert.equal(grounded,true);
-  advance(5.5,-1);assert.ok(pos.z>-36);assert.ok(pos.y>.25&&pos.y<.7);assert.equal(grounded,true);
+  // UG01, one of the four entrances left (the walk used to be UG03's, 11.4 m west and 48 m north, now
+  // closed): straight-line movement ends at the far wall of the landing in front of the gate
+  advance(4,1);assert.ok(pos.z<-4.5&&pos.z>-7,`shaft landing ${pos.z}`);assert.ok(blocked>0);assert.ok(Math.abs(pos.y+3.6)<.06);assert.equal(grounded,true);
+  advance(5.5,-1);assert.ok(pos.z>12);assert.ok(pos.y>.25&&pos.y<.7);assert.equal(grounded,true);
 });
 test('real layered navigation finds P04 and V41 stair routes in both directions',()=>{
   campus.build();

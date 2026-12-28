@@ -1,4 +1,5 @@
 import { Vector3 } from '../vendor/three-r180.js';
+import { ROPES } from './ropes.js';
 
 // These are stair and landing centre lines from the exported campus geometry.
 // Sampling them prevents a .5 m grid missing a narrow, off-grid connection.
@@ -113,9 +114,11 @@ export function createCampusNav(physics, context = {}, config = {}) {
   const layers = [];
   let built = false, building = false, componentCount = 0, edgeCount = 0, buildMilliseconds = 0, prebuilt = false;
   const routes = config.navRoutes ?? STAIR_ROUTES;
+  // Pairs of points joined with no floor between them: the bunker's ropes (ropes.js).
+  const links = config.navLinks ?? ROPES.map(rope => [rope.top, rope.foot]);
   const signature = JSON.stringify({
     version: NAV_DATA_VERSION, minX, minZ, width, depth, cell, radius, height,
-    minY: config.navMinY ?? -5, maxY: config.navMaxY ?? 12, routes: hashText(JSON.stringify(routes)),
+    minY: config.navMinY ?? -5, maxY: config.navMaxY ?? 12, routes: hashText(JSON.stringify(routes)), links: hashText(JSON.stringify(links)),
   });
   const rng = typeof context.rng === 'function' ? context.rng : Math.random;
   const key = (x, z) => `${Math.round((x - minX) / cell)},${Math.round((z - minZ) / cell)}`;
@@ -215,6 +218,10 @@ export function createCampusNav(physics, context = {}, config = {}) {
         }
       }
     }
+    const ends = links.map(link => link.map(([x, y, z]) => {
+      const floor = inside(x, z) ? physics.supportHeight(x, z, y + .425, radius) : NaN;
+      return Number.isFinite(floor) && Math.abs(floor - y) < .4 && physics.canStand({ x, y: floor, z }, radius, height) ? addNode(x, floor, z) : -1;
+    }));
     // Spatial neighbours only; each edge still proves continuous floor and clearance.
     for (const a of nodes) {
       const bx = Math.round((a.x - minX) / cell), bz = Math.round((a.z - minZ) / cell);
@@ -226,6 +233,7 @@ export function createCampusNav(physics, context = {}, config = {}) {
         }
       }
     }
+    for (const [a, b] of ends) if (a >= 0 && b >= 0 && a !== b) { nodes[a].edges.push(b); nodes[b].edges.push(a); edgeCount++; }
   }
   function nearestNode(pos, maxDistance = 3, strictLayer = true) {
     build(); if (!inside(pos.x, pos.z)) return null;

@@ -1,7 +1,7 @@
-// The eight bunker stair shafts on the real map (UG01-04 from the streets in the east, WG01-04 from
-// the cliff doors on the west terrace): each one has to lead from its door to the hall floor, with
-// nothing drawn across the way that a body walks through, and a shut gate has to stop sight as well
-// as feet. Which side of a gate a point is on is src/match/gates.js's to say.
+// The four bunker entrances on the real map (UG01 and UG04 from the streets in the east, WG02 and WG03
+// from the cliff doors on the west terrace): each one has to lead from its door to the hall floor, down
+// the rope in its chute (src/world/ropes.js), with nothing drawn across the way that a body walks
+// through, and a shut gate has to stop sight as well as feet. Which side of a gate a point is on is src/match/gates.js's to say.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { behindGates } from "../src/match/gates.js";
 import { zoneAt } from "../src/world/region-query.js";
 import { hallPoint } from "../src/world/bunker-rooms.js";
+import { ROPES, ROPE, ropeAt, ropeStep } from "../src/world/ropes.js";
 
 const asset = (name) => readFileSync(new URL("../public/campus/" + name, import.meta.url));
 const text = asset("map.json").toString();
@@ -24,11 +25,13 @@ physics.build();
 const { gates, hall, playerStarts } = createCampusRaidPoints(createCampusFloorQuery(map, map.bounds));
 
 const length = (path) => path.reduce((sum, point, index) => sum + (index ? point.distanceTo(path[index - 1]) : 0), 0);
-// The route as points half a metre apart, at chest height.
+// The route as points half a metre apart, at chest height; null where it goes along a rope.
 function chestLine(path) {
   const out = [];
   for (let index = 1; index < path.length; index++) {
-    const a = path[index - 1], b = path[index], steps = Math.max(1, Math.ceil(a.distanceTo(b) / 0.5));
+    const a = path[index - 1], b = path[index];
+    if (ropeStep(a, b)) { out.push(null); continue; }
+    const steps = Math.max(1, Math.ceil(a.distanceTo(b) / 0.5));
     for (let step = index === 1 ? 0 : 1; step <= steps; step++) out.push(new Vector3().lerpVectors(a, b, step / steps).setY(a.y + (b.y - a.y) * (step / steps) + 1.2));
   }
   return out;
@@ -36,15 +39,14 @@ function chestLine(path) {
 // Where each shaft comes into the hall: just inside its door in the hall wall, on the gallery
 // (east wall r 26.47, west wall r -25.4, at the middle of each door in s; the map side's room plan:
 // the west doors are 5.4 m wide, straight across from the foot of each shaft).
-const HALL_DOORS = { UG01: [40.9, 24.5], UG02: [16.24, 24.5], UG03: [-8.43, 24.5], UG04: [-33.09, 24.5],
-  WG01: [42.4, -23], WG02: [14.4, -23], WG03: [-13.6, -23], WG04: [-41.6, -23] };
+const HALL_DOORS = { UG01: [40.9, 24.5], UG04: [-33.09, 24.5], WG02: [14.4, -23], WG03: [-13.6, -23] };
 const hallEntry = (gate) => {
   const [x, z] = hallPoint(...HALL_DOORS[gate.id]);
   return physics.nav.nearestPoint(new Vector3(x, -13.6, z), 2);
 };
 
-test("the raid points give eight bunker doors, a lair floor and surface-only insertions", () => {
-  assert.deepEqual(gates.map((gate) => gate.id), ["UG01", "UG02", "UG03", "UG04", "WG01", "WG02", "WG03", "WG04"]);
+test("the raid points give four bunker doors, a lair floor and surface-only insertions", () => {
+  assert.deepEqual(gates.map((gate) => gate.id), ["UG01", "UG04", "WG02", "WG03"]);
   for (const gate of gates) assert.ok(hallEntry(gate)?.y < -12, `${gate.id}: the hall side of the shaft`);
   assert.ok(hall.length > 150, `hall points ${hall.length}`);
   assert.ok(hall.every((point) => point.pos.y < -12));
@@ -52,7 +54,7 @@ test("the raid points give eight bunker doors, a lair floor and surface-only ins
 });
 
 const STEP = [-5.688, -24];
-const streetDoor = (index) => new Vector3(-30.5 + index * STEP[0], 0.42, 10.6 + index * STEP[1] + 1.2);
+const streetDoor = (gate) => { const n = Number(gate.id.slice(-1)) - 1; return new Vector3(-30.5 + n * STEP[0], 0.42, 10.6 + n * STEP[1] + 1.2); };
 const sideOf = (door, p) => (door.b[0] - door.a[0]) * (p.z - door.a[1]) - (door.b[1] - door.a[1]) * (p.x - door.a[0]);
 // Signed distance from the gate line (positive on the terminal's side) and where along the leaf
 // (0 at one jamb, 1 at the other) a point falls.
@@ -106,11 +108,11 @@ for (const gate of gates.filter((entry) => entry.side === "west")) {
   });
 }
 
-for (const [index, gate] of gates.filter((entry) => entry.side === "east").entries()) {
+for (const gate of gates.filter((entry) => entry.side === "east")) {
   test(`${gate.id}: the gate stands on the -1 landing, and the street door and first flight are open down to it`, () => {
     assert.ok(gate.pos.y < -3.2 && gate.pos.y > BOUNTY.gate.belowY, `terminal at y ${gate.pos.y.toFixed(2)}, not on the -1 landing`);
     assert.notEqual(zoneAt(gate.pos.x, gate.pos.z, gate.pos.y)?.code, "UG", "the landing is not the stadium");
-    const door = streetDoor(index);
+    const door = streetDoor(gate);
     assert.ok(physics.groundHeight(door.x, door.z, 1.2) > 0, "the street door is at street level");
     const path = physics.nav.findPath(door, gate.pos);
     assert.ok(path?.length, "no way from the street door down to the gate");
@@ -160,7 +162,9 @@ for (const gate of gates) {
     assert.ok(walked < 90, `the way down is ${walked.toFixed(1)} m: the shaft is closed off and the path goes around`);
     assert.ok(path.at(-1).y < -12, "the path ends on the hall floor");
     const line = chestLine([gate.pos, ...path]);
+    assert.equal(line.filter((point) => !point).length, 1, "one way down: the rope");
     for (let index = 1; index < line.length; index++) {
+      if (!line[index] || !line[index - 1]) continue;
       assert.ok(physics.lineOfSight(line[index - 1], line[index]),
         `a surface crosses the walkable route near ${line[index].toArray().map((n) => n.toFixed(1))}`);
     }
@@ -172,7 +176,7 @@ for (const gate of gates) {
     const line = chestLine([gate.pos, ...path]);
     // the first point of the route that is past the door line
     const side = (p) => (b[0] - a[0]) * (p.z - a[1]) - (b[1] - a[1]) * (p.x - a[0]);
-    const outside = line[0], inside = line.find((point) => Math.sign(side(point)) !== Math.sign(side(outside)) && Math.abs(side(point)) > 1.2);
+    const outside = line[0], inside = line.find((point) => point && Math.sign(side(point)) !== Math.sign(side(outside)) && Math.abs(side(point)) > 1.2);
     assert.ok(inside, "the route crosses the door line");
     assert.ok(physics.lineOfSight(outside, inside) || inside.distanceTo(outside) > 6, "the open doorway is clear");
     const box = physics.addBox([Math.min(a[0], b[0]) - 0.1, minY - 0.4, Math.min(a[1], b[1]) - 0.1], [Math.max(a[0], b[0]) + 0.1, maxY + 0.3, Math.max(a[1], b[1]) + 0.1], { ballistic: true });
@@ -189,5 +193,28 @@ for (const gate of gates) {
     assert.ok(side(pos) * side(front) > 0, "the shut gate stops a body walking at it");
     physics.removeBox(box);
     assert.equal(physics.lineOfSight(front, back), true, "the open gate gives the doorway back");
+  });
+}
+
+for (const rope of ROPES) {
+  test(`${rope.id}: the rope can be taken at either end, and sets a body down where it can stand and walk on`, () => {
+    const gate = gates.find((entry) => entry.id === rope.id);
+    assert.ok(gate, "a rope belongs to an open entrance");
+    for (const [end, other] of [["top", "foot"], ["foot", "top"]]) {
+      const pos = new Vector3(...rope[end]);
+      assert.ok(Math.abs(physics.supportHeight(pos.x, pos.z, pos.y + 0.3) - pos.y) < 0.05, `floor under the ${end}`);
+      assert.ok(physics.canStand(pos, 0.32, 1.8), `room to stand at the ${end}`);
+      const hold = ropeAt(pos);
+      assert.equal(hold?.rope.id, rope.id);
+      assert.deepEqual([hold.end, hold.to], [end, rope[other]], `F at the ${end} leads to the ${other}`);
+      assert.ok(hold.distance < ROPE.range);
+    }
+    assert.ok(behind(new Vector3(...rope.top)) && behind(new Vector3(...rope.foot)), "both ends are behind the gate");
+    assert.equal(ropeAt(gate.pos), null, "no rope from the terminal's side");
+    // nobody walks down: between the two ends there is no other way than the rope's own edge
+    const down = physics.nav.findPath(new Vector3(...rope.top), new Vector3(...rope.foot));
+    assert.ok(down?.length && [new Vector3(...rope.top), ...down].some((point, index, all) => index && ropeStep(all[index - 1], point)), "the way down is the rope");
+    const up = physics.nav.findPath(new Vector3(...rope.foot), gate.pos);
+    assert.ok(up?.length && length([new Vector3(...rope.foot), ...up]) < 40, "and the way up as well");
   });
 }

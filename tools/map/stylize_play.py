@@ -1309,6 +1309,16 @@ bpy.context.view_layer.update()
 _ctrl = CTW.run()
 REGISTRY["ctrlWorks"] = {k: _ctrl[k] for k in ("triangles", "hidden", "decalsRemoved")}
 
+# ------------------------------------------------------------------ 17. yard works: the W1 array field rebuilt as a loading yard
+import yard_works as YW  # noqa: E402
+bpy.context.view_layer.update()
+YW.run()
+
+# ------------------------------------------------------------------ 18. shaft works: four bunker entrances with ropes instead of eight stairs
+import shaft_works as SW  # noqa: E402
+bpy.context.view_layer.update()
+REGISTRY["shaftWorks"] = {"ropes": SW.run()["ropes"]}
+
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:
     if any(w in o.name for w in HELPER_WORDS):

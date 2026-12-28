@@ -86,10 +86,10 @@ export const BOUNTY = {
   pickup: { seconds: 1, range: 2.4 },
   // A key goes into the terminal at any bunker door; every door opens `openSeconds` later, for
   // everyone and for good. The countdown cannot be stopped and is announced without a place.
-  // Eight gates, one key: the east ones stand on the -1 landing of each street shaft (y -3.6), with
+  // Four gates, one key: the east ones stand on the -1 landing of each street shaft (y -3.6), with
   // the street door and the first flight open, and ground lower than `belowY` is behind them. The
   // west ones shut the cliff doors on the sunken terrace at terrace level, and say themselves which
-  // passage is behind them (src/match/gates.js).
+  // passage is behind them (src/match/gates.js). Past a gate the way on is a rope (src/world/ropes.js).
   gate: { insertSeconds: 1.5, openSeconds: 20, range: 2.8, belowY: -3.8 },
 
   // Underground: the Boss squad and the one bounty. The lair is dealt in the cold store, the core

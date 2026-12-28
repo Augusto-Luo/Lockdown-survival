@@ -4,6 +4,7 @@ import { canMeleePlayer, enemyShotSpread, visibleAimPoint } from "../combat/targ
 import { attachHumanShell, resetHumanMotion, updateHumanShell } from "./human-shells.js";
 import { operatorTurretLimit, recenterOperatorYaw } from "./human-pose.js";
 import { advanceTravel } from "./hunt-navigation.js";
+import { ropeStep } from "../world/ropes.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
 import { sampleShotDirection } from "../weapons/spread.js";
 import { absorbEnemyDamage } from "./difficulty.js";
@@ -599,6 +600,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     if (!m.path) return false;
     while (m.wp < m.path.length - 1 && m.path[m.wp].distanceToSquared(m.pos) < 0.5 ** 2) m.wp++;
     const wp = m.path[m.wp];
+    if (ropeStep(m.pos, wp)) { // down or up a rope: at its other end
+      m.pos.copy(wp);
+      m.speed = m.maxSpeed = 0;
+      return false;
+    }
     const distance = wp.distanceTo(m.pos);
     if (m.wp === m.path.length - 1 && distance < 0.42) {
       m.hasGoal = false;

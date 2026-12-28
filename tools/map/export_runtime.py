@@ -42,6 +42,7 @@ import w1_paths as W1  # noqa: E402
 import west_works as WW  # noqa: E402
 import link_works as LW  # noqa: E402
 import ctrl_works as CW  # noqa: E402
+import yard_works as YW  # noqa: E402
 import e2_paths as E2  # noqa: E402
 import buried as BURIED  # noqa: E402
 
@@ -235,7 +236,9 @@ for obj in candidates(bpy.context.scene):
     fresh.append({"name": obj.name, "data": data, "phys_data": phys_data, "play": play, "touches": touches,
                   "render": not hidden_render,
                   "stadium": stadium,
-                  "cap": obj.get("lockdown_collide_max"), "phys": obj.get("lockdown_physics"),
+                  "cap": obj.get("lockdown_collide_max"),
+                  # a region skips fold.py, which is what trims the site slab and keeps its old physics
+                  "phys": obj.get("lockdown_physics") or ("legacy" if REGION is not None and obj.name.startswith("校园用地") else None),
                   "phys_dy": float(obj.get("lockdown_physics_dy", 0.0)),
                   "fold": obj.get("lockdown_fold")})
 removed = [n for n in FP if n not in kept]
@@ -322,6 +325,11 @@ log(f"Link legacy drops: {len(LW_IDS)} collider ids, {len(LW_BOXES)} boxes")
 # faces of the old teaching block that ctrl_works.py replaced: same case
 CW_IDS, CW_BOXES = CW.legacy_drop(legacy_map["colliders"])
 W1_IDS, W1_BOXES = W1_IDS | CW_IDS, np.concatenate([W1_BOXES, CW_BOXES])
+# posts, edges and small parts of the array field and the bunker shafts that yard_works.py and shaft_works.py hid
+for _coll in (YW.COLL, YW.SHAFTS):
+    _ids, _boxes = YW.legacy_drop(FP, _coll)
+    W1_IDS, W1_BOXES = W1_IDS | _ids, np.concatenate([W1_BOXES, _boxes])
+    log(f"{_coll} legacy drops: {len(_ids)} collider ids, {len(_boxes)} boxes")
 
 legacy_prims, legacy_instanced = [], []
 cut_tris = w1_tris = 0
@@ -642,6 +650,8 @@ for item in fresh:
     cell = DECOR_CELL if decor else PLAY_CELL
     cent = pos[tris].mean(1)
     level = level_of(cent)
+    if HALL is not None and item["name"].startswith("SW_"):   # shaft_works.py: the entrances are seen up their
+        level[(cent[:, 1] < 0) & (level == 0)] = 2            # chutes from below, where the surface is off
     sheet = None
     shown = item.get("shown", np.ones(len(tris), bool))
     for slot in (np.unique(mi) if item["render"] else []):

@@ -397,7 +397,7 @@ function marks(g, S, W, H, t, z, map, clock = t) {
     text(g, "BUNKER // BOUNTY", 0, 0, { font: MONO, size: Math.max(6, (7 * u) / Math.sqrt(z)), color: ink, align: "left", spacing: 0.6 * u });
     g.restore();
   }
-  // its eight gates: a white square, black inside, a white core
+  // its gates: a white square, black inside, a white core
   map.gates.forEach(([x, y], k) => {
     if (!show(1 + (k % 4))) return;
     const r = (5 * u) / Math.sqrt(z);

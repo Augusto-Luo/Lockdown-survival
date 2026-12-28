@@ -135,10 +135,11 @@ test("ground enemies reach every upper corridor through supported stairs, withou
 });
 
 test("the upper ring inner and outer guards stop the standing player", () => {
+  // yard_works.py widened the ring to one side (north on this side, west on that): those rails stand further out
   for (const [start, direction, axis, limit, positive] of [
     [[-85, 9.6, -21.4], [0, 0, 1], "z", -20.8, true],
-    [[-85, 9.6, -21.4], [0, 0, -1], "z", -22, false],
-    [[-90.1, 9.6, -39], [-1, 0, 0], "x", -90.7, false],
+    [[-85, 9.6, -21.4], [0, 0, -1], "z", -23.1, false],
+    [[-90.1, 9.6, -39], [-1, 0, 0], "x", -92.5, false],
     [[-90.1, 9.6, -39], [1, 0, 0], "x", -89.5, true],
   ]) {
     const pos = vector(start),
@@ -191,11 +192,11 @@ test("accepted GLB bullet geometry blocks the slab and visible rails while prese
       [0, 0, 1],
     ],
     [
-      [-85, 10.7, -21.4],
+      [-85, 10.7, -22.3],
       [0, 0, -1],
     ],
     [
-      [-90.1, 10.7, -39],
+      [-91.7, 10.7, -39],
       [-1, 0, 0],
     ],
     [

@@ -1,4 +1,4 @@
-// What the bounty match puts into the world: the eight bunker gates and their terminals, the keys
+// What the bounty match puts into the world: the four bunker gates and their terminals, the keys
 // and perk chips our team knows about, our own way out, and a beacon over a bounty on the ground.
 // Driven by the rules; owns no rules itself. The gates are the one thing here with a body: while
 // they are shut each is a row of collision boxes that also stop bullets and sight.

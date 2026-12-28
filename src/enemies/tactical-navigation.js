@@ -1,4 +1,5 @@
 import { Vector3 } from "../vendor/three-r180.js";
+import { ropeAt } from "../world/ropes.js";
 
 const candidate = new Vector3();
 const eye = new Vector3();
@@ -18,7 +19,7 @@ export function groundPoint(physics, from, desired, radius = 1) {
 }
 
 export function atLadder(point, ladders = []) {
-  return ladders.some(ladder =>
+  return Boolean(ropeAt(point, 1.6)) || ladders.some(ladder =>
     Math.abs(point.y - ladder.bottom) < 1 && Math.hypot(point.x - ladder.x, point.z - ladder.z) < 1.6 ||
     Math.abs(point.y - ladder.top) < 1 && Math.hypot(point.x - ladder.exitX, point.z - ladder.exitZ) < 1.6);
 }
