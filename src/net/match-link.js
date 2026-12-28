@@ -173,6 +173,16 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     entry.body.remote = null;
     entry.human = null;
     if (entry.body.hunt) entry.body.hunt.thinkAt = 0;
+    // Human snapshots only include the visible weapon. On disconnect, resume
+    // the issued pair even if the last snapshot showed a looted third gun.
+    const body = entry.body;
+    if (body.pair && body.hunt) {
+      const id = body.weaponId === "revolver" ? "revolver" : "lever";
+      body.setWeapon?.(id);
+      body.weaponId = id;
+      body.issuedWeapon = body.pair[id].gun;
+      body.hunt.magRounds = body.pair[id].used;
+    }
     rebuildTable();
     announceTable();
   }
@@ -241,7 +251,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       const held = from === hostId && remotes.get(theirs.ids[data[2]]);
       const muzzle = vec(data[3]), dir = vec(data[4]);
       if (!held || !muzzle || !dir || !held.entry.body.alive) return;
-      showShot(held.entry.body, muzzle, dir, null, muzzle);
+      const weapon = data[5] === "lever" || data[5] === "revolver" ? data[5] : null;
+      if (weapon && held.entry.body.weaponId !== weapon) held.entry.body.setWeapon?.(weapon);
+      showShot(held.entry.body, muzzle, dir, weapon, muzzle);
     },
     g(from, data) {
       const start = vec(data[3]), dir = vec(data[4]), target = vec(data[5]);
@@ -402,7 +414,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       offs.push(events.on("enemy:fire", (shot) => {
         const body = shot?.enemy, index = body && !body.remote ? table.index.get(body.hunt?.id) : undefined;
         if (replaying || index === undefined || !shot.pos || !shot.dir) return;
-        send(["f", index, xyz(shot.pos), unit(shot.dir)]);
+        const packet = ["f", index, xyz(shot.pos), unit(shot.dir)];
+        if (body.pair) packet.push(body.weaponId);
+        send(packet);
       }));
       // A hunter's death travels as the rules' own event; the garrison's has no other messenger.
       offs.push(events.on("enemy:killed", ({ enemy, killerId, victimId, headshot }) => {

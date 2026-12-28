@@ -1,8 +1,4 @@
-// Equipment kits. Everyone walks in with one of these and nothing else: no prices, no stash.
-// A kit supplies exactly one primary, armour and the listed consumables; a second weapon is a
-// field pickup. Kits only issue tier 1–2 guns and at most the mid-tier tactical vest, and every kit
-// carries one armour repair: tier 3–4 guns and heavy plates are found in hot zones and on elite squads.
-// The hunter bots use the same kits (BOUNTY.archetypes[*].kit).
+// Default WOLF equipment. Hounds share the seat preset IDs, with their own supplies below.
 export const KITS = [
   {
     id: "assault",
@@ -42,10 +38,25 @@ export function kitReserve(baseReserve) {
   return Math.round((baseReserve || 0) * KIT_RESERVE);
 }
 
-export function kitEntries({ primary, armor, supplies }) {
-  return [{ id: primary, qty: 1 }, { id: armor, qty: 1 }, ...supplies];
+export function kitEntries({ primary, secondary, armor, supplies }) {
+  return [{ id: primary, qty: 1 }, ...(secondary ? [{ id: secondary, qty: 1 }] : []), { id: armor, qty: 1 }, ...supplies];
 }
 
-export function kitDef(id) {
-  return KITS.find((kit) => kit.id === id) || KITS[0];
+// Seats transmit the same three stable preset IDs across team/mode changes.
+// Only the bounty Hounds interpret the selection as a supply pack.
+export const HOUND_SUPPLIES = [
+  { id: "assault", name: "追猎", code: "HUNT", description: "多带一组重型弹，适合持续追击。",
+    supplies: [["ammo_heavy", 32], ["bandage", 2], ["armor_kit", 1], ["frag", 1]] },
+  { id: "breacher", name: "续战", code: "SUSTAIN", description: "携带医疗包和双份修甲包，延长野外作战时间。",
+    supplies: [["ammo_heavy", 24], ["medkit", 1], ["bandage", 2], ["armor_kit", 2]] },
+  { id: "recon", name: "强攻", code: "BREACH", description: "用两枚闪光弹和破片手雷争夺室内据点。",
+    supplies: [["ammo_heavy", 24], ["bandage", 1], ["armor_kit", 1], ["flashbang", 2], ["frag", 1]] },
+].map(pack => ({
+  ...pack, primary: "lever", secondary: "revolver", armor: "vest_1",
+  supplies: pack.supplies.map(([id, qty]) => ({ id, qty })),
+}));
+
+export function kitDef(id, team, skirmish = false) {
+  const kits = team === "hounds" && !skirmish ? HOUND_SUPPLIES : KITS;
+  return kits.find((kit) => kit.id === id) || kits[0];
 }

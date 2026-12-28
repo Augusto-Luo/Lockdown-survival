@@ -525,7 +525,7 @@ function createRaidFlow(context, front) {
     // Dealt for everybody, each human stands on their own spot of the ring; alone, in its middle.
     const spawn = ownSpawn(ours, net);
     if (net) {
-      net.begin({ roster, rules, sites, spot: spawn.pos, weapon: skirmish ? rules.weaponOf(OWN) : kitDef(inventory.state.loadout.kit).primary });
+      net.begin({ roster, rules, sites, spot: spawn.pos, weapon: skirmish ? rules.weaponOf(OWN) : context.weapon.id });
       raid.net = net;
     } else if (!skirmish) {
       recentStarts.unshift(ours.start.pos.clone());
@@ -704,13 +704,14 @@ function createRaidFlow(context, front) {
     const client = session.client;
     raid.deploying = true;
     inventory.setLoadout(setup.local);
+    const kit = kitDef(inventory.state.loadout.kit, setup.own, isSkirmish(setup.settings));
     prep.isOpen && prep.hide();
     menus.show("none");
     try {
       if (equipmentMove) await equipmentMove;
       // 3v3 对抗 hands everybody the first gun of the ladder, whatever the kit issues.
       const ladder = isSkirmish(setup.settings) ? SKIRMISH.ladder : null;
-      await context.weapon.setPrimary(ladder ? ladder[0] : kitDef(inventory.state.loadout.kit).primary);
+      await context.weapon.setPrimary(ladder ? ladder[0] : kit.primary, kit.secondary ?? null, !ladder);
       if (ladder) context.weapon.preload(ladder).catch((error) => console.warn("无法预载升级武器", error));
     } catch (error) {
       if (session.client !== client) return null;
@@ -738,7 +739,7 @@ function createRaidFlow(context, front) {
     clearLoot();
     context.combat.reset();
     context.weapon.reset();
-    const loadout = inventory.startMatch();
+    const loadout = inventory.startMatch(kit);
     if (isSkirmish(setup.settings)) inventory.ammo.issue(SKIRMISH.ladder[0], ladderReserve(SKIRMISH.ladder[0]));
     const character = characterDef(loadout.character);
     raid.character = character;
@@ -773,7 +774,7 @@ function createRaidFlow(context, front) {
     if (!raid.arena) placeContainers(); // 3v3 对抗 is kits only: nothing to search
     overlay.bag(inventory.backpack.items, (id) => itemDef(id)?.name || id);
     overlay.setVisible(true);
-    overlay.toast(`${kitDef(loadout.kit).name}包就绪`);
+    overlay.toast(`${kit.name}包就绪`);
     hud.reset();
     bountyHud.reset();
     refreshMarkers(true);

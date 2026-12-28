@@ -302,6 +302,7 @@ test("a human who leaves the room is played by the host's AI from where they sto
   k.context.player.pos.x += 4;
   run(0.5);
   const body = h.body("hounds-2");
+  body.weaponId = "m77"; // picked up in the field before disconnecting
   const stood = body.pos.clone();
   assert.equal(h.link.snapshot().table, 5);
   // The relay says k is gone. On a guest that is nothing to act on; on the host the seat changes hands.
@@ -309,6 +310,8 @@ test("a human who leaves the room is played by the host's AI from where they sto
   assert.equal(g.link.onRoom(room), null);
   assert.equal(h.link.onRoom(room), null);
   assert.equal(body.remote, null, "the host's AI has it now");
+  assert.equal(body.weaponId, "lever");
+  assert.equal(body.issuedWeapon, body.pair.lever.gun);
   assert.ok(apart(body.pos, stood) < 0.011);
   assert.equal(h.link.snapshot().table, 6);
   net.pump();

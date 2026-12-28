@@ -978,3 +978,27 @@
   letter-spacing: 0.1em;
   white-space: nowrap;
 }
+
+/* Hound bounty issue. The cartridges in the pack serve both guns. */
+.lb-dual { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px; }
+.lb-dual > div { padding:10px 12px; background:var(--ax-raised); border-top:3px solid #db1232; }
+.lb-dual span, .lb-dual small { display:block; font:600 11px/1.6 var(--ax-mono),var(--ax-cjk); color:var(--ax-soft); }
+.lb-dual svg { display:block; width:100%; height:52px; margin:4px 0; fill:var(--ax-paper); fill-rule:evenodd; }
+.lb-dual b { font:700 16px var(--ax-cjk); }
+.lb-pool { display:flex; justify-content:space-between; flex-wrap:wrap; padding:7px 12px; color:white; background:#bc1029; font:600 13px/1.5 var(--ax-cjk); }
+
+/* Leave room for all three pack choices on laptop displays. */
+@media (max-height: 830px) {
+  .lb-dual > div { padding: 5px 9px; }
+  .lb-dual svg { height: 35px; margin: 1px 0; }
+  .lb-dual span { display: none; }
+  .lb-pool { padding: 4px 9px; }
+  .lb-dual ~ .lb-sec .lb-card {
+    padding: 7px 8px;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    grid-template-areas: "n name tag" "n desc desc";
+    gap: 0 7px;
+  }
+  .lb-dual ~ .lb-sec .lb-card span { display: none; }
+  .lb-dual ~ .lb-sec .lb-card em { grid-row: 1; }
+}

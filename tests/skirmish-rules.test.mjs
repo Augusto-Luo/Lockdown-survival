@@ -43,8 +43,8 @@ function match(settings = {}, { mirror = false, rng = () => 0, ends = [0, 50] } 
   return { roster, rules, events, run, live, kills, of };
 }
 
-test("the ladder is every gun once, weakest tier first, and every rung is a gun the bots can fire", () => {
-  assert.deepEqual([...SKIRMISH.ladder].sort(), ARSENAL.map((def) => def.id).sort());
+test("the ladder is every skirmish gun once, weakest tier first, and every rung is a gun the bots can fire", () => {
+  assert.deepEqual([...SKIRMISH.ladder].sort(), ARSENAL.filter(def => !def.hound).map((def) => def.id).sort());
   const tiers = SKIRMISH.ladder.map((id) => ITEMS[id].tier);
   assert.deepEqual(tiers, [...tiers].sort((a, b) => a - b), "tiers never go down along the ladder");
   assert.equal(ITEMS[SKIRMISH.ladder[LAST]].tier, Math.max(...tiers));

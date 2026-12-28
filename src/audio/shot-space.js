@@ -4,7 +4,7 @@ import { ao } from "./synthesis.js";
 // its report, never hits, UI, reloads or the charging loop, into this return.
 export const SHOT_SEND = {
   bully: .30, twin_tap: .42, m77: .48, b33: .54,
-  magnum: .58, zeus: .62, wstr: .78, longshot: 1,
+  lever: .82, revolver: .61, magnum: .58, zeus: .62, wstr: .78, longshot: 1,
 };
 
 const up = { x: 0, y: 1, z: 0 };

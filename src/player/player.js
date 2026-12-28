@@ -60,6 +60,7 @@ var AIR_JUMP_SPEED = Math.sqrt(
 
 function createPlayer(context) {
   const leanController = createLeanController();
+  let recoilPulse = null;
   const ladderController = createLadderController(context, {
     radius: PLAYER_DIMENSIONS.radius,
     height: PLAYER_MOVEMENT.standHeight,
@@ -136,6 +137,7 @@ function createPlayer(context) {
         return ladderController.mountAvailability(C);
       },
       reset(F) {
+        recoilPulse = null;
         let X = F ||
           (context.level && context.level.playerStart) || {
             pos: new Vector3(),
@@ -216,7 +218,13 @@ function createPlayer(context) {
       heal(F) {
         C.alive && (C.health = Math.min(C.maxHealth, C.health + F));
       },
-      addRecoil(F = 0, X = 0) {
+      addRecoil(F = 0, X = 0, pulse = null) {
+        // A timed kick never writes into mouse aim. The next shot starts
+        // after this offset has reached exactly zero.
+        if (pulse) {
+          recoilPulse = { pitch: F, yaw: X, t: 0, hold: pulse.hold, end: pulse.end };
+          return;
+        }
         let ne = PLAYER_MOVEMENT.recoilKeep;
         ((C.pitch = clamp(
           C.pitch + F * ne,
@@ -595,8 +603,19 @@ function createPlayer(context) {
     );
     C.lean = leaning.amount;
     C.eye.copy(leaning.eye);
-    let me = clamp(C.pitch + b, -1.55, 1.55),
-      ee = C.yaw + m;
+    let pitch = C.pitch + b, yaw = C.yaw + m;
+    if (recoilPulse) {
+      recoilPulse.t += F;
+      const { t, hold, end } = recoilPulse;
+      if (t >= end || !C.alive || C.downed) recoilPulse = null;
+      else {
+        const strength = smoothstep(0, .026, t) * (1 - smoothstep(hold, end, t));
+        pitch += recoilPulse.pitch * strength;
+        yaw += recoilPulse.yaw * strength;
+      }
+    }
+    let me = clamp(pitch, -1.55, 1.55),
+      ee = yaw;
     (T.set(me, ee, 0, "YXZ"), C.forward.set(0, 0, -1).applyEuler(T));
     let B = _ * _,
       P = M,

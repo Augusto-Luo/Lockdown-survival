@@ -410,6 +410,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.absent = false),
           (m.downed = false),
           (m.issuedWeapon = null),
+          (m.pair = null),
           (m.fieldTeam = null),
           (m.coverPlan = m.avoidCover = m.doorPost = null),
           (m.coverScan = m.searchLeg = m.stalls = m.stuckT = 0),

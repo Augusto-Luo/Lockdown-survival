@@ -974,6 +974,30 @@ function u_(i, e, t) {
       h(id + "#0", rendered);
     }
   }).catch((error) => console.warn("[audio] using synthetic entry cues", error));
+  // Mono sprite, half a second per cue. Keep synthesized low end and
+  // individual tails. Positional voices retain their own filtered reports.
+  if (clips) clips.ready.then(async () => {
+    const file = await fetch(`${import.meta.env?.BASE_URL || "./"}audio/hound.ogg`);
+    if (!file.ok) throw new Error(`hound.ogg: ${file.status}`);
+    const recording = await e.decodeAudioData(await file.arrayBuffer());
+    const source = recording.getChannelData(0);
+    if (recording.duration < 4.4) throw new Error("Truncated Hound sprite");
+    const cues = ["shot_lever", "shot_revolver", "lever_open", "lever_close", "lever_insert",
+      "revolver_open", "revolver_eject", "revolver_insert", "revolver_close"];
+    cues.forEach((id, index) => {
+      for (let variant = 0; variant < Go[id].n; variant++) {
+        const { ch: [dry], sr } = r_(id, variant);
+        const ratio = recording.sampleRate / sr;
+        const start = index * recording.sampleRate / 2;
+        for (let j = 0; j < Math.min(dry.length, sr * .4); j++) {
+          const offset = start + j * ratio, a = Math.floor(offset);
+          const sample = source[a] + (source[a+1] - source[a]) * (offset-a);
+          dry[j] += sample * (index < 2 ? 1.05 : .92);
+        }
+        h(id + "#" + variant, o_(Go[id], dry, sr));
+      }
+    });
+  }).catch(error => console.warn("[audio] using synthesized Hound cues", error));
   // The charge weapon's coil: one loop whose pitch and level follow the charge.
   let coil = null,
     coilAt = 0;
@@ -1006,6 +1030,11 @@ function u_(i, e, t) {
         ev.phase === "full" && ze("coil_full", { jitter: 0 }));
     }),
     ln("weapon:reload", (te) => {
+      if (te.weapon === "lever" || te.weapon === "revolver") {
+        const id = te.weapon + "_" + te.phase;
+        if (Go[id]) ze(id, { jitter: .022 });
+        return;
+      }
       te.phase === "magout"
         ? ze("reload_magout")
         : te.phase === "magin"

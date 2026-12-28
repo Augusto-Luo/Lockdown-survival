@@ -7,7 +7,7 @@ import {
   PerspectiveCamera, PlaneGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
-import { loadSquadMesh } from "../enemies/bodies/squad-models.js";
+import { houndDisplayGun } from "../weapons/hound-guns.js";
 import { portraitPose } from "./portrait-poses.js";
 import { squadColour } from "./squad-colours.js";
 import { ARSENAL, buildWeaponModel } from "../weapons/arsenal.js";
@@ -212,13 +212,7 @@ export function createSquadStage(onWeapons = () => {}) {
     try {
       let model;
       if (prop) {
-        const { geometry, material } = await loadSquadMesh("hounds", prop);
-        // The exported origin is the firing palm, barrel along -Z.
-        const fore = prop === "lever" ? [0, 0.039, -0.36] : [0, 0, -0.05];
-        const root = new Mesh(geometry, material);
-        const scale = prop === "lever" ? 0.92 : 1;
-        root.scale.setScalar(scale);
-        model = { root, anchors: { fore: fore.map((v) => v * scale) } };
+        model = await houndDisplayGun(prop);
       } else {
         const def = ARSENAL.find((entry) => entry.id === weapon);
         if (!def) throw new Error(`Unknown kit primary: ${weapon}`);

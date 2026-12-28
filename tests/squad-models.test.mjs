@@ -6,14 +6,17 @@ import { squadBody, loadSquadMesh } from "../src/enemies/bodies/squad-models.js"
 import { operatorMaterial, TEAM_COLORS } from "../src/enemies/operator-mesh.js";
 import { portraitPose } from "../src/ui/portrait-poses.js";
 import { ARSENAL } from "../src/weapons/arsenal.js";
+import { buildHoundGun } from "../src/weapons/hound-guns.js";
+import { poseHound } from "../src/weapons/hound-action.js";
+import { Euler, Group, Quaternion } from "../src/vendor/three-r180.js";
 import { KITS } from "../src/raid/kits.js";
 
-test("only Hound portraits lock their guns, independent of kit and field arsenal", () => {
+test("only Hound portraits lock their guns, independent of supplies, using the same guns as in the field", () => {
   for (const { primary } of KITS) {
     for (const [seat, prop] of ["revolver", "lever", "lever"].entries()) {
       assert.equal(portraitPose(0, seat, primary).prop ?? primary, primary);
       assert.equal(portraitPose(1, seat, primary).prop ?? primary, prop);
-      assert.ok(!ARSENAL.some(({ id }) => id === prop));
+      assert.ok(ARSENAL.some(({ id, hound }) => id === prop && hound));
     }
   }
 });
@@ -95,6 +98,45 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
     assert.ok(geometry.boundingBox.min.z < -0.35);
     assert.ok(geometry.boundingBox.max.z > 0);
   }
+  // The scaled front post, rather than the ring around it, sets the sight line.
+  const rifle = await buildHoundGun(ARSENAL.find(gun => gun.id === "lever"));
+  const barrel = rifle.root.children.find(child => child.isMesh);
+  const vertices = barrel.geometry.attributes.position;
+  let tip = 0;
+  for (let i = 0; i < vertices.count; i++) {
+    if (vertices.getZ(i) < -.67 && Math.abs(vertices.getX(i)) < .002) {
+      tip = Math.max(tip, vertices.getY(i) * barrel.scale.y);
+    }
+  }
+  assert.ok(Math.abs(tip - rifle.sightAboveGrip) < .0001);
+
+  // Exercise the actual GLB cut and the first-person rig with no extra fetch.
+  const def = ARSENAL.find(gun => gun.id === "revolver");
+  const model = await buildHoundGun(def);
+  const slot = { model, def, armL: new Group(), armR: new Group() };
+  const { drum } = model;
+  const base = [.034, .085, -.03];
+  assert.equal(drum.children.length, 2); // textured shell and sealed core
+  assert.equal(drum.children[0].material, (await loadSquadMesh("hounds", def.id)).material);
+  for (const t of [0, .07, .2, .35]) {
+    slot.stroke = { t };
+    poseHound(slot, null, base);
+    assert.equal(drum.position.length(), 0);
+    assert.equal(drum.quaternion.w, 1);
+  }
+  function orientation(t) {
+    const { pose } = poseHound(slot, { t, speed: 1, T: 2.85 }, base);
+    const view = new Euler(...base.map((a, i) => a + pose[i + 4]), "YXZ");
+    return new Quaternion().setFromEuler(view).multiply(drum.quaternion);
+  }
+  assert.ok(orientation(.75).angleTo(orientation(.9)) < 1e-6);
+  orientation(1.2);
+  assert.equal(drum.visible, false);
+  orientation(1.7);
+  assert.ok(drum.visible && drum.position.x < -.08);
+  orientation(1.92);
+  assert.equal(drum.position.length(), 0);
+  assert.equal(drum.quaternion.w, 1);
   assert.equal(requests.length, 8);
   assert.equal(new Set(requests).size, 8);
 

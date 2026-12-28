@@ -3,7 +3,7 @@
 // as the victim's page. A burst pauses only after its last shot.
 import { pathToFileURL } from "node:url";
 import { ARSENAL } from "../src/weapons/arsenal.js";
-import { damageAtRange, pvpDamage } from "../src/weapons/damage.js";
+import { bountyWeapon, damageAtRange, pvpDamage } from "../src/weapons/damage.js";
 import { createArmorState, equipVest, absorbDamage } from "../src/raid/armor.js";
 import { round2 } from "../src/net/sync.js";
 
@@ -32,8 +32,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   for (const gun of ARSENAL) for (const distance of [12, 30, 60]) for (const hp of [100, 118])
     for (const vest of [null, "vest_1", "vest_2", "vest_3"]) for (const part of ["body", "weak"]) {
       const target = { distance, hp, vest, part };
-      const before = duel(gun, { ...target, original: true }), after = duel(gun, target);
-      console.log([gun.id, distance, hp, vest || "none", part, before.shots, before.seconds.toFixed(3),
+      const before = gun.hound ? { shots: "", seconds: NaN } : duel(gun, target), after = duel(bountyWeapon(gun), target);
+      console.log([gun.id, distance, hp, vest || "none", part, before.shots, gun.hound ? "" : before.seconds.toFixed(3),
         after.shots, after.seconds.toFixed(3)].join(","));
     }
 }

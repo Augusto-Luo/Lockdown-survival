@@ -35,7 +35,7 @@ export const SYSTEM = [
 
 // open: the id of the popover that is open, or null. colours: id -> CSS colour. data: id -> the
 // little reading on the strip. mode: { id, short, name }. people: [{ ready }], seats: how many fit.
-export function railHTML({ open, colours, scarlet, data, mode, people, seats, fullscreen }) {
+export function railHTML({ open, colours, scarlet, data, mode, people, seats, fullscreen, supplies = false }) {
   const label = fullscreen === "on" ? "退出全屏" : "进入全屏";
   const expanded = (id) => `aria-expanded="${open === id}" aria-controls="lb-fly-${id}"`;
   const strip = (entry, index) => `<button class="lb-strip s${index + 1}${open === entry.id ? " on" : ""}${scarlet === entry.id ? " scarlet" : ""}" data-nav="${entry.id}" style="--c:${colours[entry.id]}" ${expanded(entry.id)} title="${entry.name}（${index + 1}）"><s class="lb-ink"></s>
@@ -44,7 +44,7 @@ export function railHTML({ open, colours, scarlet, data, mode, people, seats, fu
   return `
     <div class="lb-brand"><b>LKDN</b><span>封锁区</span></div>
     <div class="lb-strips">
-      ${STRIPS.map(strip).join("")}
+      ${STRIPS.map((entry, i) => strip(supplies && entry.id === "kit" ? { ...entry, name: "出击补给" } : entry, i)).join("")}
       <div class="lb-cmd" role="group" aria-label="系统">${SYSTEM.map(key).join("")}${fullscreen ? `<button class="lb-key" data-act="fullscreen" aria-label="${label}" title="${label}">${railIcon("full")}</button>` : ""}</div>
       <button class="lb-mode" data-nav="room" data-from="mode" title="当前模式：${mode.name}">${railIcon(mode.id)}<b>${mode.short}</b></button>
     </div>

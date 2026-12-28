@@ -234,6 +234,7 @@ function simplify(loop, tolerance) {
 
 function outline(def) {
   const tris = sideTriangles(readGlb(path.join(ROOT, "public", def.url)));
+  if (def.hound) for (let i = 0; i < tris.length; i += 2) tris[i] *= -1;
   const longest = Math.max(...ARSENAL.map((gun) => gun.length));
   const raster = rasterise(tris, Math.max(SHORTEST, def.length / longest));
   tidy(raster, SPECK * SS * SS, PINHOLE * SS * SS);

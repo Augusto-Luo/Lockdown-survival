@@ -65,10 +65,14 @@ export function resupplyHunter(enemy, kitId, gift = null) {
   if (gift && gift in enemy.grenades) enemy.grenades[gift]++;
 }
 
-function equip(enemy, role) {
+function equip(enemy, role, team, arena) {
   applyEnemyDifficulty(enemy, role.profile);
-  const kit = kitDef(role.kit), armor = itemDef(kit.armor);
+  const kit = kitDef(role.kit, team, arena), armor = itemDef(kit.armor);
   enemy.issuedWeapon = ARSENAL.find(def => def.id === kit.primary);
+  enemy.pair = kit.secondary ? {
+    lever: { gun: enemy.issuedWeapon, used: 0 },
+    revolver: { gun: ARSENAL.find(def => def.id === kit.secondary), used: 0 },
+  } : null;
   supply(enemy, kit);
   enemy.weaponId = kit.primary;
   enemy.setWeapon?.(kit.primary);
@@ -96,7 +100,7 @@ export function deployHunter(context, match, team, member, pos, yaw) {
   const archetype = member.slot;
   // A seat may carry its own kit (the room lets bots and stand-ins pick one).
   const role = match.config.archetypes[archetype];
-  equip(enemy, member.kit ? { ...role, kit: member.kit } : role);
+  equip(enemy, member.kit ? { ...role, kit: member.kit } : role, team.id, Boolean(match.arena));
   enemy.kitId = member.kit || role.kit;
   if (match.arena && match.rules.weaponOf) armHunter(enemy, match.rules.weaponOf(team.id));
   enemy.callsign = member.name;

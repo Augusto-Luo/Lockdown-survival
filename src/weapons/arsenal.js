@@ -12,6 +12,8 @@ import {
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 import { loadBuffer } from "../app/preload.js";
+import { buildHoundGun, HOUND_GUNS } from "./hound-guns.js";
+import { hasSquadMesh } from "../enemies/bodies/squad-models.js";
 import { applyScopeGlass } from "./scope.js";
 
 export const ARSENAL = [
@@ -415,6 +417,7 @@ export const ARSENAL = [
     sightZ: 0.245,
     adsZ: -0.28,
   },
+  ...HOUND_GUNS,
 ];
 
 const normName = (name) => String(name || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -468,7 +471,7 @@ export function weaponUrl(def) {
 const weaponSources = new Map();
 
 export function hasWeaponSource(def) {
-  return weaponSources.has(weaponUrl(def));
+  return def.hound ? hasSquadMesh(weaponUrl(def)) : weaponSources.has(weaponUrl(def));
 }
 
 function weaponSource(def) {
@@ -560,6 +563,7 @@ export async function buildWeaponModel(def, { allowProxy = true } = {}) {
   let built = null;
   if (!allowProxy || (typeof window !== "undefined" && typeof document !== "undefined")) {
     try {
+      if (def.hound) return await buildHoundGun(def);
       built = await loadGLB(def);
     } catch (error) {
       if (!allowProxy) throw error;

@@ -111,19 +111,23 @@ export function resolveDistantShot(enemy, target, rng, baseDamage) {
 }
 
 // (twin_tap, b33 and zeus are only ever in a bot's hands on the 3v3 ladder, src/match/skirmish-config.js)
-export const HUNTER_ROUND = { wstr: 32, magnum: 30, longshot: 42, bully: 9, m77: 14, twin_tap: 20, b33: 15, zeus: 50 };
+export const HUNTER_ROUND = { lever: 36, revolver: 27, wstr: 32, magnum: 30, longshot: 42, bully: 9, m77: 14, twin_tap: 20, b33: 15, zeus: 50 };
 export const HUNTER_BURST = { bully: 4, m77: 3, twin_tap: 2, b33: 3 };
 
 // Fire discipline against the garrison. Keep short bursts for patrols. A
 // shield carrier draws sustained, steadier fire until it goes down. These
 // packets still go through the muzzle, cover, frontal shield and armour.
 const SKIRMISH = {
+  lever: { damage: 58, rounds: 1, pause: 0.65 },
+  revolver: { damage: 43, rounds: 1, pause: 0.5 },
   wstr: { damage: 40, rounds: 1, pause: 0.9 },
   magnum: { damage: 38, rounds: 1, pause: 0.9 },
   m77: { damage: 14, rounds: 3, pause: 0.9 },
   bully: { damage: 12, rounds: 5, pause: 0.72 },
 };
 const SUSTAINED = {
+  lever: { damage: 72, rounds: 1, pause: 0.5 },
+  revolver: { damage: 51, rounds: 1, pause: 0.43 },
   wstr: { damage: 52, rounds: 1, pause: 0.52 },
   magnum: { damage: 50, rounds: 1, pause: 0.52 },
   m77: { damage: 14, rounds: 7, bossRounds: 11, pause: 0.34 },
@@ -148,9 +152,33 @@ function distantGuardRounds(enemy, target) {
 // It was 1.5–2.9 s for every gun, which read as a bot standing there between shots.
 export const DUEL_PAUSE = Object.freeze({
   bully: [0.95, 0.75], m77: [0.95, 0.75], twin_tap: [0.95, 0.75], b33: [0.95, 0.75],
+  lever: [0.8, 0.48], revolver: [0.62, 0.45],
   magnum: [1.15, 0.8], wstr: [1.15, 0.8], longshot: [1.3, 0.8], zeus: [1.6, 0.8],
 });
 const GUARD_PAUSE = [1.5, 1.4];
+
+// Retain both magazines between draws. Like the other hunters, bots can
+// replenish a depleted magazine after spending the weapon's reload time.
+function drawPair(enemy, id, now) {
+  const { hunt, pair } = enemy;
+  pair[enemy.weaponId].used = hunt.magRounds || 0;
+  enemy.issuedWeapon = pair[id].gun;
+  enemy.weaponId = id;
+  enemy.setWeapon?.(id);
+  hunt.magRounds = pair[id].used;
+  hunt.rounds = 0;
+  hunt.winding = false;
+  hunt.shotAt = now + enemy.issuedWeapon.switchTime;
+}
+
+function reloadHunter(enemy, now) {
+  const { hunt, issuedWeapon, pair } = enemy;
+  if (pair) pair[enemy.weaponId].used = 0;
+  hunt.magRounds = hunt.rounds = 0;
+  enemy.reloadDuration = issuedWeapon.reloadT * (1 + hunt.match.rules.perkValue(hunt.id, "handling"));
+  enemy.reloadLeft = enemy.reloadDuration;
+  hunt.shotAt = Math.max(hunt.shotAt, now + enemy.reloadDuration);
+}
 
 export function updateVolley(enemy, context, now) {
   if ((context.time?.t ?? now) < (enemy.blindUntil || 0)) return;
@@ -159,6 +187,17 @@ export function updateVolley(enemy, context, now) {
   const target = currentTarget(enemy, context.player);
   if (!target || enemy.pos.distanceToSquared(target.pos) > enemy.fireRange ** 2) return;
   const { rng } = hunt.match;
+  if (enemy.pair && enemy.hunter && !hunt.winding) {
+    const d2 = enemy.pos.distanceToSquared(target.pos);
+    const preferred = d2 < 100 ? "revolver" : d2 > 225 ? "lever" : enemy.weaponId;
+    const next = enemy.pair[preferred];
+    // Finish the backup magazine before returning to an empty primary.
+    if (preferred !== enemy.weaponId && (next.used < next.gun.magSize || !hunt.magRounds)) {
+      drawPair(enemy, preferred, now);
+      if (next.used >= next.gun.magSize) reloadHunter(enemy, hunt.shotAt);
+      return;
+    }
+  }
   const weapon = enemy.weaponId;
   const machine = enemy.hunter && target.hunt && !target.hunter;
   const pve = machine ? (target.shield ? SUSTAINED : SKIRMISH)[weapon] : null;
@@ -211,10 +250,20 @@ export function updateVolley(enemy, context, now) {
     hunt.offscreenVolley = hunt.distant;
     hunt.magRounds = (hunt.magRounds || 0) + (hunt.distant ? burst : 1);
     if (hunt.magRounds >= enemy.issuedWeapon.magSize) {
-      hunt.magRounds = hunt.rounds = 0;
-      enemy.reloadDuration = enemy.issuedWeapon.reloadT * (1 + hunt.match.rules.perkValue(hunt.id, "handling"));
-      enemy.reloadLeft = enemy.reloadDuration;
-      hunt.shotAt = Math.max(hunt.shotAt, now + enemy.reloadDuration);
+      if (enemy.pair) {
+        const other = weapon === "lever" ? "revolver" : "lever";
+        if (enemy.pair[other].used < enemy.pair[other].gun.magSize) {
+          drawPair(enemy, other, now);
+          return;
+        }
+        const near = enemy.pos.distanceToSquared(target.pos) < 100;
+        if (other === (near ? "revolver" : "lever")) {
+          drawPair(enemy, other, now);
+          reloadHunter(enemy, hunt.shotAt);
+          return;
+        }
+      }
+      reloadHunter(enemy, now);
     }
   }
 }
