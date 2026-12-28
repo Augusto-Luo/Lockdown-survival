@@ -44,12 +44,12 @@ function setup() {
   return { context, shots, recoil };
 }
 
-test("SMG, B33 and ZEUS use green holo dots and Longshot keeps its etched cross", () => {
+test("SMG, B33, ZEUS and Hound weapons use green holo dots and Longshot keeps its etched cross", () => {
   const camera = new PerspectiveCamera();
   const reticle = createAimReticle({ camera });
   const dot = reticle.group.getObjectByName("reticle-dot");
   const cross = reticle.group.getObjectByName("reticle-cross");
-  assert.deepEqual(ARSENAL.filter((def) => def.reticle === "holo").map((def) => def.id), ["bully", "zeus", "b33"]);
+  assert.deepEqual(ARSENAL.filter((def) => def.reticle === "holo").map((def) => def.id), ["bully", "zeus", "b33", "lever", "revolver"]);
   for (const def of ARSENAL) {
     reticle.setMode(def.reticle);
     assert.equal(dot.visible, def.reticle === "holo", `${def.id} holo dot`);
@@ -57,11 +57,11 @@ test("SMG, B33 and ZEUS use green holo dots and Longshot keeps its etched cross"
   }
 });
 
-test("B33 and ZEUS reveal the holo dot through the real ADS state", async () => {
+test("Holo weapons reveal the holo dot through the real ADS state", async () => {
   const { context } = setup();
   const weapon = await createWeapon(context);
   const reticle = context.camera.getObjectByName("aim-reticle");
-  for (const id of ["b33", "zeus"]) {
+  for (const id of ["b33", "zeus", "lever", "revolver"]) {
     await weapon.setPrimary(id);
     weapon.reset();
     context.input.ads = false;
@@ -325,7 +325,7 @@ test("ADS magnifies world projection at each player's FOV and leaves the view mo
   const { context, tick } = await setupPlayer();
   const { player, weapon } = context;
   const projection = () => context.camera.projectionMatrix.elements[5];
-  const expected = { wstr: 1.15, bully: 1.25, magnum: 1.35, m77: 1.55, b33: 1.75, twin_tap: 2, zeus: 2.6, longshot: 3.2 };
+  const expected = { lever: 1.8, revolver: 1.35, wstr: 1.15, bully: 1.25, magnum: 1.35, m77: 1.55, b33: 1.75, twin_tap: 2, zeus: 2.6, longshot: 3.2 };
   for (const gun of ARSENAL) {
     await weapon.setPrimary(gun.id);
     for (const base of [60, 74, 95]) {
@@ -473,4 +473,70 @@ test("squad arms follow redeployment, cached guns, new pickups and throws withou
   weapon.setArmKit(wolf);
   throwing.setArmKit(wolf);
   checkArms(wolf);
+});
+
+test("Hound triggers carry sub-frame cadence at 30, 60 and 144 FPS, with no held auto-fire", async () => {
+  const { context, shots } = setup();
+  const weapon = await createWeapon(context);
+  for (const [id, rpm, size] of [["lever",120,12], ["revolver",140,7]]) {
+    await weapon.setPrimary(id, null, true);
+    for (const fps of [30,60,144]) {
+      weapon.reset();
+      shots.length = 0;
+      const due = n => n * 60 / rpm;
+      for (let frame = 0; frame <= fps * (due(size-1) + .1); frame++) {
+        const before = shots.length;
+        context.input.fire = !frame || frame === Math.round((due(before) - .05) * fps);
+        weapon.update(1/fps);
+        if (shots.length > before) {
+          assert.ok(Math.abs(frame/fps - due(before)) < 1/fps + 1e-6, id+" "+fps+"fps shot "+shots.length);
+        }
+      }
+      assert.equal(shots.length, size);
+      assert.equal(weapon.ammo, 0);
+      weapon.reset();
+      context.input.fire = true;
+      for (let frame=0; frame<fps; frame++) weapon.update(1/fps);
+      assert.equal(weapon.ammo, size-1);
+    }
+  }
+});
+
+test("Hound dual carry seats cartridges once and shares a single heavy reserve across swaps", async () => {
+  const { context, shots } = setup();
+  const { kitDef } = await import("../src/raid/kits.js");
+  const inventory = createInventory();
+  const kit = kitDef("assault", "hounds");
+  inventory.startMatch(kit);
+  context.raid = { ammo: inventory.ammo };
+  const w = await createWeapon(context);
+  await w.setPrimary(kit.primary, kit.secondary, true);
+  w.reset();
+  const tick = n => { for (let i=0; i<n; i++) w.update(1/60); };
+  const fire = () => { context.input.fire = true; tick(1); context.input.fire = false; tick(36); };
+  assert.deepEqual(w.slots, ["lever", "revolver"]);
+  fire(); fire(); fire();
+  assert.equal(w.reloadNow(), true);
+  tick(43);
+  assert.deepEqual([w.ammo, w.reserve], [9,32]);
+  tick(2);
+  assert.deepEqual([w.ammo, w.reserve], [10,31]);
+  w.select(1); tick(30);
+  assert.deepEqual([w.id,w.ammo,w.reserve], ["revolver",7,31]);
+  fire(); fire();
+  w.reloadNow(); tick(108);
+  assert.equal(w.interrupt(), true);
+  assert.deepEqual([w.ammo, w.reserve], [5,31]);
+  w.reloadNow(); tick(118); w.interrupt();
+  assert.deepEqual([w.ammo,w.reserve], [7,29]);
+  w.select(0); tick(40);
+  assert.deepEqual([w.ammo,w.reserve], [10,29]);
+  w.reloadNow(); tick(45); fire();
+  assert.equal(shots.length,6);
+  assert.deepEqual([w.ammo,w.reserve], [10,28]);
+  w.select(1); tick(40);
+  await w.setPrimary("m77");
+  w.reset();
+  assert.deepEqual(w.slots, ["m77",null]);
+  assert.equal(w.id,"m77");
 });

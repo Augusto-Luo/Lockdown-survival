@@ -8,12 +8,12 @@ import { portraitPose } from "../src/ui/portrait-poses.js";
 import { ARSENAL } from "../src/weapons/arsenal.js";
 import { KITS } from "../src/raid/kits.js";
 
-test("only Hound portraits lock their guns, independent of kit and field arsenal", () => {
+test("only Hound portraits lock their guns, independent of supplies, using the same guns as in the field", () => {
   for (const { primary } of KITS) {
     for (const [seat, prop] of ["revolver", "lever", "lever"].entries()) {
       assert.equal(portraitPose(0, seat, primary).prop ?? primary, primary);
       assert.equal(portraitPose(1, seat, primary).prop ?? primary, prop);
-      assert.ok(!ARSENAL.some(({ id }) => id === prop));
+      assert.ok(ARSENAL.some(({ id, hound }) => id === prop && hound));
     }
   }
 });

@@ -11,7 +11,7 @@ import { itemIcon } from "./item-icons.js";
 import { itemDef, RARITY, TIER_NAMES } from "../raid/items.js";
 import { carriedLoad, weightEffects, WEIGHT } from "../raid/weight.js";
 import { CHARACTERS } from "../raid/characters.js";
-import { KITS, kitDef, kitReserve } from "../raid/kits.js";
+import { KITS, HOUND_SUPPLIES, kitDef, kitReserve } from "../raid/kits.js";
 import { BOUNTY, BOUNTY_NAMES } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
@@ -167,7 +167,7 @@ export function createPrepUI(context, { session, menus }) {
         const key = `${squad.id}:${index}`;
         const human = seat.player && state.players[seat.player];
         const mine = seat.player === session.me;
-        const kit = kitDef(human ? human.kit : seat.bot.kit);
+        const kit = kitDef(human ? human.kit : seat.bot.kit, squad.id, isSkirmish(state));
         const ready = human ? human.ready : true;
         const plate = pin(key, "lb-plate");
         plate.style.setProperty("--squad", colour);
@@ -250,11 +250,12 @@ export function createPrepUI(context, { session, menus }) {
       open: panel,
       colours,
       scarlet,
+      supplies: at?.squad === "hounds" && !isSkirmish(state),
       data: {
         room: `${people.length}/${ROOM.maxHumans}`,
         operator: at ? `P${at.seat + 1}` : "—",
         teams: state.squads.map((squad) => squad.seats.filter((seat) => seat.player).length).join(":"),
-        kit: `K${KIT_IDS.indexOf(kitDef(player.kit).id) + 1}`,
+        kit: `K${KIT_IDS.indexOf(kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state)).id) + 1}`,
         brief: isSkirmish(state) ? `×${SKIRMISH.ladder.length}` : `${state.settings.matchMinutes}′`,
       },
       mode: { id: mode.id, name: mode.name, short: isSkirmish(state) ? "对抗" : "赏金" },
@@ -272,7 +273,7 @@ export function createPrepUI(context, { session, menus }) {
     const people = humans(state);
     const readyCount = people.filter((entry) => entry.ready).length;
     const character = CHARACTERS[player.character] || CHARACTERS.warden;
-    const kit = kitDef(player.kit);
+    const kit = kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state));
     const own = ownSquad(state);
     const waiting = people.length - readyCount;
     const launching = state.phase === "launching";
@@ -290,7 +291,7 @@ export function createPrepUI(context, { session, menus }) {
       : last ? (people.length === 1 ? `只有你一名真人 · 点下后 ${ROOM.countdownSeconds} 秒出击，Esc 可取消` : `其他真人都已准备 · 你点下后 ${ROOM.countdownSeconds} 秒出击`)
         : `真人 <b class="ax-led">${readyCount}/${people.length}</b> 已准备 · 全员准备后 ${ROOM.countdownSeconds} 秒出击`;
     patch(foot, `
-      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${isSkirmish(state) ? `武器随等级发放 · 起手 ${itemDef(SKIRMISH.ladder[0]).name}` : itemDef(kit.primary).name}` : ""}</em></div>
+      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${isSkirmish(state) ? `武器随等级发放 · 起手 ${itemDef(SKIRMISH.ladder[0]).name}` : kit.secondary ? "杠杆步枪 + 左轮 · 共享重型弹" : itemDef(kit.primary).name}` : ""}</em></div>
       <p class="lb-status${notice ? " warn" : ""}" role="status">${notice ? escape(notice) : status}</p>
       <button class="ax-btn ax-primary lb-ready${player.ready && !launching ? " is-ready" : ""}" data-act="ready" aria-pressed="${player.ready}"${launching ? " disabled" : ""}>
         <b>${label}</b><span>${sub}</span>
@@ -347,7 +348,7 @@ export function createPrepUI(context, { session, menus }) {
         </dl>`)}`;
   }
 
-  function operatorPanel(player) {
+  function operatorPanel(player, state) {
     const def = CHARACTERS[player.character] || CHARACTERS.warden;
     const note = RUNNER_NOTES[player.character] || RUNNER_NOTES.warden;
     return `
@@ -360,11 +361,35 @@ export function createPrepUI(context, { session, menus }) {
           <div><dt>主动 <kbd>X</kbd></dt><dd><b>${def.skill}</b>${note.skill}冷却 ${def.cooldown} 秒。</dd></div>
           <div><dt>被动</dt><dd><b>${def.passiveText}</b>整局生效。</dd></div>
         </dl>`)}
-      <p class="lb-note">干员只决定技能和外观。武器、护甲和补给在“武器配置”里选。</p>`;
+      <p class="lb-note">干员只决定技能和外观。${ownSquad(state)?.id === "hounds" && !isSkirmish(state) ? "猎犬携带双枪，在“出击补给”里选物资。" : "武器、护甲和补给在“武器配置”里选。"}</p>`;
+  }
+
+  function houndPanel(kit) {
+    const guns = [kit.primary, kit.secondary];
+    const load = carriedLoad({ carry: guns, armor: kit.armor, bag: kit.supplies });
+    const rounds = pack => pack.supplies.find(entry => entry.id === "ammo_heavy").qty;
+    const supplies = pack => pack.supplies.filter(entry => entry.id !== "ammo_heavy");
+    return `
+      <div class="lb-dual">
+        ${guns.map((id, i) => {
+          const gun = ARSENAL.find(item => item.id === id);
+          return `<div><span>0${i + 1} / ${id.toUpperCase()}</span>${itemIcon(id)}
+            <b>${itemDef(id).name.split(" ").pop()}</b><small>${gun.magSize} 发 · ${gun.rpm} RPM</small></div>`;
+        }).join("")}
+      </div>
+      <div class="lb-pool"><b>共享重型弹 ×${rounds(kit)}</b><span>轻甲 · ${load.load.toFixed(1)} kg</span></div>
+      ${section("选择初始补给", "HOUND / SUPPLY", `<div class="lb-cards" role="listbox" aria-label="出击补给">
+        ${HOUND_SUPPLIES.map((pack, i) => `<button class="lb-card${pack === kit ? " sel" : ""}" role="option" aria-selected="${pack === kit}" data-kit="${pack.id}">
+          <i>0${i + 1}</i><b>${pack.name}</b><span>${pack.code}</span><em>重型弹 ×${rounds(pack)}</em>
+          <small>${supplies(pack).map(item => itemDef(item.id).name + " ×" + item.qty).join(" · ")}</small></button>`).join("")}
+      </div>`)}
+      ${section("随包携带", kit.supplies.length + " 格", `<div class="lb-chips">${kit.supplies.map(entry => `<span>${itemIcon(entry.id)}${itemDef(entry.id).name} ×${entry.qty}</span>`).join("")}</div>
+        <p class="lb-note">${kit.description}双枪已装满，背包备弹由两枪共用。</p>`)}`;
   }
 
   function kitPanel(player, state) {
-    const kit = kitDef(player.kit);
+    const kit = kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state));
+    if (kit.secondary) return houndPanel(kit);
     const ladder = isSkirmish(state); // 3v3 对抗: the squad's rung says which gun, the kit only what else
     const primary = ladder ? SKIRMISH.ladder[0] : kit.primary;
     const weapon = itemDef(primary);
@@ -415,7 +440,7 @@ export function createPrepUI(context, { session, menus }) {
       return `<div class="lb-seat human${mine ? " me" : ""}${human.ready ? " ready" : ""}">
         <i class="lb-dot" title="${human.ready ? "已准备" : "未准备"}"></i>
         <div class="lb-seat-id"><b>${escape(human.name)}${tags.map((tag) => `<em${tag === "管理员" ? ' class="admin"' : ""}>${tag}</em>`).join("")}</b>
-          <small>${CHARACTERS[human.character]?.name || ""} · ${kitDef(human.kit).name}包 · ${human.ready ? "已准备" : "未准备"}</small></div>
+          <small>${CHARACTERS[human.character]?.name || ""} · ${kitDef(human.kit, squad.id, isSkirmish(state)).name}包 · ${human.ready ? "已准备" : "未准备"}</small></div>
         ${admin && !mine ? `<button class="ax-btn ax-quiet" data-place="${human.id}" title="把 ${escape(human.name)} 调到别的座位">调度</button>` : ""}
         ${mine || !mayMove ? "" : `<button class="ax-btn ax-quiet" data-move="${target}" title="和 ${escape(human.name)} 互换座位">换位</button>`}
       </div>`;
@@ -426,8 +451,8 @@ export function createPrepUI(context, { session, menus }) {
       <i class="lb-dot" title="AI 始终就绪"></i>
       <div class="lb-seat-id"><b>${bot.name}<em class="ai">AI</em></b>
         ${editable
-          ? `<span class="lb-tune"><button data-bot-type="${target}" title="点一下换成下一种 AI 类型，装备包跟着换成该类型的默认包。当前：${bot.trait}">${bot.name} ↻</button><button data-bot-kit="${target}" title="点一下换成下一个装备包">${kitDef(seat.bot.kit).name}包 ↻</button></span>`
-          : `<small>${kitDef(seat.bot.kit).name}包 · 始终就绪</small>`}</div>
+          ? `<span class="lb-tune"><button data-bot-type="${target}" title="点一下换成下一种 AI 类型，装备包跟着换成该类型的默认包。当前：${bot.trait}">${bot.name} ↻</button><button data-bot-kit="${target}" title="点一下换成下一个装备包">${kitDef(seat.bot.kit, squad.id, isSkirmish(state)).name}包 ↻</button></span>`
+          : `<small>${kitDef(seat.bot.kit, squad.id, isSkirmish(state)).name}包 · 始终就绪</small>`}</div>
       ${mayMove ? `<button class="ax-btn ax-quiet" data-move="${target}" title="坐到这个位置，AI 让位">坐这里</button>` : ""}
     </div>`;
   }
@@ -491,7 +516,7 @@ export function createPrepUI(context, { session, menus }) {
       <div class="lb-id" style="--squad:${own ? colourOf(state, own) : "var(--ax-paper)"}"><span>CALLSIGN // 代号</span><b>${escape(player.name)}</b><em class="${player.role}">${player.role === "admin" ? "管理员" : "玩家"}</em></div>
       <dl class="lb-dl">
         <div><dt>阵营</dt><dd>${own ? `${own.name} · ${own.callsign} · ${at.seat + 1} 号位` : "—"}</dd></div>
-        <div><dt>配置</dt><dd>${(CHARACTERS[player.character] || CHARACTERS.warden).name} · ${kitDef(player.kit).name}包</dd></div>
+        <div><dt>配置</dt><dd>${(CHARACTERS[player.character] || CHARACTERS.warden).name} · ${kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state)).name}包</dd></div>
         <div><dt>本次战绩</dt><dd>${record.wins} 胜 / ${record.matches} 场 · 击杀 ${record.kills || 0}</dd></div>
       </dl>
       <p class="lb-note">不存档：代号、配置和战绩只在这次打开页面时有效。代号在进入时确定，要换代号就退出登录再进。</p>
@@ -537,7 +562,7 @@ export function createPrepUI(context, { session, menus }) {
 
   const CONTENT = {
     room: (state, player) => roomPanel(state, player),
-    operator: (state, player) => operatorPanel(player),
+    operator: (state, player) => operatorPanel(player, state),
     teams: (state, player) => teamsPanel(state, player),
     kit: (state, player) => kitPanel(player, state),
     brief: (state) => briefPanel(state),
@@ -555,6 +580,12 @@ export function createPrepUI(context, { session, menus }) {
     const layer = layers.get(panel);
     if (layer) {
       patch(layer.code, CAPTION[panel] ? CAPTION[panel](state) : layer.entry.code);
+      if (panel === "kit") {
+        const title = ownSquad(state)?.id === "hounds" && !isSkirmish(state) ? "出击补给" : layer.entry.name;
+        layer.element.querySelector("h2").textContent = title;
+        layer.element.setAttribute("aria-label", title);
+        layer.element.querySelector(".lb-close").setAttribute("aria-label", "收起" + title);
+      }
       if (CONTENT[panel]) patch(layer.body, CONTENT[panel](state, player));
       place(layer);
     }

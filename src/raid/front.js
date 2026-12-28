@@ -194,10 +194,14 @@ function createFront(context, { loadWorld }) {
         gates,
       };
     }
+    const kit = kitDef(room.players[session.me]?.kit, squad.id);
+    const supplies = kit.secondary
+      ? `LEVER + REVOLVER  /  ${kit.name}包 · 重型弹 ×${kit.supplies.find(item => item.id === "ammo_heavy").qty}`
+      : "ONE BOUNTY · ONE WAY OUT";
     return {
       squad: identity,
       lines: [`3V3 BOUNTY EXTRACTION | ${room.settings.matchMinutes}:00 | SECTOR FOLD`, `${squad.name}小队 · ${crew.join(" / ")}`],
-      notes: [`${gates.length} GATES · ${BOUNTY.elites.zones.length} ELITE SITES · ${BOUNTY.elites.keys} KEYS`, "ONE BOUNTY · ONE WAY OUT"],
+      notes: [`${gates.length} GATES · ${BOUNTY.elites.zones.length} ELITE SITES · ${BOUNTY.elites.keys} KEYS`, supplies],
       gates,
     };
   }
@@ -239,9 +243,9 @@ function createFront(context, { loadWorld }) {
 
   // ---------------------------------------------------------------- deployment
 
-  // The world, built once. Start with the same kit primary displayed in the lobby.
+  // The first world load can reuse the gun geometry shown in the lobby.
   async function world(setup, report) {
-    context.loadout = { primary: kitDef(setup?.local?.kit || inventory.state.loadout.kit).primary };
+    context.loadout = { primary: kitDef(setup?.local?.kit || inventory.state.loadout.kit, setup?.own, setup?.settings?.mode === "skirmish").primary };
     return loadWorld(report);
   }
 

@@ -129,6 +129,7 @@ COMBAT_SOUND_GENERATORS.ally_step = allyStep;
 COMBAT_SOUND_GENERATORS.garrison_step = garrisonStep;
 
 export const WEAPON_SOUND_BY_ID = {
+  lever: "shot_lever", revolver: "shot_revolver",
   m77: "shot_ar",
   twin_tap: "shot_burst",
   b33: "shot_volley",
@@ -142,6 +143,8 @@ export const WEAPON_SOUND_BY_ID = {
 export const COMBAT_SOUND_LIBRARY = {
   coil_hum: { peak: 0.5, n: 1, loop: 1 },
   coil_full: { bus: "near", peak: 0.5, max: 1, pri: 8, n: 1 },
+  shot_lever: { bus: "near", peak: .88, max: 4, pri: 10, n: 3 },
+  shot_revolver: { bus: "near", peak: .84, max: 4, pri: 9, n: 3 },
   shot_ar: { bus: "near", peak: 0.78, max: 5, pri: 9, n: 4 },
   shot_smg: { bus: "near", peak: 0.7, max: 6, pri: 9, n: 4 },
   shot_burst: { bus: "near", peak: 0.75, max: 5, pri: 9, n: 4 },
@@ -155,6 +158,22 @@ export const COMBAT_SOUND_LIBRARY = {
   human_radio: { bus: "world", peak: 0.48, max: 3, pri: 6, n: 3, ref: 8, roll: 0.55 },
   human_down: { bus: "world", peak: 0.82, max: 3, pri: 7, n: 3, ref: 7, roll: 0.55 },
 };
+
+// The same events play without the optional recording (e.g. no Vorbis decoder).
+const mechanisms = {
+  lever_open: 520, lever_close: 750, lever_insert: 1130,
+  revolver_open: 920, revolver_eject: 1840, revolver_insert: 1270, revolver_close: 655,
+};
+for (const [id, hz] of Object.entries(mechanisms)) {
+  COMBAT_SOUND_LIBRARY[id] = { bus: "near", peak: .43, max: 2, pri: 7, n: 2 };
+  COMBAT_SOUND_GENERATORS[id] = (sr, random, variant) => {
+    const out = buffer(sr, .26);
+    mix(out, at(sr, random, .075, .014, { hp: 550, lp: 5400 }), 0, .62, sr);
+    mix(out, dn(sr, .16, [[hz, .024, .65], [hz * 2.13, .015, .45]], random), .003, .6, sr);
+    mix(out, at(sr, random, .06, .009, { hp: 1000 }), .04 + .007 * variant, .53, sr);
+    return out;
+  };
+}
 
 // Positional and scaled by who is shooting: a rival's shot is the loudest thing on the map, a
 // mate's stays in the background.

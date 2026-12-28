@@ -24,6 +24,7 @@ function satinFinish(shader) {
 }
 
 const sources = new Map();
+export const hasSquadMesh = (url) => sources.has(url);
 
 export function loadSquadMesh(squad, name) {
   const url = new URL(`${import.meta.env?.BASE_URL || "./"}${squad}/${name}.glb`, document.baseURI).href;

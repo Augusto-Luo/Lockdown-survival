@@ -17,6 +17,8 @@ export const TIER_NAMES = { 1: "T1 入门", 2: "T2 制式", 3: "T3 精锐", 4: "
 
 export const ITEMS = {
   // weapons (ids match the view-model arsenal)
+  lever: { kind: "weapon", ammo: "ammo_heavy", name: "LEVER 杠杆步枪", class: "Rifle", rarity: "uncommon", tier: 2, weight: 3.2 },
+  revolver: { kind: "weapon", ammo: "ammo_heavy", name: "REVOLVER 左轮", class: "Pistol", rarity: "uncommon", tier: 2, weight: 1.3 },
   bully: { kind: "weapon", ammo: "ammo_light", name: "BULLY 冲锋枪", class: "SMG", rarity: "common", tier: 1, weight: 2.6 },
   magnum: { kind: "weapon", ammo: "ammo_heavy", name: "MAGNUM 重型手枪", class: "Pistol", rarity: "common", tier: 1, weight: 1.3 },
   m77: { kind: "weapon", ammo: "ammo_light", name: "M77 突击步枪", class: "AR", rarity: "uncommon", tier: 2, weight: 3.5 },

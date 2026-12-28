@@ -136,7 +136,27 @@ function zeus({ gas, drop, metal, bounce }) {
   gas(132, 0.21, 169, 300, 4900, 32);
 }
 
+function lever({ gas, drop, metal, bounce }) {
+  gas(0, 1.36, 3, 1960, 10900);
+  gas(1, 1.26, 29, 210, 2590);
+  drop(1, .88, 195, 52, 13, 62);
+  metal(14, .32, 1290, 32);
+  bounce(55, .34, 2380);
+  gas(73, .28, 112, 110, 1340, 9);
+}
+
+function revolver({ gas, drop, metal, bounce }) {
+  gas(0, 1.48, 5, 1150, 7900);
+  gas(2, 1.32, 18, 180, 1640);
+  drop(0, .83, 274, 82, 8, 45);
+  metal(4, .36, 2130, 24);
+  bounce(32, .27, 2720);
+  gas(36, .22, 73, 260, 1950, 5);
+}
+
 const reports = {
+  shot_lever: [660, lever],
+  shot_revolver: [420, revolver],
   shot_ar: [360, m77],
   shot_smg: [180, bully],
   shot_burst: [310, twinTap],

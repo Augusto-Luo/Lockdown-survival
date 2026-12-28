@@ -18,6 +18,7 @@ import {
   Vector3,
 } from "../vendor/three-r180.js";
 
+import { houndDisplayGun } from "../weapons/hound-guns.js";
 import { createGripSolver } from "./human-pose.js";
 import { operatorRole } from "./bodies/operator-palette.js";
 import { squadBody, loadSquadMesh } from "./bodies/squad-models.js";
@@ -216,8 +217,15 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     lastReachError: 0,
   };
   human.setWeapon = (weaponId, model = null) => {
-    if (weaponId !== null && !model && !LOADOUTS.includes(weaponId)) return;
     if (human.weaponId === weaponId && !model) return;
+    if (!model && (weaponId === "lever" || weaponId === "revolver") && typeof document !== "undefined") {
+      human.weaponId = weaponId;
+      human.weaponReady = houndDisplayGun(weaponId).then(gun => {
+        if (human.weaponId === weaponId) human.setWeapon(weaponId, gun);
+      }).catch(error => console.warn("[operator] weapon unavailable", error));
+      return;
+    }
+    if (weaponId !== null && !model && !LOADOUTS.includes(weaponId)) return;
     const rifle = makeRifle(weaponId, model);
     human.rifle.parent?.remove(human.rifle);
     human.rifle = rifle;

@@ -17,7 +17,7 @@ function samples(id, variant = 0) {
 
 test("every ballistic class has finite, non-silent and distinct synthesis", () => {
   const hashes = new Set();
-  for (const id of ["shot_ar", "shot_smg", "shot_burst", "shot_volley", "shot_dmr", "shot_shotgun", "shot_pistol", "shot_energy"]) {
+  for (const id of ["shot_lever", "shot_revolver", "shot_ar", "shot_smg", "shot_burst", "shot_volley", "shot_dmr", "shot_shotgun", "shot_pistol", "shot_energy"]) {
     const data = samples(id);
     let peak = 0;
     for (const value of data) {
@@ -29,12 +29,12 @@ test("every ballistic class has finite, non-silent and distinct synthesis", () =
     const fingerprint = Array.from(data.filter((_, i) => i % 97), (v) => Math.round(v * 1000)).join(",");
     hashes.add(fingerprint);
   }
-  assert.equal(hashes.size, 8);
+  assert.equal(hashes.size, 10);
 });
 
-test("all eight unique arsenal weapons have an explicit firing family", () => {
-  assert.equal(Object.keys(WEAPON_SOUND_BY_ID).length, 8);
-  assert.equal(new Set(Object.values(WEAPON_SOUND_BY_ID)).size, 8);
+test("all ten unique arsenal weapons have an explicit firing family", () => {
+  assert.equal(Object.keys(WEAPON_SOUND_BY_ID).length, 10);
+  assert.equal(new Set(Object.values(WEAPON_SOUND_BY_ID)).size, 10);
   for (const [id, sound] of Object.entries(WEAPON_SOUND_BY_ID)) {
     assert.ok(COMBAT_SOUND_GENERATORS[sound], `${id} has no generator`);
     assert.ok(COMBAT_SOUND_LIBRARY[sound], `${id} has no mixer entry`);

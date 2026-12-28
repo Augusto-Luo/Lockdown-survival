@@ -39,13 +39,12 @@ export function createInventory() {
       return state.loadout;
     },
     // What the player walks in with: the kit's weapon and armour worn, its supplies in the pack.
-    startMatch() {
-      const kit = kitDef(state.loadout.kit);
+    startMatch(kit = kitDef(state.loadout.kit)) {
       inMatch = true;
       backpack.items = cloneItems(kit.supplies);
       state.record.matches++;
       return {
-        kit: kit.id, primary: kit.primary, armor: kit.armor, supplies: cloneItems(kit.supplies),
+        kit: kit.id, primary: kit.primary, ...(kit.secondary && { secondary: kit.secondary }), armor: kit.armor, supplies: cloneItems(kit.supplies),
         character: state.loadout.character,
       };
     },

@@ -43,7 +43,7 @@ test("spawn on the same component in distinct slots with the kit's gun and armou
     assert.ok(d >= 2 && d <= 4);
     // Kits only issue tier 1–2 guns and at most a tactical vest (src/raid/kits.js).
     const gear = { sentinel: ["m77", 40], vanguard: ["magnum", 65], vulture: ["bully", 40] };
-    assert.deepEqual([m.body.weaponId, m.body.armorDurability], gear[m.archetype]);
+    assert.deepEqual([m.body.weaponId, m.body.armorDurability], t.id === "hounds" ? ["lever", 40] : gear[m.archetype]);
     assert.equal(m.body.hunter.id, m.id);
     assert.deepEqual([m.body.rangeMin, m.body.rangeMax], BOUNTY.archetypes[m.archetype].engage);
   }
@@ -208,7 +208,7 @@ test("camera-side hunters use the real muzzle, tracer and hit geometry against r
   run(20);
   assert.equal(body("alpha1").hunt.distant, false);
   assert.equal(patterns.get("m77"), 1); // the sentinel mate fires single tracers
-  assert.equal(patterns.get("magnum"), 1); // and so does the vanguard's pistol
+  assert.equal(patterns.get("lever") ?? patterns.get("revolver"), 1); // single Hound shot
   assert.ok(wounds > 0);
 });
 
@@ -426,8 +426,9 @@ test("bots carry their kit's grenades and put a frag into a bunched elite squad"
   const { body, move, run, context } = await game({ eliteSquad: ["elite", "guard", "guard"] });
   const thrown = [];
   context.events.on("throwable:thrown", e => thrown.push(e));
-  assert.deepEqual(body("hounds0").grenades, { flashbang: 2, frag: 0 });
+  assert.deepEqual(body("hounds0").grenades, { flashbang: 0, frag: 0 });
   assert.deepEqual(body("hounds1").grenades, { flashbang: 0, frag: 1 });
+  assert.deepEqual(body("hounds2").grenades, { flashbang: 2, frag: 1 });
   const elite = body("elite-N1-0");
   move("hounds1", elite.pos.x + 16, elite.pos.z); move("hounds0", 300); move("hounds2", 304);
   run(6);
@@ -690,9 +691,9 @@ test("Boss aim trails a strafing bot, resets on lost contact and excludes human 
 });
 
 test("automatic gunners extend detailed bursts only against the Boss, respecting magazine size", async () => {
-  const { body, move, context } = await game({ bossSquad: ["boss"], eliteSquad: ["elite"] });
+  const { body, move, context } = await game({ bossSquad: ["boss"], eliteSquad: ["elite"] }, botTeams);
   move("lair-0", 12); move("elite-N1-0", 12);
-  for (const [id, eliteRounds, bossRounds] of [["hounds1", 7, 11], ["hounds2", 10, 16]]) {
+  for (const [id, eliteRounds, bossRounds] of [["alpha1", 7, 11], ["alpha2", 10, 16]]) {
     move(id, 0);
     const shooter = body(id), hunt = shooter.hunt;
     shooter.fireAt = () => true;

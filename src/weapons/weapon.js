@@ -15,7 +15,8 @@ import { clamp, damp, lerp } from "../core/math.js";
 import { ARSENAL, buildWeaponModel } from "./arsenal.js";
 import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linearms.js";
 import { createAimReticle } from "./reticle.js";
-import { weaponShotProfile } from "./damage.js";
+import { beginHoundReload, advanceHoundReload, moveAction, poseHound } from "./hound-action.js";
+import { bountyWeapon, weaponShotProfile } from "./damage.js";
 import { N_, Wv } from "./rig.js";
 import {
   HIP_SPREAD,
@@ -53,6 +54,7 @@ var nu = {
 // muzzle-up so the cylinder can be emptied.
 var RELOAD_POSES = {
   mag: nu,
+  tube: { p: [-0.19, 0.088, 0.036], r: [0.38, 0.33, 0.61], fixed: true },
   shells: { p: [-0.025, 0.075, -0.03], r: [0.3, 0.2, -1.02] },
   cylinder: { p: [-0.07, 0.06, 0.03], r: [0.72, 0.12, -0.5] },
   // A break-action is swung across the body, muzzle to the left, so the barrels drop in profile
@@ -106,7 +108,13 @@ async function createWeapon(context) {
   // and texture units stay bounded; other guns load when first equipped.
   const models = new Map();
   async function ensureModel(def) {
-    if (!models.has(def.id)) models.set(def.id, await buildWeaponModel(def));
+    if (!models.has(def.id)) {
+      const loading = buildWeaponModel(def).catch(error => {
+        models.delete(def.id);
+        throw error;
+      });
+      models.set(def.id, loading);
+    }
     return models.get(def.id);
   }
   let scopeRT = null,
@@ -123,7 +131,7 @@ async function createWeapon(context) {
     scopeSlot = slot;
     slot.model.scopeMaterial.uniforms.uScene.value = scopeRT.texture;
   }
-  let arms = armKit();
+  let arms = armKit(), bounty = false;
   function createSlot(model) {
     let root = model.root;
     root.visible = false;
@@ -146,7 +154,8 @@ async function createWeapon(context) {
       model,
       def: model.def,
       reloadShift: reloadShift(model),
-      shotProfile: weaponShotProfile(model.def),
+      shotProfile: weaponShotProfile(bounty ? bountyWeapon(model.def) : model.def),
+      turns: 0, spent: 0, stroke: null,
       root,
       armR,
       armL,
@@ -277,7 +286,7 @@ async function createWeapon(context) {
       reset: _e,
       setVisible(Me) {
         e.visible = !!Me;
-        if (!e.visible) cancelAim();
+        if (!e.visible) { cancelAim(); ve.interrupt(); }
       },
       muzzleWorld: Re,
       reloadNow: Fe,
@@ -299,7 +308,7 @@ async function createWeapon(context) {
           dressLineArm(s.armR, kit);
         }
       },
-      async setPrimary(Me) {
+      async setPrimary(Me, secondary = null, isBounty = false) {
         const def = ARSENAL.find((d) => d.id === Me) || ARSENAL[0];
         const model = await ensureModel(def);
         let slot = slots.find((s) => s.def.id === def.id);
@@ -307,10 +316,14 @@ async function createWeapon(context) {
           slot = createSlot(model);
           slots.push(slot);
         }
+        if (secondary) await this.preload([secondary]);
+        bounty = isBounty;
+        for (const item of slots) item.shotProfile = weaponShotProfile(bounty ? bountyWeapon(item.def) : item.def);
         cancelAim();
         k.switch = null;
+        k.secondary = secondary;
         k.primary = def.id;
-        k.carry = [def.id, null];
+        k.carry = [def.id, secondary];
         k.slot = 0;
         refreshVisibility();
       },
@@ -384,8 +397,11 @@ async function createWeapon(context) {
         // transaction only commits after this complete loadout is accepted.
         for (const id of ids) {
           const def = ARSENAL.find((d) => d.id === id);
-          if (!slots.some((s) => s.def.id === id)) slots.push(createSlot(await ensureModel(def)));
+          if (slots.some((s) => s.def.id === id)) continue;
+          const model = await ensureModel(def);
+          if (!slots.some((s) => s.def.id === id)) slots.push(createSlot(model));
         }
+        this.interrupt();
         cancelAim();
         k.carry = [...Me];
         k.primary = k.carry[0];
@@ -409,6 +425,7 @@ async function createWeapon(context) {
         let s = cur();
         k.burstQueue = 0;
         k.autoReload = -1;
+        k.buffer = 0;
         if (!k.reload) return !1;
         k.reload = null;
         k.reloadW = 0;
@@ -508,8 +525,11 @@ async function createWeapon(context) {
   function _e() {
     cancelAim();
     dropCharge();
-    k.carry = [k.primary, null];
+    k.carry = [k.primary, k.secondary ?? null];
+    k.buffer = 0;
     for (let s of slots) {
+      s.turns = s.spent = 0;
+      s.stroke = null;
       ((s.ammo = s.def.magSize),
         (s.reserve = s.def.reserve),
         s.mag.position.set(0, 0, 0),
@@ -520,7 +540,6 @@ async function createWeapon(context) {
         s.armL.quaternion.identity(),
         (s.flash.visible = !1));
     }
-    refreshVisibility();
     Object.assign(k, {
       slot: 0,
       switch: null,
@@ -551,6 +570,7 @@ async function createWeapon(context) {
       useActive: false,
       useT: 0,
     });
+    refreshVisibility();
     resetSpreadState(spreadState);
     for (let Me of ["kZ", "kP", "kY", "kR", "swY", "swP", "jY", "jP", "bump"])
       ((k[Me].x = 0), (k[Me].v = 0));
@@ -560,9 +580,7 @@ async function createWeapon(context) {
   // ---- weapon switching -------------------------------------------------
   function Qe(i) {
     if (i === k.slot || k.switch || k.useActive || !k.carry[i]) return;
-    k.reload = null;
-    k.reloadW = 0;
-    k.burstQueue = 0;
+    ve.interrupt();
     k.switch = { t: 0, to: i, duration: slots.find((slot) => slot.def.id === k.carry[i]).def.switchTime, swapped: !1 };
     cur().flash.visible = !1;
     context.events.emit("weapon:switch", { slot: i, weapon: k.carry[i] });
@@ -617,6 +635,15 @@ async function createWeapon(context) {
     let s = cur();
     if (k.reload || k.switch || k.useActive || s.ammo >= s.def.magSize || reserveOf(s) <= 0) return !1;
     let empty = s.ammo <= 0;
+    if (s.def.hound) {
+      if (s.stroke) { k.autoReload = 0.05; return false; }
+      const count = Math.min(s.def.magSize - s.ammo, reserveOf(s));
+      k.reload = beginHoundReload(s, count, context.raid?.handling ?? 1);
+      k.autoReload = -1;
+      k.buffer = 0;
+      context.events.emit("weapon:reload", { phase: "start", empty, weapon: s.def.id });
+      return true;
+    }
     return (
       (k.reload = {
         t: 0,
@@ -738,6 +765,10 @@ async function createWeapon(context) {
       k.burst++,
       (k.lastShot = k.t),
       (k.heat = Math.min(1.3, k.heat + 0.05)));
+    if (def.hound) {
+      s.stroke = { t: Math.max(0, -k.cooldown) };
+      if (def.id === "revolver") { s.turns++; s.spent++; }
+    }
     let nn = context.fx;
     // One trigger pull can fire several pellets; each rolls its own ray.
     for (let pi = 0, shots = def.pellets || 1; pi < shots; pi++) {
@@ -754,7 +785,7 @@ async function createWeapon(context) {
     (nn &&
       (nn.tracer && nn.tracer(We, Ne, def.tracer),
       nn.shell &&
-        def.reloadStyle !== "break" && // a break-action keeps its cases until it is opened
+        !def.hound && def.reloadStyle !== "break" && // a break-action keeps its cases until it is opened
         (Pe(Te.fromArray(s.model.anchors.eject).applyMatrix4(s.root.matrix).toArray(), dt),
         xe
           .set(2 + ae() * 1.2, 1.2 + ae() * 0.8, 0.5 - ae() * 0.6)
@@ -848,6 +879,18 @@ async function createWeapon(context) {
     let Oe = !!be.fire && e.visible && !ce.noFire && !k.useActive && !we.climbing && !k.switch,
       pt = Oe && !k.prevFire;
     ((k.prevFire = Oe), Oe || (k.dryDone = !1));
+    const cue = phase => context.events.emit("weapon:reload", { phase, weapon: def.id });
+    const eject = count => {
+      if (!context.fx?.shell) return;
+      Pe(Te.fromArray(s.model.anchors.eject).applyMatrix4(s.root.matrix).toArray(), dt);
+      for (let i = 0; i < count; i++) {
+        xe.set((def.id === "lever" ? 1 : -1) * (0.8 + ae()), 0.7 + ae(), 0.45 + ae())
+          .applyQuaternion(context.camera.quaternion);
+        if (we.vel) xe.add(we.vel);
+        context.fx.shell(dt, xe);
+      }
+    };
+    if (s.stroke && !k.switch && !k.useActive && e.visible) moveAction(s, Me, cue, eject);
     let ut = !!we.sprinting && !Oe && !be.ads && !k.reload && !k.switch;
     ((k.sprintT = damp(k.sprintT, ut ? 1 : 0, 9, Me)),
       be.pressed && be.pressed("reload") && Fe(),
@@ -868,7 +911,28 @@ async function createWeapon(context) {
         slot: k.slot,
       };
     }
-    if (k.reload) {
+    if (k.reload && def.hound) {
+      const reload = k.reload;
+      if (ce.reloadT != null) {
+        reload.speed = 1;
+        reload.t = ce.reloadT;
+        reload.seated = Math.max(0, Math.floor((reload.t - 0.3) / 0.43));
+      } else {
+        if (pt && def.id === "lever") reload.stop = true;
+        const take = count => {
+          if (context.raid?.ammo) return context.raid.ammo.take(def.id, count);
+          const n = Math.min(count, s.reserve);
+          s.reserve -= n;
+          return n;
+        };
+        if (advanceHoundReload(s, reload, Me, reload.stop, take, cue, eject)) {
+          k.reload = null;
+          k.boltLocked = !s.ammo;
+          if (reload.stop && s.ammo) k.buffer = Me + 0.06;
+          cue("done");
+        }
+      }
+    } else if (k.reload) {
       let Je = k.reload;
       ce.reloadT != null ? (Je.t = ce.reloadT) : (Je.t += Me);
       let Pt = Je.t,
@@ -943,9 +1007,20 @@ async function createWeapon(context) {
     }
 
     // ---- trigger ----
-    k.cooldown -= Me;
+    // Keep fractional frames at the cyclic limit, never bank time spent idle.
+    if (def.hound && k.cooldown <= 0) k.cooldown = 0;
+    else k.cooldown -= Me;
+    if (def.hound && Math.abs(k.cooldown) < 1e-7) k.cooldown = 0;
     let bt = be.gameplay !== false && !k.reload && !k.switch && !k.useActive && !we.climbing && e.visible && !ce.noFire && k.sprintT < 0.45;
     if (!bt) k.burstQueue = 0;
+    if (def.hound) {
+      // Buffer an early click, never repeat a held trigger or bank inputs during a switch.
+      k.buffer = bt ? Math.max(0, k.buffer - Me) : 0;
+      if (pt && bt) k.buffer = 0.09;
+      pt = k.buffer > 0 && !s.stroke && k.cooldown <= 0;
+      if (pt) k.buffer = 0;
+      else if (k.cooldown < 0) k.cooldown = 0;
+    }
     if (def.burst > 1 && pt && bt && k.burstQueue <= 0 && s.ammo > 0)
       k.burstQueue = Math.min(def.burst, s.ammo);
     let triggerNow = def.burst > 1 ? k.burstQueue > 0 || (pt && !s.ammo) : def.auto ? Oe : pt;
@@ -1120,6 +1195,8 @@ async function createWeapon(context) {
       ma(k.kY, 0, Me),
       ma(k.kR, 0, Me),
       ma(k.bump, 0, Me));
+    const action = def.hound ? poseHound(s, k.reload) : null;
+    if (action) k.reloadW = action.weight;
     let ge = be.move ? be.move.x : 0,
       ye = be.move ? be.move.y : 0,
       Le = 1 - k.adsE,
@@ -1199,6 +1276,14 @@ async function createWeapon(context) {
         0.75 * Un +
         0.55 * zo +
         Math.sin(he * 0.5) * 0.004 * te;
+    if (action) {
+      const { stroke, kick } = action;
+      const lever = def.id === "lever";
+      xn += kick * (lever ? 0.074 : 0.25) * (1 - 0.38 * ke) - stroke * 0.074;
+      gt += (lever ? 0 : 0.049 * ct) - stroke * 0.056;
+      Ot += stroke * 0.037;
+      Ht += stroke * 0.13 - kick * 0.046;
+    }
     ((gt -= k.useT * 0.3),
       (Ot += k.useT * 0.08),
       (xn -= k.useT * 0.5),
