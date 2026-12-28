@@ -110,11 +110,14 @@ test("downed rigs stop, flinch protection, revive health and once-only kill attr
   assert.ok(victim.crawl.left > 5 && victim.crawl.left < 6.2, "it has only so far to go");
   spot.copy(victim.pos);
   assert.equal(victim.hp, 1);
-  assert.ok(victim.rig.group.scale.y < 0.6 && victim.alive);
+  // the head it can be shot in lies low with it (the pose itself: tests/human-motion.test.mjs)
+  const headHeight = () => victim.headPos.y - victim.pos.y;
+  assert.ok(headHeight() < 0.6 && victim.alive, `head at ${headHeight()}`);
   assert.equal(hit(1, foe), false);
   move("hounds1", spot.x, spot.z);
   for (let i = 0; i < 85; i++) rules.update(0.05, { hounds1: { interact: true } });
   assert.equal(victim.downed, false);
+  assert.ok(headHeight() > 1.2, `back on its feet: head at ${headHeight()}`);
   assert.equal(victim.hp, BOUNTY.downed.reviveHealth);
   hit(999, null);
   hit(999, null);
