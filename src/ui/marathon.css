@@ -717,12 +717,6 @@
 .bh-big footer span { display: inline-flex; align-items: center; gap: 7px; }
 .bh-big footer span:last-child { margin-left: auto; }
 .bh-big footer i { display: inline-block; width: 12px; height: 12px; }
-.bh-big footer .k-lair { background: linear-gradient(45deg, transparent 42%, var(--mx-red) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--mx-red) 42% 58%, transparent 58%); }
-.bh-big footer .k-elite { width: 0; height: 0; border: 7px solid transparent; border-top: 0; border-bottom: 12px solid var(--mx-red); }
-.bh-big footer .k-gate { border: 2px solid var(--mx-amber); }
-.bh-big footer .k-key { width: 10px; height: 10px; background: var(--mx-amber); transform: rotate(45deg); }
-.bh-big footer .k-exit { border: 2px solid var(--mx-lime); }
-.bh-big footer .k-bounty { width: 10px; height: 10px; background: var(--mx-bone); transform: rotate(45deg); }
 .bh-big footer .k-mate { border-radius: 50%; background: var(--mx-lime); }
 .bh-big kbd { padding: 2px 6px; font: 500 11px/1 var(--f-mono); color: var(--mx-bone); border: 1px solid var(--mx-faint); }
 @media (prefers-reduced-motion: reduce) { .bh-mate[data-state="downed"], .bh-cast.on { animation: none; } }

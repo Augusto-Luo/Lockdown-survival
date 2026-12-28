@@ -257,11 +257,12 @@ test("the bounty fields are there and inert", () => {
   live();
   const view = rules.view("alpha");
   assert.equal(view.gate.state, "sealed");
-  assert.deepEqual([view.elites, view.keys, view.items, view.bounties, view.perks], [[], [], [], [], []]);
+  assert.deepEqual([view.elites, view.cores, view.items, view.bounties, view.echoes, view.injectors], [[], [], [], [], [], []]);
+  assert.deepEqual(view.permit, { halves: 0, unlocked: false });
   assert.equal(view.extraction, null);
   assert.equal(view.ladder, rules.state.ladder);
   assert.equal(rules.prompt("alpha-0"), null);
-  assert.deepEqual([rules.carrying("alpha-0"), rules.holdsKey("alpha-0"), rules.perkValue("alpha-0", "speed"), rules.graceLeft("alpha-0"), rules.bleedLeft("alpha-0"), rules.revivesLeft("alpha-0")], [[], false, 0, 0, 0, 0]);
+  assert.deepEqual([rules.carrying("alpha-0"), rules.coreOf("alpha-0"), rules.graceLeft("alpha-0"), rules.bleedLeft("alpha-0"), rules.revivesLeft("alpha-0")], [[], null, 0, 0, 0]);
   rules.eliteKilled();
   rules.bossKilled();
   rules.stop();
@@ -269,9 +270,8 @@ test("the bounty fields are there and inert", () => {
 });
 
 test("settings become a config: the mode, the arena, kills a rung; a bounty room is untouched", () => {
-  assert.ok(matchConfig({ matchMinutes: 20 }) === BOUNTY || matchConfig({ matchMinutes: 20 }).mode === undefined);
-  assert.equal(matchConfig({ mode: "bounty", matchMinutes: 15 }).matchSeconds, 900);
-  const config = matchConfig({ mode: "skirmish", arena: "tower", killsPerLevel: 3, matchMinutes: 15 });
+  assert.equal(matchConfig({ mode: "bounty" }), BOUNTY);
+  const config = matchConfig({ mode: "skirmish", arena: "tower", killsPerLevel: 3 });
   assert.equal(config.mode, "skirmish");
   assert.equal(config.arena, "tower");
   assert.equal(config.skirmish.killsPerLevel, 3);

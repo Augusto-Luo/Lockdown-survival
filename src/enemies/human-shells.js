@@ -245,7 +245,7 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     human.body.visible = !look;
     human.skin.material = operatorMaterial();
     if (!look) {
-      human.skin.geometry = buildRobotGeometry(OPERATOR_STYLES[human.style]?.family === "robot" ? human.style : "raider");
+      human.skin.geometry = buildRobotGeometry(OPERATOR_STYLES[human.style]?.family === "robot" ? human.style : "raider", typeof human.team === "number" ? human.team : null);
       return;
     }
     human.skin.geometry = emptySkin;
@@ -442,11 +442,12 @@ export function resetHumanMotion(human, enemy) {
 
 export function syncHumanLook(human, enemy) {
   // Look: an explicit `enemy.look = { style, team }` wins; a hunter wears its
-  // operator look in its team's colour; the garrison wears its grade.
+  // operator look in its team's colour; the garrison wears its grade, with a Mini-Boss's colour in
+  // its lamps when it belongs to one (`enemy.lamp`).
   const hunter = enemy.hunter;
   if (enemy.look) human.setStyle(enemy.look.style, enemy.look.team);
   else if (hunter) human.setStyle(OPERATOR_STYLES[hunter.character] ? hunter.character : HUNTER_STYLES[hunter.archetype] || "vanguard", hunter.team);
-  else if (enemy.archetype) human.setStyle(enemy.archetype);
+  else if (enemy.archetype) human.setStyle(enemy.archetype, OPERATOR_STYLES[enemy.archetype]?.family === "robot" ? enemy.lamp ?? null : human.team);
 }
 
 export function updateHumanShell(human, dt, enemy) {
@@ -795,6 +796,112 @@ export function updateHumanShell(human, dt, enemy) {
     flash.visible = !enemy.downed && human.recoil > 0.45;
     if (flash.visible) flash.scale.setScalar(0.8 + (enemy.flare || 0) * 0.7);
   }
+  if (enemy.hang) poseHang(human, enemy.hang);
+}
+
+// --- hanging ----------------------------------------------------------------
+// The garrison before it wakes (hanging.js): a dead weight held up by nothing. The torso folds or
+// opens the way it was left, everything below a joint hangs plumb, toes down, the gun dangling from
+// one hand. Angles in radians, forward positive; `arms` and `legs` are world directions, so gravity
+// is right whatever the torso does. One row per way of hanging, varied by the unit's seed.
+const LIMP = [
+  // bowed: head on the chest, shoulders rolled over it
+  { pelvis: 0.2, spine: 0.3, chest: 0.36, neck: 0.5, head: 0.34, tilt: 0.07, loll: 0.16, arms: 0.1, spreadArms: 0.1, elbow: 0.16, thighs: [0.16, -0.05], knees: [0.42, 0.2], toes: 0.95 },
+  // opened: held up by the breastbone, head fallen back, arms trailing behind
+  { pelvis: -0.2, spine: -0.2, chest: -0.24, neck: -0.42, head: -0.34, tilt: 0.05, loll: 0.2, arms: -0.42, spreadArms: 0.3, elbow: 0.2, thighs: [0.34, 0.06], knees: [0.72, 0.38], toes: 1.05 },
+  // lolling: nearly upright, head on one shoulder, one side lower than the other
+  { pelvis: 0.04, spine: 0.1, chest: 0.18, neck: 0.4, head: 0.24, tilt: 0.2, loll: 0.55, arms: 0.03, spreadArms: 0.09, elbow: 0.1, thighs: [0.06, -0.1], knees: [0.16, 0.34], toes: 1.0 },
+  // folded: bent over at the waist, everything dangling off it
+  { pelvis: 0.46, spine: 0.44, chest: 0.36, neck: 0.42, head: 0.2, tilt: 0.06, loll: 0.14, arms: 0.05, spreadArms: 0.07, elbow: 0.1, thighs: [-0.08, 0.1], knees: [0.3, 0.52], toes: 1.0 },
+];
+// What the waking does to it: arched like a drawn bow, limbs thrown out, face up.
+const JOLT = { pelvis: -0.12, spine: -0.3, chest: -0.34, neck: -0.36, head: -0.26, tilt: 0, loll: 0.1, arms: -0.35, spreadArms: 1.15, elbow: 0.75, thighs: [0.5, -0.22], knees: [1.05, 0.62], toes: 0.6 };
+const hangPelvis = new Quaternion();
+const hangSpine = new Quaternion();
+const hangChest = new Quaternion();
+const hangBone = new Quaternion();
+const hangFrame = new Quaternion();
+const hangInverse = new Quaternion();
+const hangEuler = new Euler();
+const hangUpper = new Vector3();
+const hangFore = new Vector3();
+const hangHand = new Vector3();
+
+// Lays the hanging pose over whatever the bones hold, `hang.weight` of it. Returns the head's
+// height over the soles. Everything it touches the live pose sets anew each frame.
+function poseHang(human, hang) {
+  const { bones } = human;
+  const { seed, limp, jolt, weight } = hang;
+  const rest = LIMP[hang.kind] || LIMP[0];
+  const of = (key) => rest[key] * limp + JOLT[key] * jolt;
+  const pair = (key, index) => rest[key][index] * limp + JOLT[key][index] * jolt;
+  // the unit's own numbers, -1..1
+  const vary = (n) => 2 * ((seed * 7919 * (n + 1.37)) % 1) - 1;
+  const side = vary(0) < 0 ? -1 : 1;
+  // rigid is not still: it shakes, less and less
+  const shake = jolt * 0.075 * Math.exp(-2.2 * hang.t);
+  const tremor = (n) => shake * Math.sin(hang.t * (83 + 11 * n) + n * 2.1);
+  const loose = limp * 0.09;
+
+  const slack = (bone, out, x, y, z) => {
+    out.setFromEuler(hangEuler.set(x, y, z));
+    bone.quaternion.slerp(out, weight);
+    return out;
+  };
+  const tilt = side * of("tilt"), loll = side * of("loll");
+  slack(bones.pelvis, hangPelvis, tilt * 0.6, 0, -of("pelvis") - loose * vary(1) + tremor(0));
+  slack(bones.spine, hangSpine, tilt * 0.5, loose * vary(2), -of("spine") - loose * vary(3) + tremor(1));
+  slack(bones.chest, hangChest, tilt, loose * 1.6 * vary(4), -of("chest") - loose * vary(5) + tremor(2));
+  slack(bones.neck, hangBone, loll * 0.65, side * 0.2 * limp, -of("neck") - loose * vary(6) + tremor(3));
+  slack(bones.head, hangBone, loll * 0.45, 0, -of("head") + tremor(4) * 1.6);
+  bones.hem.rotation.z *= 1 - weight;
+
+  vPelvis.set(0, 0.92, 0);
+  bones.pelvis.position.lerp(vPelvis, weight);
+  // the hanging torso's own chest frame, not the blended one: the arms hang off that
+  hangFrame.copy(hangPelvis);
+  vChest.set(0, 0.25, 0).applyQuaternion(hangFrame).add(vPelvis);
+  hangFrame.multiply(hangSpine);
+  vChest.add(vTmp.set(0, 0.27, 0).applyQuaternion(hangFrame));
+  hangFrame.multiply(hangChest);
+
+  for (const label of ["R", "L"]) {
+    const arm = bones.arms[label], s = arm.side;
+    const swing = of("arms") + limp * 0.1 * vary(s > 0 ? 7 : 8);
+    const out = of("spreadArms") * (1 + 0.4 * limp * vary(s > 0 ? 9 : 10)), bend = of("elbow");
+    // plumb, plus how far the arm swings forward and stands off the body
+    hangUpper.set(Math.sin(swing), -Math.cos(swing) * Math.cos(out), s * Math.sin(out)).normalize();
+    hangFore.set(Math.sin(swing + bend), -Math.cos(swing + bend) * Math.cos(out * 0.7), s * Math.sin(out * 0.7)).normalize();
+    hangInverse.copy(hangFrame).invert();
+    if (label === "R") {
+      hangHand.set(0, -0.04, s * 0.28).applyQuaternion(hangFrame).add(vChest)
+        .addScaledVector(hangUpper, UPPER_ARM).addScaledVector(hangFore, FOREARM);
+    }
+    hangBone.setFromUnitVectors(ARM_REST[s], hangUpper.applyQuaternion(hangInverse));
+    arm.upper.quaternion.slerp(hangBone, weight);
+    hangInverse.copy(hangBone).invert().multiply(qTmp.copy(hangFrame).invert());
+    hangBone.setFromUnitVectors(ARM_REST[s], hangFore.applyQuaternion(hangInverse));
+    arm.fore.quaternion.slerp(hangBone, weight);
+    // the wrist gives too
+    arm.hand.quaternion.slerp(hangBone.setFromEuler(hangEuler.set(0, 0, -0.25 * limp * s)), weight);
+  }
+
+  for (const label of ["L", "R"]) {
+    const leg = bones.legs[label], front = (leg.side === side) ? 0 : 1;
+    const thigh = pair("thighs", front) + limp * 0.07 * vary(11 + front);
+    const knee = pair("knees", front) * (1 + 0.35 * limp * vary(13 + front));
+    const lean = -of("pelvis") - loose * vary(1); // what the pelvis already turned them by
+    leg.thigh.quaternion.slerp(hangBone.setFromEuler(hangEuler.set(-tilt * 0.6 - leg.side * 0.04, leg.side * -0.12, thigh - lean)), weight);
+    leg.shin.quaternion.slerp(hangBone.setFromEuler(hangEuler.set(0, 0, -knee)), weight);
+    leg.foot.quaternion.slerp(hangBone.setFromEuler(hangEuler.set(0, 0, -of("toes") + 0.35 * knee * limp)), weight);
+  }
+
+  // The gun hangs off the right hand, muzzle down; thrown up with the arm when it wakes.
+  human.rifle.position.lerp(hangHand, weight);
+  mountEuler.set(0.5 * vary(15) * limp, 0.35 * vary(16) * limp, -1.42 * limp - 0.35 * jolt);
+  hangBone.setFromEuler(mountEuler).multiply(human.rifle.userData.aimBase);
+  human.rifle.quaternion.slerp(hangBone, weight);
+  if (human.rifle.userData.flash) human.rifle.userData.flash.visible = false;
 }
 
 // A kneeling foot can be behind the hips while the knee stays on the

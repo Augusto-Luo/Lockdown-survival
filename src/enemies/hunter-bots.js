@@ -3,7 +3,10 @@ import { BOUNTY } from "../match/bounty-config.js";
 import { GARRISON } from "../match/teams.js";
 import { armHunter, deployHunt, deployHunter, resupplyHunter } from "./hunt-deployment.js";
 import { chooseTarget, eyesClear, needsDetail, updateVolley } from "./hunt-perception.js";
-import { squadState, hunterPlan, guardPlan } from "./hunt-plans.js";
+import { squadState, hunterPlan, guardPlan, leaderOf } from "./hunt-plans.js";
+import { fitShield } from "./shield.js";
+import { intruder } from "./hanging.js";
+import { combatantId } from "../combat/combatants.js";
 import { behindGates } from "../match/gates.js";
 
 // How quickly a squad bot notices and answers. The garrison is not in this: its own brain runs
@@ -27,6 +30,7 @@ export const BOT_PACE = Object.freeze({
   threat: 3,             // hit in the last this many seconds: no medicine, no patching
   aimedRange: 70, aimedCos: Math.cos(7 * Math.PI / 180), // a human's sight this close to it counts too
 });
+const WITNESS = 45; // metres: this close to the Boss's core changing hands, a squad of bots knows of it
 const beat = ([base, spread], rng) => base + rng() * spread;
 const sightLine = new Vector3(), toBot = new Vector3();
 
@@ -57,22 +61,19 @@ export function createHunterBots(context) {
     // it and nothing else is deployed. A bounty match has none.
     match = { roster, rules, sites, rng, config, physics: context.physics, level: context.level,
       arena: sites.arena || null, teams,
-      player: playerTeam ? player.body : null, playerDownAt: -Infinity,
+      player: playerTeam ? player.body : null, downAt: new Map(), // combatant id -> when they last went down
       shared: Boolean(net), remote: Boolean(net && !net.host),
       // the bodies of humans playing from other pages: the host fights in detail around them too
       get humans() { return units.filter(entry => entry.body.remote?.player).map(entry => entry.body); } };
-    for (const team of teams) teamsById.set(team.id, { id: team.id,
-      opening: team.opening || config.teams.find(t => t.id === team.id)?.opening || "elite", report: null });
+    for (const team of teams) teamsById.set(team.id, { id: team.id, report: null, prize: null });
     // A body takes its seat: its plan state, and its place on the link.
     const attach = entry => {
       const { body, id, team } = entry;
-      // In an arena the player's bots do not trail the player: the squad hunts as one.
-      const companion = playerTeam === team && !match.arena;
-      const opening = teamsById.get(team)?.opening;
-      const plan = entry.kind === GARRISON ? "patrol" : match.arena ? "sweep" : companion ? "follow" : opening === "loot" ? "loot" : "elite";
+      const plan = entry.kind === GARRISON ? "patrol" : match.arena ? "sweep" : playerTeam === team ? "follow" : "elite";
+      // leader: the human it looks after, looked up at every think (hunt-plans.js leaderOf)
       body.hunt = { id, match, target: null, plan,
         destination: null, travelSpeed: 0, distant: true, thinkAt: units.length * 0.021,
-        companion, shotAt: 0 };
+        leader: null, shotAt: 0 };
       net?.adopt(entry);
     };
     const register = entry => {
@@ -86,6 +87,7 @@ export function createHunterBots(context) {
       reset();
       throw error;
     }
+    for (const { kind, body } of units) if (kind !== GARRISON) body.hunt.leader = leaderOf(body);
     const hunters = units.filter(u => u.kind !== GARRISON).length;
     return { hunters, garrison: units.length - hunters };
   }
@@ -198,7 +200,8 @@ export function createHunterBots(context) {
   function replan(enemy) {
     const hunt = enemy.hunt, now = match.rules.state.time;
     const team = teamsById.get(enemy.hunter?.team);
-    if (team?.report?.until <= now) team.report = null;
+    hunt.leader = team ? leaderOf(enemy) : null;
+    if (enemy.hunter) enemy.torch = match.rules.state.blackout && enemy.pos.y < -8;
     const early = hunt.thinkAt < (hunt.beatAt ?? 0) - 1e-6; // something pulled this think forward
     const target = chooseTarget(enemy, context, enemy.squadTarget);
     const changed = target !== hunt.target;
@@ -207,7 +210,10 @@ export function createHunterBots(context) {
     // Rival hunters the team has seen, for picking a way up out of the bunker (hunt-plans.js).
     if (team && target && (target.hunter || target === context.player)) {
       const rival = target.hunter ? target.hunter.team !== team.id : match.roster.get("player")?.team !== team.id;
-      if (rival) (team.seen ??= new Map()).set(target.hunt?.id || "player", { pos: target.pos.clone(), time: now });
+      const rivalId = target.hunt?.id || "player";
+      if (rival) (team.seen ??= new Map()).set(rivalId, { pos: target.pos.clone(), time: now });
+      // One of them has the Boss's core on them: the last anybody knows of it.
+      if (rival && match.rules.carrying(rivalId).length) team.report = { pos: target.pos.clone(), time: now };
     }
     if (target !== hunt.target) {
       // A target that slipped out of sight for a moment (a pillar, a doorway, one bad ray) and is
@@ -262,13 +268,20 @@ export function createHunterBots(context) {
       team.decidedAt = now;
     }
     Object.assign(hunt, team ? hunterPlan(enemy, team, team.state) : guardPlan(enemy));
+    // While its squad waits at a gate, a bot that has used everything up finds what a player would
+    // have looked for in the crates on the way: its kit's supplies, once a match.
+    if (team && !hunt.leader && !hunt.restocked && !target && (hunt.plan === "gate" || hunt.plan === "rally") &&
+        match.rules.state.gate.state !== "sealed" && !enemy.medical?.length && !enemy.repairs) {
+      hunt.restocked = true;
+      resupplyHunter(enemy, enemy.kitId);
+    }
     if (frag) Object.assign(hunt, dodge(enemy, frag));
     const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
     const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
     const gates = match.sites?.gates; // nobody is sent past a shut gate (src/match/gates.js)
     // In an arena the only limit is the arena's own (the bunker arena is all behind the gates).
     if (match.arena) { if (hunt.destination && !match.arena.contains(hunt.destination)) hunt.destination = null; }
-    else if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.companion && behindGates(gates, match.player?.pos))) ||
+    else if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.leader && behindGates(gates, hunt.leader.body.pos))) ||
         (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
     hunt.thinkAt = hunt.beatAt = now + beat(!near ? BOT_PACE.coarse : target ? BOT_PACE.engaged : BOT_PACE.idle, match.rng);
   }
@@ -318,6 +331,7 @@ export function createHunterBots(context) {
     const intents = {};
     if (!match || match.remote || match.rules.state.over || !(dt > 0)) return intents;
     const { rules } = match, now = rules.state.time;
+    bossMoves();
     // 3v3 对抗, the freeze before the match: nobody moves or fires.
     if (rules.truce) {
       for (const { body } of units) {
@@ -344,6 +358,15 @@ export function createHunterBots(context) {
       }
       hunt.standby = !body.hunter && !hunters.some(entry => entry.body.pos.distanceToSquared(body.pos) < 90 ** 2);
       if (hunt.standby) continue;
+      // Still hanging (or on its way down): no plans and no target. All it does is notice who comes close.
+      if (body.hang) {
+        if (body.hang.asleep && now >= (hunt.watchAt || 0)) {
+          hunt.watchAt = now + 0.15 + match.rng() * 0.1;
+          const near = intruder(body, hunters.map(entry => entry.body), match.physics, match.config.hanging);
+          if (near) enemies.rouse(body, near);
+        }
+        continue;
+      }
       if (now >= hunt.thinkAt) replan(body);
       // Out of the fight: heal, then patch the vest. Pulled back on purpose, a bot tops up sooner.
       const mending = hunt.plan === "regroup" || hunt.plan === "retreat";
@@ -355,7 +378,7 @@ export function createHunterBots(context) {
       if (exposed && (hunt.healUntil || hunt.repairUntil)) wake(body, now, BOT_PACE.wake);
       if (!exposed && body.hunter && body.medical?.length && body.hp < body.maxHp * (mending ? 0.85 : 0.65) && !hunt.target) {
         const medicine = body.medical[0];
-        hunt.healUntil ??= now + (medicine === "medkit" ? 3 : 1.6) * (1 + rules.perkValue(id, "handling"));
+        hunt.healUntil ??= now + (medicine === "medkit" ? 3 : 1.6);
         if (now >= hunt.healUntil) {
           body.hp = Math.min(body.maxHp, body.hp + (medicine === "medkit" ? 52 : 22));
           body.medical.shift();
@@ -367,7 +390,7 @@ export function createHunterBots(context) {
       } else hunt.healUntil = null;
       if (!exposed && body.hunter && body.repairs > 0 && body.maxArmor > 0 && !hunt.target &&
           body.armorDurability < body.maxArmor * (mending ? 0.7 : 0.5)) {
-        hunt.repairUntil ??= now + 2.5 * (1 + rules.perkValue(id, "handling"));
+        hunt.repairUntil ??= now + 2.5;
         if (now >= hunt.repairUntil) {
           body.armorDurability = Math.min(body.maxArmor, body.armorDurability + 32);
           body.repairs--;
@@ -423,6 +446,14 @@ export function createHunterBots(context) {
       wake(mate, now, BOT_PACE.hear);
     }
   });
+  // What the squads do to a Mini-Boss, its shield included: who had a part in its death (bounty-rules.js).
+  const tallied = (enemy, by, amount) => {
+    if (!match || match.remote || enemy?.hunt?.match !== match || enemy.squadRole !== "leader" || !enemy.squadId?.startsWith("elite-")) return;
+    const entry = by && match.roster.get(combatantId(match, by));
+    if (entry && entry.kind !== GARRISON) match.rules.eliteHit({ site: enemy.squadId, team: entry.team, amount });
+  };
+  events.on("enemy:hit", ({ enemy, by, damage, absorbed, remote }) => { if (!remote) tallied(enemy, by, damage + (absorbed || 0)); });
+  events.on("enemy:shield", ({ enemy, by, blocked, remote }) => { if (!remote && blocked > 0) tallied(enemy, by, blocked); });
   // A frag in the air: the squad bots it will land on think again at once instead of on their beat.
   events.on("throwable:thrown", ({ kind, by, aim }) => {
     const tune = match?.config.throwables.dodge;
@@ -457,7 +488,7 @@ export function createHunterBots(context) {
     }
     if (event.type === "hunter:downed") {
       if (unit?.hunter) unit.setDowned(true);
-      if (event.id === "player") match.playerDownAt = match.rules.state.time;
+      match.downAt.set(event.id, match.rules.state.time);
     } else if (event.type === "hunter:revived" && unit?.hunter) {
       unit.setDowned(false);
       unit.hp = event.health;
@@ -472,20 +503,55 @@ export function createHunterBots(context) {
         body.loop?.setGain(0);
       }
     }
-    if (!(event.broadcast || event.type === "bounty:revealed") || !event.pos) return;
+    if (match.remote) return;
+    if (event.type === "boss:shifted") bossShifted(event.pos);
+    // What each squad of bots knows of the Boss's core: only what its own people had a hand in or
+    // were near enough to see.
+    const near = (team, pos) => match.roster.members(team.id).some(member => match.rules.isUp(member.id) &&
+      member.body.pos.distanceToSquared(pos) < WITNESS ** 2);
     for (const team of teamsById.values()) {
-      if (event.type === "bounty:dropped" && team.id === event.team) team.exit = null;
-      if (event.type === "team:wiped")
-        team.wipe = { pos: new Vector3().copy(event.pos), until: match.rules.state.time + 8 };
-      if (event.team === team.id && event.type !== "boss:killed" && event.type !== "bounty:dropped") continue;
-      const temporary = event.type === "team:wiped";
-      // A wipe elsewhere does not erase the last reliable fix on a prize.
-      if (event.type === "team:wiped" && team.report?.bounty) continue;
-      const bounty = event.bounty || (event.type === "boss:killed" ? "boss" : null);
-      team.report = { pos: new Vector3().copy(event.pos), bounty, type: event.type, team: event.team, time: match.rules.state.time,
-        until: temporary ? match.rules.state.time + 25 : Infinity };
+      if (event.type === "boss:killed" || event.type === "bounty:dropped") {
+        if (team.id === event.team || near(team, event.pos)) team.prize = new Vector3().copy(event.pos);
+        if (team.id === event.team) team.exit = null;
+      } else if (event.type === "bounty:picked") {
+        if (team.id === event.team || near(team, event.pos)) team.prize = null;
+        if (team.id !== event.team && near(team, event.pos)) team.report = { pos: new Vector3().copy(event.pos), time: match.rules.state.time };
+      }
     }
   });
+
+  const bossUnit = () => units.find(({ id }) => id === "lair-0")?.body;
+  // The Boss is somewhere else now: whoever was fighting it has lost it, and it starts over with
+  // less health, no shield and quicker feet.
+  function bossShifted(pos) {
+    const body = bossUnit(), tune = match.config.boss;
+    if (!body?.alive) return;
+    for (const { body: unit } of units) {
+      if (unit.hunt?.target !== body || unit.remote) continue;
+      unit.dropTarget();
+      unit.hunt.target = null;
+      unit.hunt.thinkAt = match.rules.state.time + 0.6 + match.rng() * 0.8;
+    }
+    body.dropTarget();
+    body.pos.copy(pos);
+    body.path = null;
+    body.hasGoal = false;
+    fitShield(body, 0);
+    body.hp = Math.round(body.maxHp * tune.health);
+    body.speedMultiplier *= tune.speed;
+    body.pursuitMultiplier *= tune.speed;
+    body.hurtUntil = body.casualtyUntil = -Infinity;
+    Object.assign(body.hunt, { target: null, destination: null, moving: false, motion: null, seen: null,
+      anchor: new Vector3().copy(pos), shiftTo: null, goal: null, thinkAt: 0 });
+  }
+  // In the dark it does not stay put: the referee names the next spot, the Boss goes there, shooting.
+  function bossMoves() {
+    const goal = match.rules.state.boss?.goal, body = goal && bossUnit();
+    if (!body?.alive || body.remote || body.hunt.goal === goal) return;
+    const to = new Vector3().copy(goal);
+    Object.assign(body.hunt, { goal, anchor: to, shiftTo: to.clone(), thinkAt: 0 });
+    body.issueMoveOrder(to, body.lastKnown);
+  }
 
   function status() {
     return units.filter(u => u.kind !== GARRISON).map(({ id, team, archetype, name, body }) => ({

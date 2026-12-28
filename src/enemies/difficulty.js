@@ -24,7 +24,7 @@ export const ENEMY_DIFFICULTY = Object.freeze({
     rangeMin: 6, rangeMax: 16, fireRange: 24, burst: 5, burstGap: 0.18, burstChain: 2, scale: 1.08,
   },
   guard: {
-    label: "Boss 护卫", weapon: "m77", hp: 160, armor: 96, reduction: 0.36,
+    label: "护卫", weapon: "m77", hp: 160, armor: 96, reduction: 0.36,
     sightRange: 52, pursuitRange: 80, hearRadius: 26, spread: 0.42, damage: 2,
     cooldown: 0.46, reaction: 0.26, telegraph: 0.52, speed: 1.04, pursuitSpeed: 1.3,
     aimSpeed: 0.45, loseSight: 5.5, searchTime: 9, rallyRadius: 18,
@@ -39,7 +39,7 @@ export const ENEMY_DIFFICULTY = Object.freeze({
     shield: 140,
   },
   boss: {
-    label: "Boss 队长", weapon: "m77", hp: 370, armor: 245, reduction: 0.54,
+    label: "Boss", weapon: "m77", hp: 370, armor: 245, reduction: 0.54,
     sightRange: 64, pursuitRange: 96, hearRadius: 30, spread: 0.28, damage: 2.75,
     cooldown: 0.38, reaction: 0.22, telegraph: 0.49, speed: 1.08, pursuitSpeed: 1.38,
     aimSpeed: 0.55, loseSight: 7, searchTime: 11, rallyRadius: 22,

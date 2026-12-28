@@ -42,7 +42,8 @@ const sites = { lair: { pos: v(160), zone: "UG", label: "巢穴" },
   elites: [{ id: "elite-N1", zone: "N1", pos: v(-120), perk: "swift", key: true, label: "据点" }],
   gates: [{ id: "UG01", pos: v(100), label: "闸门" }],
   extractions: ["alpha", "hounds"].map((team, i) => ({ id: "exit-" + team, team, pos: v(100 + i * 20), label: "撤离" })) };
-const config = { ...BOUNTY, protectSeconds: 0, garrison: { ...BOUNTY.garrison, bossSquad: [], eliteSquad: [], patrols: 2 } };
+// The garrison is awake from the start, except where a test hangs it up.
+const awake = { ...BOUNTY, protectSeconds: 0, hanging: null, garrison: { ...BOUNTY.garrison, bossSquad: [], eliteSquad: [], patrols: 2 } };
 // The room at launch: "h" opened it and sits in alpha, "g" and "k" walked in and sit in hounds.
 const lineup = [
   { id: "alpha", start: 0, seats: [["human", "h"], ["bot", "sentinel"], ["bot", "vanguard"]] },
@@ -55,7 +56,7 @@ const setupFor = (me) => ({
 });
 
 // One page, set up the way src/raid/raid.js sets a networked match up.
-async function page(me, net, clock) {
+async function page(me, net, clock, config) {
   const context = await arena([v(70), v(-100), v(240)]);
   Object.assign(context.player, { yaw: 0, pitch: 0, health: 100, maxHealth: 100, crouching: false, sprinting: false, downed: false });
   context.time = { t: 0 };
@@ -99,12 +100,12 @@ async function page(me, net, clock) {
 }
 
 // Three pages and a clock they share (each page's own in life; one will do here).
-async function table() {
+async function table(config = awake) {
   const net = wire();
   let t = 100;
   const clock = () => t;
   const pages = {};
-  for (const id of ["h", "g", "k"]) pages[id] = await page(id, net, clock);
+  for (const id of ["h", "g", "k"]) pages[id] = await page(id, net, clock, config);
   const all = Object.values(pages);
   // Everybody's frame, then the relay, for `seconds` of the match. holding: who keeps F down.
   const run = (seconds, only = all, holding = []) => {
@@ -443,4 +444,35 @@ test("a garrison threat reaches only the guest it targets, before any shot", asy
   net.pump();
   assert.deepEqual(calls, [["g", "patrol-0", "entry"], ["g", "patrol-0", "lock"]]);
   assert.deepEqual(net.log.filter(m => m.type === "t").map(m => m.to), ["g", "g"]);
+});
+
+test("the hanging garrison wakes on every page: a guest's hit at once on its own, the rest when the host says so", async () => {
+  const { h, g, k, net, run } = await table({ ...awake, hanging: BOUNTY.hanging });
+  const pages = [h, g, k], sleeping = () => pages.map((one) => ["patrol-0", "patrol-1"].filter((id) => one.body(id).hang?.asleep).length);
+  const heard = [];
+  for (const one of pages) one.context.events.on("enemy:wake", ({ enemy }) => heard.push(one.me + " " + enemy.hunt.id));
+  for (const [id, x] of [["patrol-0", 600], ["patrol-1", 610]]) h.body(id).pos.set(x, 0, 600);
+  run(1);
+  assert.deepEqual(sleeping(), [2, 2, 2], "nobody is near");
+  const target = g.body("patrol-0");
+  target.damage(5, target.pos.clone(), null, "body");
+  assert.deepEqual(sleeping(), [2, 1, 2], "the shooter does not wait for the round trip");
+  net.pump();
+  assert.equal(sleeping()[0], 0, "the host wakes it, and the one beside it");
+  run(2.5);
+  assert.deepEqual(sleeping(), [0, 0, 0]);
+  assert.deepEqual(heard.sort(), pages.flatMap((one) => ["patrol-0", "patrol-1"].map((id) => one.me + " " + id)).sort(), "one shriek each on each page");
+  for (const one of pages) for (const id of ["patrol-0", "patrol-1"]) assert.ok(!one.body(id).hang);
+});
+
+test("a page animates what another page moves only while its own player can see it", async () => {
+  const { g, h, run } = await table();
+  g.context.player.pos.set(0, 0, 0);
+  for (const [x, distant] of [[30, false], [400, true]]) {
+    h.body("patrol-0").pos.set(x, 0, 0);
+    h.body("patrol-0").dropTarget();
+    g.context.player.pos.set(0, 0, 0);
+    run(0.6);
+    assert.equal(g.body("patrol-0").hunt.distant, distant, `at ${x} m`);
+  }
 });

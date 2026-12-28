@@ -96,7 +96,7 @@ function createCombat(context) {
           return true;
         }
         if (playerDist !== null && canHit(hunt?.match, hunt?.id, "player")) {
-          c.damage(o, n);
+          c.damage(o, n, false, shooter);
           return true;
         }
         return (
@@ -119,11 +119,12 @@ function createCombat(context) {
           // A blast is settled by whoever owns each body: every page of a networked match sees the
           // same grenade go off and hurts only its own (src/net/match-link.js).
           if (!l.alive || l.remote || !canHit(l.hunt?.match, sourceId, l.hunt?.id)) continue;
-          let c = l.pos.distanceTo(n);
+          const lift = l.hover || 0; // one that still hangs is up there, not where it will land
+          let c = nm.copy(l.pos).setY(l.pos.y + lift).distanceTo(n);
           c < s &&
             context.physics.lineOfSight(
               n,
-              nm.copy(l.pos).setY(l.pos.y + 0.5),
+              nm.copy(l.pos).setY(l.pos.y + lift + 0.5),
             ) &&
             l.damage(
               o * (1 - c / s),
@@ -142,7 +143,7 @@ function createCombat(context) {
             .distanceTo(n);
           l < s &&
             context.physics.lineOfSight(n, nm.copy(a.pos).setY(a.pos.y + 1)) &&
-            a.damage(o * 0.5 * (1 - l / s), n);
+            a.damage(o * 0.5 * (1 - l / s), n, false, r);
         }
       },
     }

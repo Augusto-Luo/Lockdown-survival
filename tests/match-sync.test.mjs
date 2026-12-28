@@ -94,7 +94,8 @@ test("a seed gives every crate and every body its own stable seed", () => {
 test("the digest of a deal changes when anything in it does", () => {
   const sites = () => ({
     lair: { pos: { x: 100, y: -12, z: 0 } },
-    elites: [{ id: "elite-N1", pos: { x: 0, y: 0, z: 100 }, perk: "swift", key: true }, { id: "elite-W1", pos: { x: 60, y: 0, z: 100 }, perk: "heart", key: false }],
+    elites: [{ id: "elite-N1", pos: { x: 0, y: 0, z: 100 }, title: "matin" }, { id: "elite-W1", pos: { x: 60, y: 0, z: 100 }, title: "tide" }],
+    echoes: [{ id: "echo-1", pos: { x: 5, y: 0, z: 5 } }], injectors: [{ id: "inject-UG01", pos: { x: 9, y: 0, z: 5 } }],
     extractions: [{ id: "exit-alpha", pos: { x: 0, y: 0, z: -100 } }],
   });
   const ids = ["alpha-1@0,0", "alpha-2@2,1"];
@@ -103,9 +104,12 @@ test("the digest of a deal changes when anything in it does", () => {
   const moved = sites();
   moved.elites[1].pos.x = 75;
   assert.notEqual(base, matchDigest(moved, ids));
-  const keyed = sites();
-  keyed.elites[1].key = true;
-  assert.notEqual(base, matchDigest(keyed, ids));
+  const renamed = sites();
+  renamed.elites[1].title = "nightjar";
+  assert.notEqual(base, matchDigest(renamed, ids));
+  const echoed = sites();
+  echoed.echoes[0].pos.x = 25;
+  assert.notEqual(base, matchDigest(echoed, ids));
   assert.notEqual(base, matchDigest(sites(), ["alpha-1@0,0", "alpha-2@3,1"]));
 });
 
@@ -124,10 +128,12 @@ function table(mirror = false) {
     sites: {
       lair: { pos: { x: 100, y: 0, z: 0 }, label: "地下掩体" },
       elites: [
-        { id: "elite-N1", zone: "N1", pos: { x: 0, y: 0, z: 100 }, label: "研究站", perk: "swift", key: true },
-        { id: "elite-W1", zone: "W1", pos: { x: 60, y: 0, z: 100 }, label: "阵列场", perk: "heart", key: true },
+        { id: "elite-N1", zone: "N1", pos: { x: 0, y: 0, z: 100 }, label: "研究站", title: "matin" },
+        { id: "elite-W1", zone: "W1", pos: { x: 60, y: 0, z: 100 }, label: "阵列场", title: "tide" },
       ],
       gates: [{ id: "UG01", label: "一号入口", pos: { x: 50, y: 0, z: 0 } }],
+      injectors: [{ id: "inject-UG01", pos: { x: 50, y: 0, z: 20 } }],
+      echoes: [{ id: "echo-1", pos: { x: 0, y: 0, z: 50 } }],
       extractions: [
         { id: "exit-alpha", team: "alpha", label: "本队撤离点", pos: { x: 0, y: 0, z: -100 } },
         { id: "exit-bravo", team: "bravo", label: "本队撤离点", pos: { x: 300, y: 0, z: 0 } },
@@ -141,11 +147,17 @@ function table(mirror = false) {
 
 test("a mirror restored from the referee's snapshot answers as the referee does", () => {
   const host = table(), guest = table(true);
-  // An elite falls to alpha, its key and chip are picked up, bravo loses one hunter and has one down.
+  // A Mini-Boss falls to alpha and its time core is picked up, a post is read, the gate is opening,
+  // the Boss is in its second half; bravo loses one hunter and has one down.
+  host.rules.eliteHit({ site: "elite-N1", team: "alpha", amount: 50 });
   host.rules.eliteKilled({ site: "elite-N1", by: "alpha-1", pos: { x: 1, y: 0, z: 99 } });
   host.move("alpha-1", 1, 99);
   host.run(3, { "alpha-1": { interact: true } });
-  host.run(3, { "alpha-1": { interact: true } });
+  host.move("alpha-2", 0, 50);
+  host.move("alpha-3", 50, 0);
+  host.run(3, { "alpha-2": { interact: true }, "alpha-3": { interact: true } });
+  host.rules.bossBroken({ pos: { x: 100, y: 0, z: 0 } });
+  host.run(BOUNTY.boss.chargeSeconds + 1);
   assert.equal(host.rules.lethal("bravo-1"), "downed");
   host.rules.lethal("bravo-2");
   host.rules.lethal("bravo-2");
@@ -159,8 +171,12 @@ test("a mirror restored from the referee's snapshot answers as the referee does"
     near(guest.rules.bleedLeft(id), host.rules.bleedLeft(id), 0.011);
     near(guest.rules.graceLeft(id), host.rules.graceLeft(id), 0.011);
   }
-  assert.equal(guest.rules.holdsKey("alpha-1"), host.rules.holdsKey("alpha-1"));
-  assert.deepEqual(guest.rules.perksOf("alpha"), host.rules.perksOf("alpha"));
+  assert.equal(host.rules.coreOf("alpha-1")?.id, "core-elite-N1");
+  assert.deepEqual(guest.rules.coreOf("alpha-1"), host.rules.coreOf("alpha-1"));
+  assert.equal(host.rules.halvesOf("alpha"), 3);
+  assert.equal(guest.rules.halvesOf("alpha"), 3);
+  assert.equal(guest.rules.state.blackout, true, "a page that comes in late is in the dark too");
+  assert.equal(guest.rules.state.boss.stage, "dark");
   near(guest.rules.timeLeft(), host.rules.timeLeft(), 0.011);
   assert.deepEqual(JSON.parse(JSON.stringify(guest.rules.view("alpha"))), JSON.parse(JSON.stringify(host.rules.view("alpha"))));
   assert.deepEqual(guest.rules.prompt("alpha-1"), host.rules.prompt("alpha-1"));

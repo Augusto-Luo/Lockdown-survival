@@ -69,7 +69,7 @@ export function createSquadTactics(context, enemies, rng = Math.random) {
     scanClock = 0.2;
     const groups = new Map();
     for (const unit of enemies) {
-      if (unit.hunter || unit.hunt && !unit.squadId || !unit.alive || unit.passive || !unit.squadId && !unit.archetype) continue;
+      if (unit.hunter || unit.hunt && !unit.squadId || !unit.alive || unit.passive || unit.hang || !unit.squadId && !unit.archetype) continue;
       const id = unit.squadId || fieldTeam(unit, groups);
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(unit);

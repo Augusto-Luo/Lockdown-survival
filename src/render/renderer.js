@@ -17,6 +17,7 @@ import {
   PMREMGenerator,
   PerspectiveCamera,
   PointLight,
+  SpotLight,
   RGBAFormat,
   SRGBColorSpace,
   Scene,
@@ -43,11 +44,14 @@ import {
 } from "../core/geometry.js";
 import { Hy, Vy, createNoiseTexture } from "./sky.js";
 import { Gy, Xy, Yy, installSoftShadows } from "./shadows.js";
+import { skipDarkLights } from "./dark-lights.js";
 import { renderTargetSize } from "./resolution.js";
 import {
   POSTPROCESS_SHADER_MARKER,
   createPostprocessing,
 } from "./postprocessing.js";
+
+skipDarkLights();
 
 var rendererShowcaseModule = {};
 
@@ -189,6 +193,14 @@ async function createRenderer(context) {
       r.add(F),
       g.push(F));
   }
+  // Two torches (src/raid/torches.js), dark until somebody switches one on. They are here from the
+  // start because one more light in the scene is another program for every lit material.
+  const torchLights = [0, 1].map((index) => {
+    const torch = new SpotLight(0xfff0d6, 0, 42, 0.42, 0.65, 1.5);
+    torch.name = `torch-${index}`;
+    r.add(torch, torch.target);
+    return torch;
+  });
   let x = {
       flash(ie, F = 16763008, X = 30, ne = 10, re = 0.06) {
         let $ =
@@ -491,7 +503,7 @@ async function createRenderer(context) {
     // hand keeps the strength it was tuned at)
     (re && (r.environment = N.interiorEnv),
       (r.environmentIntensity =
-        F * (re ? Ky / Jy / (X === N.interiorEnv ? HALL_GAIN : 1) : 1) * (N.viewFill || 1.35)));
+        F * (re ? Ky / Jy / (X === N.interiorEnv ? HALL_GAIN : 1) : 1) * (N.viewFill || 1.35) * (Se() ? N.power.view / N.power.hall : 1)));
     try {
       n.render(viewScene, l);
     } finally {
@@ -536,7 +548,7 @@ async function createRenderer(context) {
       ((skyEnv = r.environment),
       (skyGain = r.environmentIntensity),
       (r.environment = N.interiorEnv),
-      (r.environmentIntensity = skyGain * HALL_GAIN));
+      (r.environmentIntensity = skyGain * HALL_GAIN * N.power.hall));
     try {
       paintPasses(ie, shadowFrame);
     } finally {
@@ -579,6 +591,10 @@ async function createRenderer(context) {
       sky: u.mesh,
       sunDir: sunDirection.clone(),
       lightPool: x,
+      torchLights,
+      // The hall's light (src/world/campus-level.js setHallPower), 0..1: how much of its probe is left
+      // for what stands in it, and for the gun in the hand.
+      power: { hall: 1, view: 1 },
       post: {
         damage: 0,
         lowHealth: 0,

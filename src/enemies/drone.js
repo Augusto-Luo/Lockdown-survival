@@ -8,6 +8,8 @@ import { ropeStep } from "../world/ropes.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
 import { sampleShotDirection } from "../weapons/spread.js";
 import { absorbEnemyDamage } from "./difficulty.js";
+import { startle, stepHanging } from "./hanging.js";
+import { worthDrawing } from "./hunt-perception.js";
 import { createShieldPanel, fitShield, shieldAbsorb, shieldCovers, shieldUp, tickShield } from "./shield.js";
 
 import { atLadder, doorwayPost, findNearbyCover, groundPoint, movementStalled, safeGoal, searchPoint, sidestepPoint } from "./tactical-navigation.js";
@@ -121,6 +123,101 @@ function createDrone(i, e, t, n, humanTemplate = null) {
   bossMark.position.set(0, 2.35, 0); // clears the elite's mast (2.09) and the boss's crest
   bossMark.visible = false;
   a.group.add(bossMark);
+  // The Boss with its hit points gone for the first time (src/match/bounty-rules.js): it stands where
+  // it is, nothing hurts it and it hurts nobody, until the referee has it somewhere else.
+  const charging = () => m.squadId === "lair" && m.squadRole === "leader" && m.hunt?.match.rules.state.boss?.stage === "charging";
+  function updateCharging(dt) {
+    i.releaseToken(m);
+    m.es = "move";
+    m.shots = m.bursts = m.esT = 0;
+    m.hasGoal = false;
+    m.path = m.coverPlan = null;
+    m.speed = m.maxSpeed = 0;
+    m.anim.melee = m.anim.peek = 0;
+    m.anim.cover = false;
+    m.anim.crouch = 0;
+    m.anim.stagger = Math.max(0.35, m.anim.stagger - dt);
+    H(dt);
+    O(dt);
+    m.sensor.copy(m.headPos);
+  }
+  // Waiting in the air, or on its way down (src/enemies/hanging.js). Asleep it costs nothing: it was
+  // posed when it was hung up and does not move. On a page that is only shown this body the flags
+  // its owner sends wake it (match-link.js); everything after that runs here the same.
+  let hungGun = null;
+  const chestPos = new Vector3();
+  function poseHanging(dt = 0) {
+    bossMark.position.y = 2.35 + m.hover;
+    a.group.rotation.y = m.yaw;
+    if (!human) {
+      m.headPos.copy(m.pos).y += ni.stand + 0.3;
+      return void m.sensor.copy(m.headPos);
+    }
+    human.group.position.y = m.hover;
+    updateHumanShell(human, dt, m);
+    hungGun = human.rifle;
+    a.group.updateMatrixWorld(true);
+    m.headPos.set(0, 0.04, 0).applyMatrix4(human.bones.head.matrixWorld);
+    chestPos.setFromMatrixPosition(human.bones.chest.matrixWorld);
+    m.sensor.copy(m.headPos);
+  }
+  function updateHanging(dt) {
+    const hang = m.hang;
+    if (hang.asleep || hang.wait > dt) {
+      hang.wait = Math.max(0, hang.wait - (hang.asleep ? 0 : dt));
+      // (its gun can finish loading after it was hung up)
+      if (human && hungGun !== human.rifle) poseHanging();
+      return;
+    }
+    const tune = m.hunt.match.config.hanging;
+    m.anim.stagger = 0;
+    m.anim.crouch = 1; // the live pose underneath is the crouch it lands in
+    if (hang.by && !m.remote) {
+      const yaw = Math.atan2(hang.by.pos.x - m.pos.x, hang.by.pos.z - m.pos.z);
+      m.yaw += Mm(yaw, m.yaw) * (1 - Math.exp(-7 * dt));
+    }
+    const now = stepHanging(m, dt, tune);
+    poseHanging(dt);
+    if (now === "wake") {
+      m.flare = 1;
+      s.render?.lightPool?.flash?.(m.headPos, m.lamp || 0xff2a18, 16, 7, 0.22);
+      s.events.emit("enemy:wake", { enemy: m, pos: m.headPos });
+    } else if (now === "land") {
+      m.anim.crouch = 0;
+      if (human) human.crouch = 1; // knees take it, then it comes up
+      s.fx.dust(m.pos, jv);
+      s.events.emit("enemy:drop", { enemy: m, pos: m.pos });
+      m.hunt.wakeFeet = true;
+      if (m.remote) return;
+      // An ordinary guard from here on, turned to whoever woke it.
+      m.mode = "investigate";
+      m.modeT = m.searchTime || i.investigateTime;
+      if (hang.by) {
+        m.lastKnown.copy(hang.by.pos);
+        m.lastEye.copy(hang.by.eye || hang.by.pos);
+        m.evidenceAt = i.t;
+      }
+      m.cool = Math.max(m.cool, tune.ready);
+      const clock = m.hunt.match.rules.state.time;
+      m.hunt.shotAt = Math.max(m.hunt.shotAt || 0, clock + tune.ready);
+      m.hunt.thinkAt = 0;
+    }
+  }
+  // Killed up there: it stays as limp as it was and drops; the fall it would have had on its feet
+  // starts when it hits the ground. True while it is still in the air.
+  function dropDead(dt) {
+    if (!(m.hover > 0)) return false;
+    m.hang ||= { v: 0 };
+    m.hang.v = (m.hang.v || 0) + 17 * dt;
+    m.hover = Math.max(0, m.hover - m.hang.v * dt);
+    if (human) human.group.position.y = m.hover;
+    m.headPos.y = m.pos.y + m.hover + 1.2;
+    if (m.hover > 0) return true;
+    m.hang = null;
+    s.fx.dust(m.pos, jv);
+    s.events.emit("enemy:drop", { enemy: m, pos: m.pos, dead: true });
+    return false;
+  }
   // The frontal shield of an elite or the Boss (src/enemies/shield.js), built the first time this body needs one.
   let shieldPanel = null, shieldRole = null;
   function updateShield(dt) {
@@ -195,6 +292,9 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       muzzle: new Vector3(),
       headPos: new Vector3(),
       push: new Vector3(),
+      hang: null, // src/enemies/hanging.js
+      hover: 0, // metres its feet are off the ground it belongs to
+      poseHanging,
       mode: "patrol",
       los: !1,
       seeT: 0,
@@ -303,6 +403,13 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         const match = m.hunt?.match;
         const killerId = attacker ? combatantId(match, attacker) : "player";
         if (!m.alive || m.absent || !canHit(match, killerId, m.hunt?.id)) return false;
+        if (charging()) return false;
+        // A hit is what wakes one that hangs, and those around it. On another page's body only this
+        // one stirs at once: its owner says who else does.
+        if (m.hang?.asleep) {
+          if (m.remote) startle(m);
+          else i.rouse(m, attacker || s.player);
+        }
         // Somebody else's body (src/net/match-link.js): whoever owns it settles the hit. Here it
         // flinches and the hit is sent on; a kill comes back as an event.
         if (m.remote) {
@@ -319,13 +426,12 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         // A human, on this page or another: their hits stagger and provoke as the player's do.
         const byHuman = !attacker || Boolean(attacker.remote?.player);
         if (m.reply) i.alarm(m, attacker || s.player);
-        const multiplier = m.hunter ? 1 + match.rules.perkValue(m.hunter.id, "damageTaken") : 1;
-        let adjusted = typeof T === "object" ? { ...T, amount: T.amount * multiplier } : T * multiplier;
+        let adjusted = typeof T === "object" ? { ...T } : T;
         // A hit into the front of a standing shield is spent on it; only what breaks it goes on.
         if (shieldUp(m)) {
           const struck = shieldAbsorb(m, typeof adjusted === "object" ? adjusted.amount : adjusted, C);
           if (struck.blocked > 0) {
-            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, blocked: struck.blocked, left: m.shield.hp, max: m.shield.max, broke: struck.broke, byPlayer: !attacker });
+            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, blocked: struck.blocked, left: m.shield.hp, max: m.shield.max, broke: struck.broke, byPlayer: !attacker, by: attacker || s.player });
             if (struck.through <= 0) {
               if (byHuman) i.provoke(m);
               return false;
@@ -378,6 +484,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           m.hunt.attacker = null;
           return state === "dead";
         }
+        // The Boss does not die the first time: the referee keeps it on its feet (rules.bossBroken).
+        if (m.squadId === "lair" && m.squadRole === "leader" && match?.rules.bossBroken({ pos: m.pos })) {
+          m.hp = 1;
+          return false;
+        }
         q(cause, attacker, G === "weak");
         return true;
       },
@@ -406,8 +517,13 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.burstChain = 0),
           (m.lastAbsorbed = 0),
           (m.hunt = m.hunter = m.callsign = null),
+          (m.lamp = null),
+          (m.torch = false),
+          (m.flicker = false),
           (m.remote = null),
           (m.absent = false),
+          (m.hang = null),
+          (m.hover = 0),
           (m.downed = false),
           (m.issuedWeapon = null),
           (m.pair = null),
@@ -469,7 +585,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.dieT = 0),
           (m.tyaw = m.hyaw = 0),
           (m.tpitch = m.hpitch = 0));
-        if (human) resetHumanMotion(human, m);
+        if (human) {
+          resetHumanMotion(human, m);
+          human.group.position.y = 0;
+        }
+        bossMark.position.y = 2.35;
         for (let C of [m.sY, m.sP, m.sR, m.sL, m.sA, m.sA2])
           ((C.x = 0), (C.v = 0));
         for (let C = 0; C < 4; C++) {
@@ -527,8 +647,16 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         if (human) {
           ps.set(m.pos.x, m.pos.y + 0.38, m.pos.z);
           ru.set(m.pos.x, m.pos.y + 1.36 - 0.5 * m.anim.crouch, m.pos.z);
-          nM(T, D, ps, ru, 0.33, C, G) &&
-            ((G.part = "body"), (G.enemy = m), (j = !0));
+          if (m.hang) {
+            // legs straight down under it, the torso whichever way it hangs
+            ps.y += m.hover;
+            ru.copy(chestPos).lerp(ps, 0.08); // short of the shoulders, so a head thrown back is still a head
+          }
+          // A head sunk between the shoulders is still a head, unless the torso is well in front of it.
+          const spared = m.hang && j ? 0.16 : 0;
+          G.dist -= spared;
+          if (nM(T, D, ps, ru, 0.33, C, G)) ((G.part = "body"), (G.enemy = m), (j = !0));
+          else G.dist += spared;
           return j;
         }
         let N = Math.cos(m.yaw),
@@ -547,14 +675,17 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       },
       _update(T) {
         bossMark.visible = m.alive && m.squadRole === "leader";
+        if (m.lamp && bossMark.visible) r.color.setHex(m.lamp).multiplyScalar(2.2);
         bossMark.rotation.y += T * 2.4;
         updateShield(T);
-        if (!m.alive) U(T);
+        if (!m.alive) dropDead(T) || U(T);
         else if (m.remote) updateRemote(T);
+        else if (m.hang) updateHanging(T);
         else if (m.downed) {
           crawlDowned(T);
           poseDowned(T);
-        } else if (!m.hunt?.match.rules.state.over) {
+        } else if (charging()) updateCharging(T);
+        else if (!m.hunt?.match.rules.state.over) {
           if ((s.time?.t ?? i.t) < (m.blindUntil || 0)) {
             m.dropTarget();
             if (m.hunt) { m.hunt.target = null; m.hunt.destination = null; }
@@ -766,7 +897,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       bot.motion = null;
       bot.moving = true;
     }
-    const speed = bot.working ? 0 : bot.travelSpeed * (m.hunter ? 1 + bot.match.rules.perkValue(m.hunter.id, "speed") : 1);
+    const speed = bot.working ? 0 : bot.travelSpeed;
     advanceTravel(m, s.physics.nav, i.pathBudget, i.t, dt, speed);
     const rival = currentTarget(m, s.player);
     const aim = rival?.pos || (!m.speed && bot.watch);
@@ -844,6 +975,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.sensor.copy(m.headPos);
   }
 
+  let drawIn = 0;
   function updateRemote(dt) {
     const x = m.pos.x, z = m.pos.z, yaw = m.yaw;
     const here = m.remote.drive(m, dt);
@@ -852,6 +984,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       a.group.visible = here;
     }
     if (!here) return;
+    if (m.hang) return updateHanging(dt);
     const dx = m.pos.x - x, dz = m.pos.z - z;
     m.speed = dt > 0 ? Math.min(8, Math.hypot(dx, dz) / dt) : 0;
     if (m.speed > 0.2) m.moveYaw = Math.atan2(dx, dz);
@@ -863,6 +996,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.flare = Math.max(0, m.flare - dt * 3);
     m.fwd.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
     if (m.downed) return poseDowned(dt);
+    // Its plans are made on another page, so nobody here says how much of it to animate but this.
+    if (m.hunt && (drawIn -= dt) <= 0) {
+      drawIn = 0.25;
+      m.hunt.distant = !worthDrawing(s, m);
+    }
     if (m.hunt?.distant) {
       if (human?.ground > 0) updateHumanShell(human, dt, m);
       a.group.rotation.y = m.yaw;
@@ -1064,7 +1202,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           m.roundsUsed++;
           if (m.roundsUsed >= m.burstCount * 3) {
             m.roundsUsed = 0;
-            m.reloadDuration = (m.archetype === "heavy" ? 2.2 : 1.65) * (m.hunter ? 1 + m.hunt.match.rules.perkValue(m.hunter.id, "handling") : 1);
+            m.reloadDuration = m.archetype === "heavy" ? 2.2 : 1.65;
             m.reloadLeft = m.reloadDuration;
           }
           if (--m.shots > 0 && !m.reloadLeft) break;

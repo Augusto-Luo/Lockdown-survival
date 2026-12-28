@@ -9,7 +9,7 @@ export const round3 = (value) => Math.round(value * 1000) / 1000;
 export const turnTo = (from, to, t) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * t;
 
 // What a player's own state report carries besides where they are (one small integer).
-export const FLAG = { crouch: 1, sprint: 2, downed: 4, dead: 8, interact: 16, reload: 32, aim: 64, shield: 128, armored: 256 };
+export const FLAG = { crouch: 1, sprint: 2, downed: 4, dead: 8, interact: 16, reload: 32, aim: 64, shield: 128, armored: 256, light: 512, flicker: 1024, hang: 2048 };
 export const packFlags = (state) => Object.keys(FLAG).reduce((bits, key) => (state[key] ? bits | FLAG[key] : bits), 0);
 
 // A remote body's recent past, and where to draw it now.
@@ -102,9 +102,11 @@ export const subSeed = (seed, key) => (hashText(`${seed >>> 0}:${key}`) || 1) >>
 export function matchDigest(sites, ids) {
   const at = (pos) => `${Math.round(pos.x)},${Math.round(pos.z)}`;
   const text = [
-    ...sites.elites.map((site) => `${site.id}@${at(site.pos)}:${site.perk}:${site.key ? 1 : 0}`),
+    ...sites.elites.map((site) => `${site.id}@${at(site.pos)}:${site.title}`),
     `lair@${at(sites.lair.pos)}`,
     ...sites.extractions.map((point) => `${point.id}@${at(point.pos)}`),
+    ...(sites.echoes || []).map((post) => `${post.id}@${at(post.pos)}`),
+    ...(sites.injectors || []).map((post) => `${post.id}@${at(post.pos)}`),
     ...ids,
   ].join("|");
   return hashText(text).toString(36);

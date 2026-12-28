@@ -34,28 +34,48 @@ test("both teams insert far apart on the surface and the same seed gives the sam
     const again = pick(seed);
     assert.deepEqual(again.teams.map((team) => team.start.id), starts.map((start) => start.id));
     assert.equal(again.lair.pos, sites.lair.pos);
-    assert.deepEqual(again.elites.map((elite) => [elite.pos, elite.perk, elite.key]), sites.elites.map((elite) => [elite.pos, elite.perk, elite.key]));
+    assert.deepEqual(again.elites.map((elite) => [elite.pos, elite.title]), sites.elites.map((elite) => [elite.pos, elite.title]));
   }
   assert.ok(openings.size >= 6, "the player's insertion varies between matches");
 });
 
-test("one elite squad per surface zone, two of them keyed, each with its own perk", () => {
-  const keyed = new Set(), perks = new Set();
+test("one Mini-Boss per surface zone, each under a title of its own, dealt anew", () => {
+  const dealt = new Set();
   for (let seed = 1; seed <= 40; seed++) {
     const sites = pick(seed);
     assert.deepEqual(sites.elites.map((elite) => elite.zone), BOUNTY.elites.zones);
     for (const elite of sites.elites) {
       assert.equal(zoneOf(elite.pos), elite.zone);
-      assert.ok(elite.label && BOUNTY.perks[elite.perk]);
+      assert.ok(elite.label);
       for (const team of sites.teams) assert.ok(flat(team.start.pos, elite.pos) >= BOUNTY.elites.clearOfStart, `seed ${seed} ${elite.zone}`);
-      if (elite.key) keyed.add(elite.zone);
-      perks.add(elite.perk);
     }
-    assert.equal(sites.elites.filter((elite) => elite.key).length, BOUNTY.elites.keys);
-    assert.equal(new Set(sites.elites.map((elite) => elite.perk)).size, 3);
+    assert.deepEqual(sites.elites.map((elite) => elite.title).sort(), BOUNTY.elites.titles.map((title) => title.id).sort());
+    dealt.add(sites.elites.map((elite) => elite.title).join());
   }
-  assert.equal(keyed.size, 3, "the keys move between strongholds");
-  assert.equal(perks.size, Object.keys(BOUNTY.perks).length, "every perk turns up");
+  assert.equal(dealt.size, 6, "no stronghold belongs to anybody");
+});
+
+test("six echo posts on the surface, apart and off everything else, and an injection post outside each bunker entrance", () => {
+  const spots = new Set();
+  let loose = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const sites = pick(seed), { count, apart, clearOfElites } = BOUNTY.echo;
+    assert.equal(sites.echoes.length, count);
+    for (const [index, post] of sites.echoes.entries()) {
+      assert.ok(zoneOf(post.pos) !== "UG" && post.pos.y > -2, `seed ${seed}: ${post.id}`);
+      for (const other of sites.echoes.slice(index + 1)) if (flat(other.pos, post.pos) < apart) loose++;
+      for (const elite of sites.elites) assert.ok(flat(elite.pos, post.pos) >= clearOfElites * 0.5, `seed ${seed}: ${post.id} by ${elite.zone}`);
+      spots.add(`${Math.round(post.pos.x / 10)},${Math.round(post.pos.z / 10)}`);
+    }
+    assert.deepEqual(sites.injectors.map((post) => post.id), ["inject-UG01", "inject-UG04", "inject-WG02", "inject-WG03"]);
+    for (const [index, post] of sites.injectors.entries()) {
+      const { door } = shafts[index];
+      assert.ok(flat(post.pos, door) < 9 && flat(post.pos, door) > 2, `${post.id} ${flat(post.pos, door).toFixed(1)} m from its door`);
+      assert.ok(!behindGates(gates, post.pos));
+    }
+  }
+  assert.ok(spots.size >= 40, "nobody learns them by heart");
+  assert.ok(loose <= 60, `${loose} pairs closer than asked`);
 });
 
 test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all four bunker doors, the strongholds and each other", () => {
@@ -87,7 +107,7 @@ test("the Boss is in a bunker room that can hold it; every team's way out is on 
         assert.ok(offSegment(elite.pos, door, point.pos) >= clearRun, `seed ${seed}: the run home to ${point.id} passes ${elite.zone}`);
       }
       for (const other of sites.extractions.slice(index + 1)) assert.ok(flat(point.pos, other.pos) >= apart, `seed ${seed}`);
-      assert.match(point.label, /^本队撤离点/);
+      assert.deepEqual(Object.keys(point).sort(), ["id", "pos", "team"], "it has no name to put on a map");
       exits.add(`${Math.round(point.pos.x / 18)},${Math.round(point.pos.z / 18)}`);
     }
     assert.ok(Math.max(...runs) - Math.min(...runs) <= 40, `seed ${seed}: fair runs ${runs.map(Math.round)}`);

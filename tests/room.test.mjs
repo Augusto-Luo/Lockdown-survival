@@ -29,7 +29,7 @@ test("an empty room is two squads of three seats, every seat a ready bot with it
   // both squads field one of each bot; the first human's default mate (vanguard) sits next to it
   assert.deepEqual(seats(room), [["bot:sentinel", "bot:vanguard", "bot:vulture"], ["bot:vanguard", "bot:sentinel", "bot:vulture"]]);
   for (const squad of room.squads) for (const seat of squad.seats) assert.equal(seat.bot.kit, BOUNTY.archetypes[seat.bot.archetype].kit);
-  assert.deepEqual(room.settings, { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false, mode: "bounty", arena: "bunker", killsPerLevel: 1 });
+  assert.deepEqual(room.settings, { lockTeams: false, mode: "bounty", arena: "bunker", killsPerLevel: 1 });
   assert.equal(allReady(room), false, "nobody to start without a human");
   const setup = matchSetup(room, null);
   assert.ok(setup.teams.every((team) => team.members.length === 3 && team.members.every((member) => member.kind === "bot")));
@@ -121,20 +121,21 @@ test("the two entrances: a player runs its own seat, an admin runs the room", ()
 
   // settings, seating others, removing a player and the start button are the admin's alone
   for (const action of [
-    { type: "setSettings", by: "a", matchMinutes: 15 },
+    { type: "setSettings", by: "a", killsPerLevel: 2 },
     { type: "assign", by: "a", player: "b", squad: "hounds", seat: 1 },
     { type: "kick", by: "a", player: "b" },
     { type: "start", by: "a" },
   ]) assert.equal(applyAction(room, action).error, ROOM_ERRORS.notAdmin, action.type);
 
-  // the length of the raid: only the offered values, and everyone readies again when it changes
+  // what a room can be set to: only the offered values, and everyone readies again when the match changes
   room = run(room, { type: "setReady", by: "a", ready: true });
-  assert.equal(applyAction(room, { type: "setSettings", by: "boss", matchMinutes: 7 }).error, ROOM_ERRORS.badSetting);
-  assert.equal(applyAction(room, { type: "setSettings", by: "boss", matchMinutes: 20 }).room, room, "the same value changes nothing");
-  room = run(room, { type: "setSettings", by: "boss", matchMinutes: ROOM.matchMinutes[0] });
-  assert.equal(room.settings.matchMinutes, ROOM.matchMinutes[0]);
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", killsPerLevel: 7 }).error, ROOM_ERRORS.badSetting);
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", matchMinutes: 20 }).room, room, "a hunt's clock is not a setting");
+  assert.equal(applyAction(room, { type: "setSettings", by: "boss", mode: "bounty" }).room, room, "the same value changes nothing");
+  room = run(room, { type: "setSettings", by: "boss", mode: "skirmish" });
   assert.equal(room.players.a.ready, false);
-  assert.equal(matchSetup(room, "a").settings.matchMinutes, ROOM.matchMinutes[0]);
+  assert.equal(matchSetup(room, "a").settings.mode, "skirmish");
+  room = run(room, { type: "setSettings", by: "boss", mode: "bounty" });
 
   // locked teams: a player still moves inside its squad, not across; the admin seats anyone anywhere
   room = run(room, { type: "setReady", by: "a", ready: true }, { type: "setSettings", by: "boss", lockTeams: true });
@@ -181,7 +182,7 @@ test("everyone ready starts a countdown that a ready taken back calls off; the l
   assert.equal(room.arm, 1);
   assert.equal(room.match, 0);
   // while it counts nothing changes but a ready taken back
-  for (const action of [join("d"), { type: "move", by: "a", squad: "alpha", seat: 1 }, { type: "setLoadout", by: "a", kit: "recon" }, { type: "setSettings", by: "a", matchMinutes: 15 }])
+  for (const action of [join("d"), { type: "move", by: "a", squad: "alpha", seat: 1 }, { type: "setLoadout", by: "a", kit: "recon" }, { type: "setSettings", by: "a", killsPerLevel: 2 }])
     assert.equal(applyAction(room, action).error, ROOM_ERRORS.counting, action.type);
   // a client cannot end the count itself, and a launch for another count does nothing
   assert.equal(applyAction(room, { type: "launch", by: "a", arm: 1 }).error, ROOM_ERRORS.unknown);
@@ -357,7 +358,7 @@ test("the admin picks the mode, the arena and the kills a gun; only offered valu
   assert.equal(room.players.a.ready, true);
   // one bad field refuses the whole action
   assert.equal(applyAction(room, { type: "setSettings", by: "boss", arena: "bunker", killsPerLevel: 7 }).error, ROOM_ERRORS.badSetting);
-  assert.deepEqual(matchSetup(room, "a").settings, { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: true, mode: "skirmish", arena: "tower", killsPerLevel: 3 });
+  assert.deepEqual(matchSetup(room, "a").settings, { lockTeams: true, mode: "skirmish", arena: "tower", killsPerLevel: 3 });
   // counting down, the settings are frozen like everything else
   room = run(room, { type: "start", by: "boss" });
   assert.equal(room.phase, "countdown");

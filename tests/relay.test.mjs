@@ -84,7 +84,7 @@ test("the relay stamps `by`, passes `cid` through and answers after the change",
   assert.equal(action.by, guest.id);
   assert.equal(action.cid, 41);
   // what the reducer refuses comes back as an answer, and the room does not change
-  assert.equal((await guest.send({ type: "setSettings", matchMinutes: 15 })).ok, false);
+  assert.equal((await guest.send({ type: "setSettings", killsPerLevel: 2 })).ok, false);
   assert.equal((await guest.send({ type: "launch", arm: 0 })).ok, false, "the launch is the relay's own");
   assert.equal((await guest.send({ type: "assign", player: "constructor", squad: "alpha", seat: 0 })).ok, false);
   assert.equal((await host.send({ type: "move", squad: "alpha", seat: "__proto__" })).ok, false);

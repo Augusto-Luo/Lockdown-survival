@@ -38,10 +38,7 @@ var KEY_BINDINGS = {
   ArrowRight: "turnR",
   ArrowUp: "turnU",
   ArrowDown: "turnD",
-  KeyJ: "turnL",
-  KeyL: "turnR",
-  KeyI: "turnU",
-  KeyK: "turnD",
+  KeyL: "torch",
 };
 
 var f_ = 0.0021;
@@ -130,7 +127,7 @@ function createInput(context) {
         return f.mode === "touch"
           ? "Touch controls active"
           : f.mode === "drag"
-            ? "Mouse capture unavailable \u2014 move the mouse to look, rest it at a screen edge to keep turning \xB7 click fires \xB7 arrows or IJKL also turn"
+            ? "Mouse capture unavailable \u2014 move the mouse to look, rest it at a screen edge to keep turning \xB7 click fires \xB7 arrows also turn"
             : f.locked
               ? "Mouse captured \u2014 Esc releases it"
               : "Click the view to capture the mouse";

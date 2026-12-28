@@ -2,126 +2,111 @@
 // devices: it reads positions from the roster and one "interact" intent per combatant, so a player,
 // a bot or a networked client all drive it the same way. Safe to import from Node unit tests.
 //
-// A match, in order: elite squads on the surface, some of them carrying a gate key; a key put into
-// a bunker terminal opens every door to the hall twenty seconds later; the Boss down there drops
-// the one bounty; a team stands its carrier on its own way out and wins.
+// A match, in order: one short clock for everybody; three Mini-Bosses on the surface, each dropping
+// a time core that buys the whole map more of it once it is held into an injection post; a terminal
+// that opens every door to the hall below; a Boss that has to be killed twice, the second time in
+// the dark; and its core, carried onto the way out of a squad that has earned its leave. Out of
+// time, both squads lose.
+//
+// The game explains none of this to anybody. So nothing here is a message: `emit` announces what
+// happened, and the props, the sound and the bots make of it what they do.
 //
 // `state` is the referee's truth, hidden things included. Anything a team shows or acts on comes
-// from `view(team)`: the surface phase is silent, and a team only knows what it did or walked up to.
+// from `view(team)`.
 //
 // In a networked match one page referees (the host) and the others hold a mirror: the same object
 // made with `mirror: true`, which decides nothing. The host's `snapshot()` goes into the mirror's
 // `restore()` a few times a second and the host's events are replayed to whoever listens, so the
 // HUD, the props and the prompts read a mirror exactly as they read the real thing.
-import { BOUNTY, BOUNTY_NAMES } from "./bounty-config.js";
+import { BOUNTY, BOUNTY_NAMES, titleDef } from "./bounty-config.js";
 import { GARRISON } from "./teams.js";
 
 const UP = "up", DOWNED = "downed", DEAD = "dead";
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const near = (a, b, range, height = 2.6) => flat(a, b) <= range && Math.abs((a.y || 0) - (b.y || 0)) <= height;
 const copy = (pos) => ({ x: pos.x, y: pos.y || 0, z: pos.z });
+// What a hold is called on screen: what the hand does, never what comes of it.
+const HOLD_LABEL = { revive: "救起", pickup: "拾取", take: "拾取", inject: "操作", gate: "操作", echo: "读取" };
 
 // sites: {
-//   lair: { pos, label },
-//   elites: [{ id, zone, pos, label, perk, key }],     key: this squad carries a gate key
+//   lair: { pos, label, spots },
+//   elites: [{ id, zone, pos, label, title }],         the Mini-Boss squads
 //   gates: [{ id, label, pos }],                        the terminals, one per bunker door
-//   extractions: [{ id, team, label, pos, radius }],    one per team
+//   injectors: [{ id, pos }],                           one outside each bunker entrance
+//   echoes: [{ id, pos }],
+//   extractions: [{ id, team, pos, radius }],           one per team
 // }
-// emit(type, payload): every change worth telling someone. Map-wide broadcasts carry
-// `broadcast: true` and a ready-made `text`. Everything else that names a `team` is for that team's
-// eyes only.
-export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {}, mirror = false }) {
+// emit(type, payload): every change something reacts to. What names a `team` and nothing else says
+// so is for that team's eyes and ears only (`private: true`).
+// rng: draws when the Boss moves and roars (the referee's page draws; mirrors are told).
+export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {}, mirror = false, rng = Math.random }) {
   const status = new Map(); // combatant id -> { state, bleed, grace, revived, hold }
-  const intel = new Map(); // team id -> { cleared: Set<elite id>, seen: Map<item id, pos> }
+  const seen = new Map(); // team id -> Map<core id, pos>: time cores this team has walked up to
+  const tally = new Map(); // elite id -> [{ team, amount, at }]: damage the squads did to it lately
   const state = {
     time: 0,
+    deadline: config.clock.startSeconds, // the match's time at which everybody loses
+    injected: 0,
     over: null, // { winner: team id | null, reason: "extract" | "wipe" | "timeout" }
-    boss: { pos: copy(sites.lair.pos), label: sites.lair.label, alive: true },
-    elites: sites.elites.map((site) => ({ id: site.id, zone: site.zone, pos: copy(site.pos), label: site.label, perk: site.perk, alive: true })),
-    // Keys and perk chips. "held": still on a living elite. "used": spent.
-    items: sites.elites.flatMap((site) => [
-      ...(site.key ? [{ id: `key-${site.id}`, kind: "key", name: BOUNTY_NAMES.key, site: site.id, state: "held", pos: copy(site.pos), carrier: null, team: null }] : []),
-      { id: `chip-${site.id}`, kind: "chip", name: BOUNTY_NAMES.chip, perk: site.perk, site: site.id, state: "held", pos: copy(site.pos), carrier: null, team: null },
-    ]),
+    // stage: "whole" -> "charging" (cannot be hurt) -> "dark" -> dead. goal: where it is going next.
+    boss: { pos: copy(sites.lair.pos), label: sites.lair.label, alive: true, stage: "whole", left: 0, goal: null },
+    blackout: false,
+    elites: sites.elites.map((site) => ({ id: site.id, zone: site.zone, pos: copy(site.pos), label: site.label, title: site.title, alive: true })),
+    // Time cores. "held": still on a living Mini-Boss. "used": injected.
+    cores: sites.elites.map((site) => ({ id: `core-${site.id}`, title: site.title, site: site.id, state: "held", pos: copy(site.pos), carrier: null, team: null })),
+    injectors: (sites.injectors || []).map((post) => ({ id: post.id, pos: copy(post.pos), used: 0 })),
+    echoes: (sites.echoes || []).map((post) => ({ id: post.id, pos: copy(post.pos) })),
     gate: { state: "sealed", left: 0 }, // sealed -> opening -> open
     gates: sites.gates.map((gate) => ({ ...gate, pos: copy(gate.pos) })),
     bounties: [
-      { id: "boss", name: BOUNTY_NAMES.boss, state: "locked", pos: copy(sites.lair.pos), carrier: null, team: null, reveal: 0 },
+      { id: "boss", name: BOUNTY_NAMES.boss, state: "locked", pos: copy(sites.lair.pos), carrier: null, team: null },
     ],
-    perks: new Map(), // team id -> Set<perk id>
+    permits: new Map(), // team id -> { kills: Set<elite id>, read: Set<echo id>, unlocked }
     extractions: sites.extractions.map((point) => ({ ...point, pos: copy(point.pos), radius: point.radius ?? config.extraction.radius })),
     extracting: new Map(), // team id -> { point, progress }
     wiped: new Set(),
   };
+  let moveAt = 0, roarAt = 0;
 
   const of = (id) => {
     if (!status.has(id)) status.set(id, { state: UP, bleed: 0, grace: 0, revived: 0, hold: null });
     return status.get(id);
   };
   const known = (team) => {
-    if (!intel.has(team)) intel.set(team, { cleared: new Set(), seen: new Map() });
-    return intel.get(team);
+    if (!seen.has(team)) seen.set(team, new Map());
+    return seen.get(team);
+  };
+  const permitOf = (team) => {
+    if (!state.permits.has(team)) state.permits.set(team, { kills: new Set(), read: new Set(), unlocked: false });
+    return state.permits.get(team);
+  };
+  const halvesOf = (team) => {
+    const permit = permitOf(team), tune = config.permit;
+    return permit.unlocked ? tune.halves : Math.min(tune.halves, permit.kills.size * tune.kill + permit.read.size * tune.echo);
   };
   const posOf = (combatant) => combatant.body.pos;
   const hunter = (id) => {
     const combatant = roster.get(id);
     return combatant && combatant.kind !== GARRISON ? combatant : null;
   };
-  const teamName = (team) => config.teams.find((entry) => entry.id === team)?.name || team;
-  const broadcast = (type, payload) => emit(type, { ...payload, broadcast: true });
+  const between = ([least, most]) => least + rng() * (most - least);
   const carried = (id) => state.bounties.filter((bounty) => bounty.state === "carried" && bounty.carrier === id);
-  const holding = (id) => state.items.filter((item) => item.state === "carried" && item.carrier === id);
-  const perksOf = (team) => {
-    if (!state.perks.has(team)) state.perks.set(team, new Set());
-    return state.perks.get(team);
-  };
-  const teamOf = (idOrTeam) => roster.get(idOrTeam)?.team ?? idOrTeam;
-  // The sum of one field over a team's perks: "speed", "damageTaken", "handling", "bleedBonus".
-  const perkValue = (idOrTeam, field) => {
-    let total = 0;
-    for (const perk of perksOf(teamOf(idOrTeam))) total += config.perks[perk]?.[field] || 0;
-    return total;
-  };
+  const holding = (id) => state.cores.filter((core) => core.state === "carried" && core.carrier === id);
 
   function drop(id) {
     const combatant = roster.get(id);
     for (const bounty of carried(id)) {
-      bounty.state = "ground";
-      bounty.pos = copy(posOf(combatant));
-      bounty.carrier = null;
       const team = bounty.team;
-      bounty.team = null;
-      broadcast("bounty:dropped", { bounty: bounty.id, pos: bounty.pos, team, text: `${bounty.name}掉落 · ${teamName(team)}的持有者倒下` });
+      Object.assign(bounty, { state: "ground", pos: copy(posOf(combatant)), carrier: null, team: null });
+      emit("bounty:dropped", { bounty: bounty.id, pos: bounty.pos, team });
     }
-    // Keys fall where their carrier does, and only that team is told.
-    for (const item of holding(id)) {
-      const team = item.team;
-      Object.assign(item, { state: "ground", pos: copy(posOf(combatant)), carrier: null, team: null });
-      known(team).seen.set(item.id, copy(item.pos));
-      emit("item:dropped", { item: item.id, kind: item.kind, pos: item.pos, team, by: id });
+    for (const core of holding(id)) {
+      const team = core.team;
+      Object.assign(core, { state: "ground", pos: copy(posOf(combatant)), carrier: null, team: null });
+      known(team).set(core.id, copy(core.pos));
+      emit("core:dropped", { core: core.id, title: core.title, pos: core.pos, team, by: id });
     }
     state.extracting.delete(combatant.team);
-  }
-
-  function give(bounty, combatant) {
-    bounty.state = "carried";
-    bounty.carrier = combatant.id;
-    bounty.team = combatant.team;
-    bounty.reveal = 0;
-    broadcast("bounty:picked", { bounty: bounty.id, by: combatant.id, team: combatant.team, pos: copy(posOf(combatant)), text: `${teamName(combatant.team)}拿到了${bounty.name}` });
-  }
-
-  function take(item, combatant) {
-    known(combatant.team).seen.delete(item.id);
-    if (item.kind === "chip") {
-      item.state = "used";
-      perksOf(combatant.team).add(item.perk);
-      emit("item:picked", { item: item.id, kind: item.kind, perk: item.perk, by: combatant.id, team: combatant.team });
-      emit("perk:gained", { perk: item.perk, by: combatant.id, team: combatant.team });
-      return;
-    }
-    Object.assign(item, { state: "carried", carrier: combatant.id, team: combatant.team });
-    emit("item:picked", { item: item.id, kind: item.kind, by: combatant.id, team: combatant.team });
   }
 
   function kill(id, cause, headshot = false) {
@@ -139,7 +124,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     }
     if (roster.members(combatant.team).every((member) => of(member.id).state === DEAD) && !state.wiped.has(combatant.team)) {
       state.wiped.add(combatant.team);
-      broadcast("team:wiped", { team: combatant.team, pos: copy(posOf(combatant)), text: `${teamName(combatant.team)}全灭` });
+      emit("team:wiped", { team: combatant.team, pos: copy(posOf(combatant)) });
       if (roster.teams.every((team) => state.wiped.has(team))) finish(null, "wipe");
     }
   }
@@ -150,68 +135,118 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     emit("match:over", { ...state.over });
   }
 
-  const terminalNear = (pos) => state.gates.find((gate) => near(pos, gate.pos, config.gate.range));
+  // ---------------------------------------------------------------- a squad's leave
 
-  // What a hold is called on screen. Made from this page's own names, so a hold that came in a
-  // snapshot reads right here ("救起 你" is only true on the page of whoever is down).
-  function holdLabel(kind, target) {
-    if (kind === "revive") return `救起 ${roster.get(target)?.name || ""}`;
-    if (kind === "pickup") return `拾取${state.bounties.find((bounty) => bounty.id === target)?.name || ""}`;
-    if (kind === "take") {
-      const item = state.items.find((entry) => entry.id === target);
-      return item?.kind === "key" ? `拾取${item.name}` : `装上特性 · ${config.perks[item?.perk]?.name || item?.perk || ""}`;
-    }
-    return "插入闸门密钥";
+  // One more part of a team's three diamonds; the last one opens its way out.
+  function credit(team, source) {
+    const permit = permitOf(team), halves = halvesOf(team);
+    if (permit.unlocked) return;
+    emit("permit:gained", { team, halves, source, private: true });
+    if (halves < config.permit.halves) return;
+    permit.unlocked = true;
+    emit("permit:unlocked", { team, private: true });
   }
+
+  // Which squads had a part in a Mini-Boss's death: of the damage they did it in its last seconds,
+  // everyone with a share worth the name.
+  function partIn(site) {
+    const { share, window } = config.permit, sums = new Map();
+    let total = 0;
+    for (const hit of tally.get(site) || []) {
+      if (state.time - hit.at > window) continue;
+      sums.set(hit.team, (sums.get(hit.team) || 0) + hit.amount);
+      total += hit.amount;
+    }
+    return [...sums].filter(([, sum]) => total > 0 && sum / total >= share).map(([team]) => team);
+  }
+
+  // What an echo answers from `from`: who, which eighth of the compass, how far (0 near, 1, 2 far).
+  // The nearest Mini-Boss still up, else the nearest gate.
+  function answer(from) {
+    const alive = state.elites.filter((elite) => elite.alive);
+    const pool = alive.length ? alive : state.gates;
+    const target = pool.reduce((best, entry) => (!best || flat(entry.pos, from) < flat(best.pos, from) ? entry : best), null);
+    if (!target) return null;
+    const step = (Math.PI * 2) / config.echo.sectors, far = flat(target.pos, from), [close, middling] = config.echo.bands;
+    const title = titleDef(target.title, config);
+    return {
+      title: title?.id || null, beats: title?.beats || 1,
+      bearing: Math.round(Math.atan2(target.pos.x - from.x, target.pos.z - from.z) / step) * step,
+      band: far <= close ? 0 : far <= middling ? 1 : 2,
+    };
+  }
+
+  // ---------------------------------------------------------------- holds
+
+  const terminalNear = (pos) => state.gates.find((gate) => near(pos, gate.pos, config.gate.range));
 
   // What an interact press would do for this combatant right now, most urgent first.
   function action(combatant) {
     const pos = posOf(combatant);
-    const { downed, bounty: pick, pickup } = config;
+    const { downed, bounty: pick, pickup, timeCore, echo } = config;
+    const hold = (kind, target, seconds) => ({ kind, target, seconds, label: HOLD_LABEL[kind] });
     for (const mate of roster.mates(combatant.id)) {
-      if (of(mate.id).state === DOWNED && near(pos, posOf(mate), downed.reviveRange))
-        return { kind: "revive", target: mate.id, seconds: downed.reviveSeconds, label: holdLabel("revive", mate.id) };
+      if (of(mate.id).state === DOWNED && near(pos, posOf(mate), downed.reviveRange)) return hold("revive", mate.id, downed.reviveSeconds);
     }
     for (const bounty of state.bounties) {
-      if (bounty.state === "ground" && near(pos, bounty.pos, pick.range))
-        return { kind: "pickup", target: bounty.id, seconds: pick.pickupSeconds, label: holdLabel("pickup", bounty.id) };
+      if (bounty.state === "ground" && near(pos, bounty.pos, pick.range)) return hold("pickup", bounty.id, pick.pickupSeconds);
     }
-    for (const kind of ["key", "chip"]) {
-      const item = state.items.find((entry) => entry.kind === kind && entry.state === "ground" && near(pos, entry.pos, pickup.range));
-      if (!item) continue;
-      // A perk the team already has is left for someone else.
-      if (kind === "chip" && perksOf(combatant.team).has(item.perk)) continue;
-      return { kind: "take", target: item.id, seconds: pickup.seconds, label: holdLabel("take", item.id) };
+    const mine = holding(combatant.id).length;
+    if (mine < timeCore.carry) {
+      const core = state.cores.find((entry) => entry.state === "ground" && near(pos, entry.pos, pickup.range));
+      if (core) return hold("take", core.id, pickup.seconds);
     }
-    if (state.gate.state === "sealed" && holding(combatant.id).some((item) => item.kind === "key")) {
+    if (mine) {
+      const post = state.injectors.find((entry) => near(pos, entry.pos, timeCore.range));
+      if (post) return hold("inject", post.id, timeCore.injectSeconds);
+    }
+    if (state.gate.state === "sealed") {
       const gate = terminalNear(pos);
-      if (gate) return { kind: "gate", target: gate.id, seconds: config.gate.insertSeconds, label: holdLabel("gate", gate.id) };
+      if (gate) return hold("gate", gate.id, config.gate.operateSeconds);
     }
-    return null;
+    const post = state.echoes.find((entry) => near(pos, entry.pos, echo.range) && !permitOf(combatant.team).read.has(entry.id));
+    return post ? hold("echo", post.id, echo.readSeconds) : null;
   }
 
   function complete(combatant, hold) {
+    const { id: by, team } = combatant;
     if (hold.kind === "revive") {
       const entry = of(hold.target);
       entry.state = UP;
       entry.revived++;
       entry.bleed = 0;
-      const health = Math.max(config.downed.reviveHealth, perkValue(combatant.team, "reviveHealth"));
-      emit("hunter:revived", { id: hold.target, by: combatant.id, team: combatant.team, health });
+      emit("hunter:revived", { id: hold.target, by, team, health: config.downed.reviveHealth });
     } else if (hold.kind === "pickup") {
-      give(state.bounties.find((bounty) => bounty.id === hold.target), combatant);
+      const bounty = state.bounties.find((entry) => entry.id === hold.target);
+      Object.assign(bounty, { state: "carried", carrier: by, team });
+      emit("bounty:picked", { bounty: bounty.id, by, team, pos: copy(posOf(combatant)) });
     } else if (hold.kind === "take") {
-      const item = state.items.find((entry) => entry.id === hold.target);
-      if (item?.state === "ground") take(item, combatant);
+      const core = state.cores.find((entry) => entry.id === hold.target);
+      if (core?.state !== "ground") return;
+      Object.assign(core, { state: "carried", carrier: by, team });
+      known(team).delete(core.id);
+      emit("core:picked", { core: core.id, title: core.title, by, team, pos: copy(posOf(combatant)) });
+    } else if (hold.kind === "inject") {
+      const core = holding(by)[0], post = state.injectors.find((entry) => entry.id === hold.target);
+      if (!core || !post) return;
+      Object.assign(core, { state: "used", carrier: null, team: null });
+      post.used++;
+      state.injected++;
+      state.deadline = Math.min(config.clock.maxSeconds, state.deadline + config.clock.injectSeconds);
+      emit("clock:added", { by, team, post: post.id, title: core.title, pos: post.pos, seconds: config.clock.injectSeconds, count: state.injected });
+      const echo = answer(post.pos);
+      if (echo) emit("echo:sent", { team, post: post.id, pos: post.pos, ...echo, private: true });
     } else if (hold.kind === "gate") {
-      const key = holding(combatant.id).find((item) => item.kind === "key");
-      if (!key || state.gate.state !== "sealed") return;
-      Object.assign(key, { state: "used", carrier: null, team: null });
-      state.gate.state = "opening";
-      state.gate.left = config.gate.openSeconds;
-      emit("gate:inserted", { gate: hold.target, by: combatant.id, team: combatant.team });
-      // Who and where stay out of the alarm.
-      broadcast("gate:opening", { seconds: config.gate.openSeconds, text: `地下闸门正在开启 · ${config.gate.openSeconds} 秒` });
+      if (state.gate.state !== "sealed") return;
+      Object.assign(state.gate, { state: "opening", left: config.gate.openSeconds });
+      emit("gate:opening", { gate: hold.target, by, team, seconds: config.gate.openSeconds, pos: copy(posOf(combatant)) });
+    } else if (hold.kind === "echo") {
+      const post = state.echoes.find((entry) => entry.id === hold.target);
+      if (!post || permitOf(team).read.has(post.id)) return;
+      permitOf(team).read.add(post.id);
+      const echo = answer(post.pos);
+      if (echo) emit("echo:read", { team, by, post: post.id, pos: post.pos, ...echo });
+      credit(team, "echo");
     }
   }
 
@@ -230,63 +265,88 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     }
   }
 
+  // ---------------------------------------------------------------- the world's own clocks
+
   function updateGate(dt) {
     if (state.gate.state !== "opening") return;
     state.gate.left -= dt;
     if (state.gate.left > 0) return;
-    state.gate.left = 0;
-    state.gate.state = "open";
-    broadcast("gate:open", { text: "地下闸门已开启" });
+    Object.assign(state.gate, { state: "open", left: 0 });
+    emit("gate:open", {});
   }
 
-  // What each team has walked up to: a stronghold already cleared, a key or chip on the ground,
-  // or the bare ground where one used to lie.
+  // Somewhere else in the lair, away from where it is: of the far spots, the one the hunters are
+  // furthest from. With none far enough, the furthest there is.
+  function elsewhere(from, least) {
+    const spots = sites.lair.spots?.length ? sites.lair.spots : [sites.lair.pos];
+    const eyes = roster.hunters.filter((entry) => of(entry.id).state === UP).map(posOf);
+    const room = (spot) => Math.min(30, ...eyes.map((eye) => flat(eye, spot)));
+    const far = spots.filter((spot) => flat(spot, from) >= least);
+    if (!far.length) return copy(spots.reduce((best, spot) => (flat(spot, from) > flat(best, from) ? spot : best)));
+    return copy(far.reduce((best, spot) => (room(spot) > room(best) ? spot : best)));
+  }
+
+  function updateBoss(dt) {
+    const { boss } = state, tune = config.boss;
+    if (!boss.alive || boss.stage === "whole") return;
+    const body = roster.get("lair-0")?.body;
+    if (body) boss.pos = copy(body.pos);
+    if (boss.stage === "charging") {
+      boss.left -= dt;
+      if (boss.left > 0) return;
+      const from = boss.pos;
+      Object.assign(boss, { stage: "dark", left: 0, pos: elsewhere(from, tune.shiftMin), goal: null });
+      state.blackout = true;
+      moveAt = state.time + between(tune.reposition);
+      roarAt = state.time + between(tune.roar) * 0.5; // the first comes early, out of the dark
+      emit("boss:shifted", { from, pos: boss.pos });
+      return;
+    }
+    if (state.time >= moveAt) {
+      moveAt = state.time + between(tune.reposition);
+      const spots = (sites.lair.spots || []).filter((spot) => flat(spot, boss.pos) >= 6 && flat(spot, boss.pos) <= 22);
+      if (spots.length) boss.goal = copy(spots[Math.min(spots.length - 1, Math.floor(rng() * spots.length))]);
+    }
+    if (state.time >= roarAt) {
+      roarAt = state.time + between(tune.roar);
+      emit("boss:roar", { pos: copy(boss.pos) });
+    }
+  }
+
+  // Time cores on the ground each team has walked up to, or the bare ground where one used to lie.
   function updateIntel() {
     const range = config.elites.noticeRange;
     for (const team of roster.teams) {
       const eyes = roster.members(team).filter((member) => member.kind !== GARRISON && of(member.id).state === UP).map(posOf);
       if (!eyes.length) continue;
       const sees = (pos) => eyes.some((eye) => near(eye, pos, range, 6));
-      const info = known(team);
-      for (const elite of state.elites) {
-        if (elite.alive || info.cleared.has(elite.id) || !sees(elite.pos)) continue;
-        info.cleared.add(elite.id);
-        emit("elite:found", { site: elite.id, team });
-      }
-      for (const item of state.items) {
-        const remembered = info.seen.get(item.id);
-        if (item.state === "ground" && sees(item.pos)) {
-          if (!remembered || flat(remembered, item.pos) > 0.5) info.seen.set(item.id, copy(item.pos));
-        } else if (remembered && sees(remembered)) {
-          info.seen.delete(item.id);
-        }
+      const memory = known(team);
+      for (const core of state.cores) {
+        const remembered = memory.get(core.id);
+        if (core.state === "ground" && sees(core.pos)) {
+          if (!remembered || flat(remembered, core.pos) > 0.5) memory.set(core.id, copy(core.pos));
+        } else if (remembered && sees(remembered)) memory.delete(core.id);
       }
     }
-  }
-
-  function reveal(bounty) {
-    bounty.reveal = config.bounty.revealEvery;
-    bounty.pos = copy(posOf(roster.get(bounty.carrier)));
-    emit("bounty:revealed", { bounty: bounty.id, team: bounty.team, pos: bounty.pos });
   }
 
   function updateExtraction(dt) {
     for (const team of roster.teams) {
       const carrier = roster.members(team).find((member) => of(member.id).state === UP && carried(member.id).length);
-      const point = carrier && state.extractions.find((spot) => spot.team === team && near(posOf(carrier), spot.pos, spot.radius));
+      // A squad that has not earned its leave stands on its own ground for nothing.
+      const point = carrier && permitOf(team).unlocked &&
+        state.extractions.find((spot) => spot.team === team && near(posOf(carrier), spot.pos, spot.radius));
       const current = state.extracting.get(team);
       if (!point) {
         if (current) {
           state.extracting.delete(team);
-          emit("extract:cancelled", { team, point: current.point });
+          emit("extract:cancelled", { team, point: current.point, private: true });
         }
         continue;
       }
       if (!current || current.point !== point.id) {
         state.extracting.set(team, { point: point.id, progress: 0, carrier: carrier.id });
-        // The way out is the team's own secret; the carrier's beacon is what gives it away.
-        broadcast("extract:started", { team, point: point.id, text: `${teamName(team)}正在撤离` });
-        for (const bounty of carried(carrier.id)) reveal(bounty);
+        emit("extract:started", { team, point: point.id, private: true });
         continue;
       }
       current.progress += dt / config.extraction.seconds;
@@ -307,6 +367,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   function coast(dt) {
     state.time += dt;
     if (state.gate.state === "opening") state.gate.left = Math.max(0, state.gate.left - dt);
+    if (state.boss.stage === "charging") state.boss.left = Math.max(0, state.boss.left - dt);
     for (const entry of status.values()) {
       if (entry.state === DOWNED) {
         entry.grace = Math.max(0, entry.grace - dt);
@@ -324,25 +385,29 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     statusOf: (id) => of(id).state,
     isUp: (id) => of(id).state === UP,
     carrying: (id) => carried(id).map((bounty) => bounty.id),
-    holdsKey: (id) => holding(id).some((item) => item.kind === "key"),
+    // The time core this hunter has on them, or null.
+    coreOf: (id) => holding(id)[0] || null,
+    halvesOf,
+    unlocked: (team) => permitOf(team).unlocked,
     hostile: (a, b) => roster.hostile(a, b),
-    perksOf: (idOrTeam) => [...perksOf(teamOf(idOrTeam))],
-    hasPerk: (idOrTeam, perk) => perksOf(teamOf(idOrTeam)).has(perk),
-    perkValue,
 
-    // What `team` knows. The same shape serves the HUD, the map and the bots.
+    // What `team` knows. The same shape serves the props and the bots.
     view(team) {
-      const info = known(team);
-      const item = (id) => state.items.find((entry) => entry.id === id);
+      const core = (id) => state.cores.find((entry) => entry.id === id);
+      const permit = permitOf(team);
       return {
-        gate: { state: state.gate.state, left: state.gate.left, points: state.gates },
-        elites: state.elites.map((elite) => ({ id: elite.id, zone: elite.zone, label: elite.label, pos: elite.pos, perk: elite.perk, cleared: info.cleared.has(elite.id) })),
-        keys: state.items.filter((entry) => entry.kind === "key" && entry.state === "carried" && entry.team === team).map((entry) => ({ id: entry.id, carrier: entry.carrier })),
-        items: [...info.seen].map(([id, pos]) => ({ id, kind: item(id).kind, perk: item(id).perk || null, pos })),
-        perks: [...perksOf(team)],
+        gate: { state: state.gate.state, left: short(state.gate.left), points: state.gates },
+        // A Mini-Boss that is gone has gone quiet: everybody can tell (config.pulse).
+        elites: state.elites.map((elite) => ({ id: elite.id, zone: elite.zone, label: elite.label, pos: elite.pos, title: elite.title, cleared: !elite.alive })),
+        cores: state.cores.filter((entry) => entry.state === "carried" && entry.team === team).map((entry) => ({ id: entry.id, title: entry.title, carrier: entry.carrier })),
+        items: [...known(team)].map(([id, pos]) => ({ id, title: core(id).title, pos })),
+        injectors: state.injectors,
+        echoes: state.echoes.map((post) => ({ id: post.id, pos: post.pos, read: permit.read.has(post.id) })),
+        permit: { halves: halvesOf(team), unlocked: permit.unlocked },
         boss: { ...state.boss },
         bounties: state.bounties,
-        extraction: state.extractions.find((point) => point.team === team) || null,
+        // Its way out, once it may use it.
+        extraction: permit.unlocked ? state.extractions.find((point) => point.team === team) || null : null,
         extracting: [...state.extracting.keys()],
       };
     },
@@ -367,39 +432,58 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       }
       drop(id);
       entry.state = DOWNED;
-      entry.bleed = config.downed.bleedSeconds + perkValue(combatant.team, "bleedBonus");
+      entry.bleed = config.downed.bleedSeconds;
       entry.grace = config.downed.grace;
       entry.hold = null;
       emit("hunter:downed", { id, team: combatant.team, cause, seconds: entry.bleed });
       return DOWNED;
     },
 
-    // An elite fell: its chip, and its key if it had one, lie where it died. Nobody is told but
-    // the team that did it.
+    // A squad's hit on a Mini-Boss: remembered, for who had a part in it when it falls.
+    eliteHit({ site, team, amount }) {
+      if (mirror || !(amount > 0) || !state.elites.some((elite) => elite.id === site && elite.alive)) return;
+      if (!tally.has(site)) tally.set(site, []);
+      const list = tally.get(site), last = list.at(-1);
+      if (last && last.team === team && state.time - last.at < 0.5) last.amount += amount;
+      else list.push({ team, amount, at: state.time });
+      while (list.length && state.time - list[0].at > config.permit.window) list.shift();
+    },
+
+    // A Mini-Boss fell: its time core lies where it died, for anyone.
     eliteKilled({ site, by = null, pos }) {
       const elite = state.elites.find((entry) => entry.id === site);
       if (mirror || !elite?.alive) return;
       elite.alive = false;
       const killer = by && hunter(by);
-      const drops = state.items.filter((item) => item.site === site && item.state === "held");
-      for (const item of drops) Object.assign(item, { state: "ground", pos: copy(pos) });
-      if (killer) {
-        const info = known(killer.team);
-        info.cleared.add(site);
-        for (const item of drops) info.seen.set(item.id, copy(item.pos));
+      const core = state.cores.find((entry) => entry.site === site);
+      Object.assign(core, { state: "ground", pos: copy(pos) });
+      const parts = partIn(site);
+      if (killer) known(killer.team).set(core.id, copy(core.pos));
+      emit("elite:killed", { site, by, team: killer?.team || null, title: elite.title, pos: copy(pos), core: core.id, parts });
+      for (const team of parts) {
+        permitOf(team).kills.add(site);
+        credit(team, "kill");
       }
-      emit("elite:killed", { site, by, team: killer?.team || null, pos: copy(pos), perk: elite.perk, key: drops.some((item) => item.kind === "key") });
     },
 
-    // The Boss fell: its core is on the ground where it died, for anyone.
+    // The Boss is out of hit points. The first time it is not dead: it takes a moment, then the
+    // lights go. Returns true when this was that first time (the body must live on).
+    bossBroken({ pos }) {
+      const { boss } = state;
+      if (mirror || !boss.alive || boss.stage === "dark") return false;
+      if (boss.stage === "charging") return true;
+      Object.assign(boss, { stage: "charging", left: config.boss.chargeSeconds, pos: copy(pos) });
+      emit("boss:charging", { pos: boss.pos, seconds: boss.left });
+      return true;
+    },
+
+    // The Boss fell for good: its core is on the ground where it died, for anyone.
     bossKilled({ by = null, pos }) {
-      if (mirror || !state.boss.alive) return;
+      if (mirror || !state.boss.alive || state.boss.stage !== "dark") return;
       state.boss.alive = false;
       const bounty = state.bounties[0];
-      bounty.state = "ground";
-      bounty.pos = copy(pos);
-      const killer = by && roster.get(by);
-      broadcast("boss:killed", { by, team: killer?.team || null, pos: bounty.pos, text: `${killer ? `${teamName(killer.team)}击杀了 Boss` : "Boss 已倒下"} · ${state.boss.label}` });
+      Object.assign(bounty, { state: "ground", pos: copy(pos) });
+      emit("boss:killed", { by, team: (by && roster.get(by)?.team) || null, pos: bounty.pos });
     },
 
     // intents: { [combatant id]: { interact: boolean } } — a held interact key, or a bot's wish.
@@ -420,14 +504,10 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
         if (state.over) return;
       }
       updateGate(dt);
+      updateBoss(dt);
       updateIntel();
-      for (const bounty of state.bounties) {
-        if (bounty.state !== "carried") continue;
-        bounty.reveal -= dt;
-        if (bounty.reveal <= 0) reveal(bounty);
-      }
       updateExtraction(dt);
-      if (!state.over && state.time >= config.matchSeconds) finish(null, "timeout");
+      if (!state.over && state.time >= state.deadline) finish(null, "timeout");
     },
 
     // For the HUD prompt: what interact does here, and how far along a hold is.
@@ -436,14 +516,9 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       if (!combatant || entry.state !== UP || state.over) return null;
       if (entry.hold) return { ...entry.hold, progress: Math.min(1, entry.hold.t / entry.hold.seconds) };
       const extracting = state.extracting.get(combatant.team);
-      if (extracting) return { kind: "extract", label: "撤离中 · 守住这里", progress: extracting.progress, passive: true };
+      if (extracting) return { kind: "extract", label: "", seconds: config.extraction.seconds, progress: extracting.progress, passive: true };
       const next = action(combatant);
-      if (next) return { ...next, progress: 0 };
-      if (state.gate.state !== "open" && terminalNear(posOf(combatant))) {
-        const label = state.gate.state === "opening" ? `闸门开启中 · ${Math.ceil(state.gate.left)} 秒` : "闸门已封闭 · 需要闸门密钥";
-        return { kind: "locked", label, progress: state.gate.state === "opening" ? 1 - state.gate.left / config.gate.openSeconds : 0, passive: true };
-      }
-      return null;
+      return next ? { ...next, progress: 0 } : null;
     },
 
     // A hunter is out of the match for good without being shot: the host's own player walked
@@ -458,23 +533,28 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       finish(null, reason);
     },
 
-    // Everything a mirror needs to answer like this object, as plain JSON. Static things (where
-    // the gates and the ways out are) are not in it: both sides dealt them from the same seed.
+    // Everything a mirror needs to answer like this object, as plain JSON: a page that comes in late
+    // is in the dark, in the second half, with the clock as it stands. Static things (where the
+    // gates, the posts and the ways out are) are not in it: both sides dealt them from the same seed.
     snapshot() {
+      const { boss } = state;
       return {
         time: short(state.time),
+        clock: [state.deadline, state.injected],
         over: state.over,
-        boss: state.boss.alive ? 1 : 0,
+        boss: [boss.alive ? 1 : 0, boss.stage, short(boss.left), spot(boss.pos)],
+        dark: state.blackout ? 1 : 0,
         elites: state.elites.map((elite) => (elite.alive ? 1 : 0)),
-        items: state.items.map((item) => [item.state, spot(item.pos), item.carrier, item.team]),
+        cores: state.cores.map((core) => [core.state, spot(core.pos), core.carrier, core.team]),
+        posts: state.injectors.map((post) => post.used),
         gate: [state.gate.state, short(state.gate.left)],
-        bounties: state.bounties.map((bounty) => [bounty.state, spot(bounty.pos), bounty.carrier, bounty.team, short(bounty.reveal)]),
-        perks: [...state.perks].map(([team, set]) => [team, [...set]]),
+        bounties: state.bounties.map((bounty) => [bounty.state, spot(bounty.pos), bounty.carrier, bounty.team]),
+        permits: [...state.permits].map(([team, permit]) => [team, [...permit.kills], [...permit.read], permit.unlocked ? 1 : 0]),
         extracting: [...state.extracting].map(([team, entry]) => [team, entry.point, short(entry.progress), entry.carrier]),
         wiped: [...state.wiped],
         status: [...status].map(([id, entry]) => [id, entry.state, short(entry.bleed), short(entry.grace), entry.revived,
           entry.hold ? [entry.hold.kind, entry.hold.target, entry.hold.seconds, short(entry.hold.t)] : null]),
-        intel: [...intel].map(([team, info]) => [team, [...info.cleared], [...info.seen].map(([id, pos]) => [id, spot(pos)])]),
+        seen: [...seen].map(([team, memory]) => [team, [...memory].map(([id, pos]) => [id, spot(pos)])]),
       };
     },
 
@@ -482,20 +562,24 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     // travel on their own.
     restore(snap) {
       state.time = snap.time;
+      [state.deadline, state.injected] = snap.clock;
       state.over = snap.over || null;
-      state.boss.alive = Boolean(snap.boss);
+      const [alive, stage, left, pos] = snap.boss;
+      Object.assign(state.boss, { alive: Boolean(alive), stage, left, pos: unspot(pos) });
+      state.blackout = Boolean(snap.dark);
       state.elites.forEach((elite, index) => { elite.alive = Boolean(snap.elites[index]); });
-      state.items.forEach((item, index) => {
-        const [itemState, pos, carrier, team] = snap.items[index];
-        Object.assign(item, { state: itemState, pos: unspot(pos), carrier, team });
+      state.cores.forEach((core, index) => {
+        const [coreState, at, carrier, team] = snap.cores[index];
+        Object.assign(core, { state: coreState, pos: unspot(at), carrier, team });
       });
+      state.injectors.forEach((post, index) => { post.used = snap.posts[index] || 0; });
       [state.gate.state, state.gate.left] = snap.gate;
       state.bounties.forEach((bounty, index) => {
-        const [bountyState, pos, carrier, team, reveal] = snap.bounties[index];
-        Object.assign(bounty, { state: bountyState, pos: unspot(pos), carrier, team, reveal });
+        const [bountyState, at, carrier, team] = snap.bounties[index];
+        Object.assign(bounty, { state: bountyState, pos: unspot(at), carrier, team });
       });
-      state.perks.clear();
-      for (const [team, list] of snap.perks) state.perks.set(team, new Set(list));
+      state.permits.clear();
+      for (const [team, kills, read, unlocked] of snap.permits) state.permits.set(team, { kills: new Set(kills), read: new Set(read), unlocked: Boolean(unlocked) });
       state.extracting.clear();
       for (const [team, point, progress, carrier] of snap.extracting) state.extracting.set(team, { point, progress, carrier });
       state.wiped.clear();
@@ -503,13 +587,13 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       status.clear();
       for (const [id, entryState, bleed, grace, revived, hold] of snap.status) {
         status.set(id, { state: entryState, bleed, grace, revived,
-          hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: holdLabel(hold[0], hold[1]) } : null });
+          hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: HOLD_LABEL[hold[0]] } : null });
       }
-      intel.clear();
-      for (const [team, cleared, seen] of snap.intel) intel.set(team, { cleared: new Set(cleared), seen: new Map(seen.map(([id, pos]) => [id, unspot(pos)])) });
+      seen.clear();
+      for (const [team, list] of snap.seen) seen.set(team, new Map(list.map(([id, at]) => [id, unspot(at)])));
     },
 
-    timeLeft: () => Math.max(0, config.matchSeconds - state.time),
+    timeLeft: () => Math.max(0, state.deadline - state.time),
     graceLeft: (id) => of(id).grace,
     bleedLeft: (id) => (of(id).state === DOWNED ? Math.max(0, of(id).bleed) : 0),
     revivesLeft: (id) => Math.max(0, config.downed.revives - of(id).revived),

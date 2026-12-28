@@ -130,9 +130,11 @@ test("every original raid point is safe and reachable from every spawn", async (
         formationFits(physics, pos, BOUNTY.garrison.bossSquad.length),
     });
     assert.deepEqual(sites.elites.map((site) => site.zone), BOUNTY.elites.zones);
-    assert.equal(sites.elites.filter((site) => site.key).length, BOUNTY.elites.keys);
+    assert.equal(new Set(sites.elites.map((site) => site.title)).size, BOUNTY.elites.zones.length);
+    assert.equal(sites.echoes.length, BOUNTY.echo.count);
+    assert.equal(sites.injectors.length, sites.gates.length);
     assert.equal(sites.lair.zone, BOUNTY.lairZone);
-    const goals = [...sites.elites, ...sites.gates, sites.lair, ...sites.extractions];
+    const goals = [...sites.elites, ...sites.gates, sites.lair, ...sites.extractions, ...sites.echoes, ...sites.injectors];
     for (const team of sites.teams) {
       assert.ok(team.start.pos.y > -1, `seed ${seed}: ${team.id} starts on the surface`);
       for (const goal of goals) assert.ok(physics.nav.canReach(team.start.pos, goal.pos), `seed ${seed}: ${team.start.label} -> ${goal.id || goal.zone}`);

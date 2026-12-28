@@ -396,7 +396,7 @@ function createPlayer(context) {
       : B && (P = PLAYER_MOVEMENT.sprint),
       (P = lerp(P, Math.min(P, PLAYER_MOVEMENT.ads), C.ads)),
       me < 0 && (P *= lerp(1, 0.82, -me)));
-    P *= (ne.moveScale ?? 1) * (1 + (context.raid?.character?.speedBonus || 0) + (context.raid?.perkSpeed || 0)) * (motion?.speed ?? 1);
+    P *= (ne.moveScale ?? 1) * (1 + (context.raid?.character?.speedBonus || 0)) * (motion?.speed ?? 1);
     if (crawling) P = motion?.crawl ?? PLAYER_MOVEMENT.crouch * 0.5;
     let V = Math.sin(C.yaw),
       Y = Math.cos(C.yaw);

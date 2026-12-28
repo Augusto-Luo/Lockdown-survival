@@ -3,6 +3,7 @@ import { PLAYER_DIMENSIONS, QUALITY_PRESETS } from "../core/config.js";
 import { shutter } from "./shutter.js";
 import { createTitleFilm } from "./title-film.js";
 import { ROOM } from "../net/room.js";
+import { HUNT_LINE } from "../match/bounty-config.js";
 import { uiCues, wireHover } from "./ui-cues.js";
 
 // Slab faces of a deployment when the caller names none.
@@ -58,7 +59,8 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>切换武器</dt><dd><kbd>1</kbd><kbd>2</kbd> 或鼠标滚轮</dd></div>
     <div><dt>左右探头</dt><dd>按住 <kbd>Q</kbd> / <kbd>E</kbd></dd></div>
     <div><dt>搜刮 / 拾取</dt><dd>靠近容器或掉落物，按 <kbd>F</kbd></dd></div>
-    <div><dt>插钥 / 捡密钥和赏金 / 救人</dt><dd>靠近后按住 <kbd>F</kbd></dd></div>
+    <div><dt>互动 / 救人</dt><dd>靠近后按住 <kbd>F</kbd></dd></div>
+    <div><dt>手电</dt><dd><kbd>L</kbd>（仅赏金撤离）</dd></div>
     <div><dt>投掷物</dt><dd><kbd>G</kbd> 投出，<kbd>Z</kbd> 切换闪光弹 / 破片手雷</dd></div>
     <div><dt>地图</dt><dd><kbd>M</kbd></dd></div>
     <div><dt>背包</dt><dd><kbd>TAB</kbd></dd></div>
@@ -70,8 +72,8 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>暂停</dt><dd><kbd>Esc</kbd> 或 <kbd>P</kbd> · 打开界面自动释放鼠标</dd></div>
   </dl>`;
 
-var CONTROLS_NOTES_HTML = `        <p class="panel-note">罗盘上的红色光斑提示附近敌人大致方向，两侧箭头提醒侧后方来敌；小三角提示较高或较低的位置。</p>
-        <p class="panel-note">按 M 打开战区地图：红色三角是精英据点（旁边写着那里掉的特性），黄色方框是四道地堡闸门（东1、东2 在东侧地堡入口下一层楼梯的 -1 层平台，西1、西2 在西缘下沉台地的崖壁门口），一把密钥全开。闸门后的楼梯已经堵死，走到绳索旁按 F 直接上下，红叉是地下的 Boss，绿色方框是本队的撤离点（在地面，离所有地堡出口都远），闪烁的菱形是赏金最近一次暴露的位置。靠近地上的密钥、芯片、赏金、闸门终端或倒地的队友时按住 F。带着赏金从任意一个地堡出口回到地面，走进本队撤离点会自动开始撤离，站满时间即获胜。</p>
+// (a hunt has nothing to add to its keys; the ladder mode does)
+var CONTROLS_NOTES_HTML = `        <p class="panel-note">3v3 对抗：罗盘上的红色光斑提示附近敌人大致方向，两侧箭头提醒侧后方来敌；小三角提示较高或较低的位置。</p>
 `;
 
 // The settings form, for as many places as show it (the entrance's panel, the lobby's popover):
@@ -101,14 +103,14 @@ function createMenus(context, e) {
       <header class="mx-top"><span><b>LOCKDOWN</b> PROTOCOL</span><span>OPERATOR TERMINAL</span><span class="mx-live"><i></i>本地房间 · 最多 6 名真人</span></header>
       <div class="mx-title-main">
         <button class="mx-notice" type="button" role="alert" data-f="login-notice" title="点击关闭" hidden></button>
-        <p class="mx-eyebrow">猎 · 夺 · 带着赏金撤出去 <em>//</em> BOUNTY EXTRACTION</p>
+        <p class="mx-eyebrow">猎杀 <em>//</em> BOUNTY EXTRACTION</p>
         <h1 class="mx-word" aria-label="封锁区"><span>封</span><span>锁</span><span>区</span></h1>
         <p class="mx-latin" aria-hidden="true">L O C K D O W N</p>
-        <p class="mx-premise">两支三人队进入封锁区。从精英手里夺下闸门密钥，打开地下入口，击杀 Boss 拿到赏金；先带着赏金撤出的阵营获胜。</p>
+        <p class="mx-premise">${HUNT_LINE}</p>
         <form class="mx-login" data-login data-role="player" novalidate aria-label="进入封锁区">
           <div class="ax-doors" role="radiogroup" aria-label="选择入口">
             <button class="ax-door" type="button" role="radio" aria-checked="true" data-door="player"><i>01</i><b>玩家入口</b><span>PLAYER</span><small>选干员和装备，加入阵营，准备后出击</small></button>
-            <button class="ax-door" type="button" role="radio" aria-checked="false" tabindex="-1" data-door="admin"><i>02</i><b>管理员入口</b><span>ADMIN</span><small>凭口令建房，另可设置时长、调度阵营、移出玩家</small></button>
+            <button class="ax-door" type="button" role="radio" aria-checked="false" tabindex="-1" data-door="admin"><i>02</i><b>管理员入口</b><span>ADMIN</span><small>凭口令建房，另可选择模式、调度阵营、移出玩家</small></button>
           </div>
           <label class="mx-login-label" for="mx-callsign"><span data-f="login-label">代号 // CALLSIGN</span><small data-f="login-hint">输入代号即可进入，不需要密码 · 最多 ${ROOM.nameMax} 个字</small></label>
           <div class="mx-login-row">
@@ -121,7 +123,7 @@ function createMenus(context, e) {
           <button class="mx-login-link" type="button" data-act="settings">设置</button>
         </form>
       </div>
-      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 插钥 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><button class="mx-film-watch" type="button" aria-pressed="false" title="从头观看 24 秒片头">第七回声  ↗</button><button class="mx-film-toggle" type="button" title="切换背景播放">暂停</button><span class="mx-barcode" aria-hidden="true"></span></footer>
+      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 互动 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><button class="mx-film-watch" type="button" aria-pressed="false" title="从头观看 24 秒片头">第七回声  ↗</button><button class="mx-film-toggle" type="button" title="切换背景播放">暂停</button><span class="mx-barcode" aria-hidden="true"></span></footer>
     </section>
     <section class="m-screen mx-pause" data-s="paused" aria-label="已暂停">
       <div class="mx-pause-card">
@@ -143,7 +145,7 @@ function createMenus(context, e) {
       </div>
     </section>
     <section class="m-screen mx-debrief mx-dead" data-s="dead" aria-label="失败">
-      <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b data-f="dead-sting">任务失败</b><span data-f="dead-code">SIGNAL LOST // BOUNTY GONE</span></div>
+      <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b data-f="dead-sting">任务失败</b><span data-f="dead-code">SIGNAL LOST</span></div>
       <div class="mx-debrief-body">
         <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
         <header class="mx-debrief-head"><span class="mx-k" data-f="dead-kicker">DEBRIEF // 对局报告 · 失败</span>
@@ -153,7 +155,7 @@ function createMenus(context, e) {
           <div><dt>对局时间</dt><dd data-f="dead-time">00:00</dd></div>
           <div><dt>击杀</dt><dd data-f="dead-kills">0</dd></div>
           <div><dt>命中率</dt><dd data-f="dead-accuracy">—</dd></div>
-          <div><dt data-f="dead-held-k">经手赏金</dt><dd data-f="dead-held">0</dd></div>
+          <div><dt data-f="dead-held-k">经手核心</dt><dd data-f="dead-held">0</dd></div>
         </dl>
         <div class="mx-haul" data-f="dead-log"></div>
         <div class="mx-actions">
@@ -163,17 +165,17 @@ function createMenus(context, e) {
       </div>
     </section>
     <section class="m-screen mx-debrief mx-won" data-s="won" aria-label="获胜">
-      <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b data-f="won-sting">赏金已撤出</b><span data-f="won-code">BOUNTY EXTRACTED // CONTRACT CLOSED</span></div>
+      <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b data-f="won-sting">已撤离</b><span data-f="won-code">EXTRACTED</span></div>
       <div class="mx-debrief-body">
         <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
         <header class="mx-debrief-head"><span class="mx-k">DEBRIEF // 对局报告 · 获胜</span>
-          <h2 class="mx-hero cjk"><b data-f="won-title">赏金撤出</b></h2>
+          <h2 class="mx-hero cjk"><b data-f="won-title">已撤离</b></h2>
           <p class="mx-line" data-f="won-line"></p></header>
         <dl class="mx-stats">
           <div><dt>对局时间</dt><dd data-f="won-time">00:00</dd></div>
           <div><dt>击杀</dt><dd data-f="won-kills">0</dd></div>
           <div><dt>命中率</dt><dd data-f="won-accuracy">—</dd></div>
-          <div><dt data-f="won-held-k">撤出赏金</dt><dd data-f="won-held">0</dd></div>
+          <div><dt data-f="won-held-k">带出核心</dt><dd data-f="won-held">0</dd></div>
         </dl>
         <div class="mx-haul" data-f="won-log"></div>
         <div class="mx-actions">
@@ -191,7 +193,7 @@ ${settingsHTML("")}      </div>
       <div class="panel-b" data-pane="controls" hidden><h3>桌面键鼠</h3>${KEYBOARD_CONTROLS_HTML}
 ${CONTROLS_NOTES_HTML}      </div>
     </div>
-    <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>夺钥 · 开闸 · 带出赏金 // 按 M 查看目标</span></div>
+    <div class="loc-card" aria-hidden="true"><i></i><b>封锁区</b><span>${HUNT_LINE}</span></div>
   `),
     t.appendChild(s));
   const film = createTitleFilm(s, context.audio, n);
@@ -576,14 +578,14 @@ ${CONTROLS_NOTES_HTML}      </div>
         const k = won ? "won" : "dead";
         c(k + "-title").closest(".m-screen").dataset.mode = mode; // "skirmish": the stamp is not the contract's
         if (won) {
-          c("won-sting").textContent = sting || "赏金已撤出";
-          c("won-code").textContent = code || "BOUNTY EXTRACTED // CONTRACT CLOSED";
+          c("won-sting").textContent = sting || "已撤离";
+          c("won-code").textContent = code || "EXTRACTED";
         }
-        c(k + "-held-k").textContent = heldLabel || (won ? "撤出赏金" : "经手赏金");
+        c(k + "-held-k").textContent = heldLabel || (won ? "带出核心" : "经手核心");
         c("dead-spectate").hidden = won || !spectate;
         if (!won && sting) c("dead-sting").textContent = sting;
         if (!won) {
-          c("dead-code").textContent = code || (draw ? "TIME OUT // NO CONTRACT CLOSED" : "SIGNAL LOST // BOUNTY GONE");
+          c("dead-code").textContent = code || (draw ? "TIME OUT" : "SIGNAL LOST");
           c("dead-kicker").textContent = kicker || `DEBRIEF // 对局报告 · ${draw ? "流局" : "失败"}`;
         }
         c(k + "-title").textContent = title;
@@ -591,7 +593,7 @@ ${CONTROLS_NOTES_HTML}      </div>
         c(k + "-time").textContent = O(time);
         c(k + "-kills").textContent = String(kills);
         c(k + "-accuracy").textContent = accuracy == null ? "—" : `${Math.round(accuracy * 100)}%`;
-        c(k + "-held").textContent = heldText || `${held} 份`;
+        c(k + "-held").textContent = heldText || `${held} 枚`;
         const chips = log.map((entry) => {
           const chip = document.createElement("span");
           chip.className = "mx-chip" + (entry.tone ? " " + entry.tone : "");

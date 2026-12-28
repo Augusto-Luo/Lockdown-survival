@@ -266,7 +266,7 @@ function createHUD(context) {
     }),
     context.events.on("enemy:killed", (k) => {
       const enemy = k?.enemy, archetype = enemy?.archetype;
-      const label = enemy?.squadRole === "leader" || archetype === "boss" ? "Boss" : archetype === "guard" ? "Boss 护卫" : archetype === "heavy" ? "重甲兵" : archetype === "raider" ? "步枪兵" : "掠袭者";
+      const label = enemy?.title ? `「${enemy.title}」` : enemy?.squadRole === "leader" || archetype === "boss" ? "Boss" : archetype === "guard" ? "护卫" : archetype === "heavy" ? "重甲兵" : archetype === "raider" ? "步枪兵" : "掠袭者";
       const name = enemy?.callsign;
       // Hunters and the garrison also fall to each other; only named deaths are worth a line.
       if (k.cause !== "player") {
@@ -546,7 +546,8 @@ function createHUD(context) {
   }
   function se(k) {
     if ((ae(k), !Q)) return;
-    updateThreatCompass(k);
+    // a hunt gives nobody away on the compass (src/raid/raid.js: hunting)
+    context.raid?.hunting ? clearThreatCompass() : updateThreatCompass(k);
     let ce = context.player,
       ve = context.weapon || {},
       _e = context.camera,

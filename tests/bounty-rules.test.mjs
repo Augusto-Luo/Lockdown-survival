@@ -4,184 +4,259 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { createRoster, GARRISON } from "../src/match/teams.js";
 import { createBountyRules } from "../src/match/bounty-rules.js";
 
+const P = (x = 0, z = 0) => ({ x, y: 0, z });
 function match(overrides = {}) {
   const roster = createRoster();
-  const at = (x, z) => ({ pos: { x, y: 0, z } });
+  const at = (x, z) => ({ pos: P(x, z) });
   for (const [id, team, x] of [["player", "alpha", 0], ["mate", "alpha", 2], ["scout", "alpha", 1], ["h1", "hounds", 200], ["h2", "hounds", 202], ["h3", "hounds", 201]])
     roster.add({ id, team, kind: id === "player" ? "player" : "bot", name: id.toUpperCase(), body: at(x, 0) });
-  roster.add({ id: "g1", team: GARRISON, kind: GARRISON, body: at(50, 50) });
+  roster.add({ id: "lair-0", team: GARRISON, kind: GARRISON, body: at(100, 0) });
   const events = [];
   const rules = createBountyRules({
-    roster,
+    roster, rng: () => 0.5,
     config: { ...BOUNTY, ...overrides },
     emit: (type, payload) => events.push({ type, ...payload }),
     sites: {
-      lair: { pos: { x: 100, y: 0, z: 0 }, label: "地下掩体" },
-      elites: [
-        { id: "elite-N1", zone: "N1", pos: { x: 0, y: 0, z: 100 }, label: "研究站", perk: "swift", key: true },
-        { id: "elite-W1", zone: "W1", pos: { x: 60, y: 0, z: 100 }, label: "阵列场", perk: "heart", key: true },
-        { id: "elite-E2", zone: "E2", pos: { x: 120, y: 0, z: 100 }, label: "二教", perk: "plating", key: false },
-      ],
-      gates: [{ id: "UG01", label: "一号入口", pos: { x: 50, y: 0, z: 0 } }, { id: "UG02", label: "二号入口", pos: { x: 50, y: 0, z: -30 } }],
-      extractions: [
-        { id: "exit-alpha", team: "alpha", label: "本队撤离点", pos: { x: 0, y: 0, z: -100 } },
-        { id: "exit-hounds", team: "hounds", label: "本队撤离点", pos: { x: 300, y: 0, z: 0 } },
-      ],
+      lair: { pos: P(100), label: "地下掩体", spots: [P(100), P(108), P(116, 4), P(124)] },
+      elites: [["N1", 0, "matin"], ["W1", 60, "nightjar"], ["E2", 120, "tide"]].map(([zone, x, title]) => ({ id: "elite-" + zone, zone, pos: P(x, 100), label: zone, title })),
+      gates: [{ id: "UG01", label: "一号入口", pos: P(50) }, { id: "UG02", label: "二号入口", pos: P(50, -30) }],
+      injectors: [{ id: "inject-UG01", pos: P(50, 20) }],
+      echoes: [0, 1, 2, 3, 4, 5].map((i) => ({ id: "echo-" + (i + 1), pos: P(-40 * (i + 1), 200) })),
+      extractions: [{ id: "exit-alpha", team: "alpha", pos: P(0, -100) }, { id: "exit-hounds", team: "hounds", pos: P(300) }],
     },
   });
-  const move = (id, x, z) => Object.assign(roster.get(id).body.pos, { x, z });
+  const move = (id, x, z = 0) => Object.assign(roster.get(id).body.pos, { x, z });
   const run = (seconds, intents = {}, step = 0.1) => { for (let t = 0; t < seconds - 1e-9; t += step) rules.update(step, intents); };
-  const types = () => events.map((event) => event.type);
-  return { roster, rules, events, move, run, types };
+  const hold = (id, seconds) => run(seconds + 0.25, { [id]: { interact: true } });
+  const of = (type) => events.filter((event) => event.type === type);
+  // A Mini-Boss brought down by `team`, `by` one of its hunters.
+  const fell = (site, by, team = roster.get(by).team) => {
+    rules.eliteHit({ site, team, amount: 100 });
+    rules.eliteKilled({ site, by, pos: rules.state.elites.find((elite) => elite.id === site).pos });
+  };
+  const read = (id, ...posts) => posts.forEach((n) => { move(id, -40 * n, 200); hold(id, BOUNTY.echo.readSeconds); });
+  const bossDies = (by) => {
+    assert.equal(rules.bossBroken({ pos: P(100) }), true);
+    run(BOUNTY.boss.chargeSeconds + 0.2);
+    rules.bossKilled({ by, pos: P(104, 3) });
+  };
+  return { roster, rules, events, move, run, hold, of, fell, read, bossDies };
 }
 
 test("teams fight each other and the garrison, never their own side", () => {
   const { roster } = match();
   assert.equal(roster.hostile("player", "mate"), false);
   assert.equal(roster.hostile("player", "h1"), true);
-  assert.equal(roster.hostile("h1", "g1"), true);
-  assert.equal(roster.hostile("g1", "g1"), false);
+  assert.equal(roster.hostile("h1", "lair-0"), true);
   assert.deepEqual(roster.teams, ["alpha", "hounds"]);
   assert.deepEqual(roster.mates("player").map((c) => c.id), ["mate", "scout"]);
 });
 
-test("the Boss's core lies where it fell, is picked up with a hold and announced to everyone", () => {
-  const { rules, events, move, run } = match();
-  rules.bossKilled({ by: "h1", pos: { x: 104, y: 0, z: 3 } });
-  assert.equal(events.at(-1).type, "boss:killed");
-  assert.equal(events.at(-1).broadcast, true);
-  assert.match(events.at(-1).text, /猎犬/);
-  move("player", 104, 4);
-  assert.equal(rules.prompt("player").kind, "pickup");
-  run(BOUNTY.bounty.pickupSeconds - 0.3, { player: { interact: true } });
-  assert.deepEqual(rules.carrying("player"), []);
-  run(0.5, { player: { interact: true } });
-  assert.deepEqual(rules.carrying("player"), ["boss"]);
-  const picked = events.find((event) => event.type === "bounty:picked");
-  assert.equal(picked.team, "alpha");
-  assert.equal(picked.broadcast, true);
-  run(BOUNTY.bounty.revealEvery * 2 + 0.2);
-  assert.ok(events.filter((event) => event.type === "bounty:revealed").length >= 2);
+test("one clock for everybody: only a core held into a post adds to it, three times at most, and at zero both squads lose", () => {
+  const { rules, move, run, hold, of, fell } = match();
+  const { startSeconds, injectSeconds, maxSeconds } = BOUNTY.clock;
+  assert.equal(rules.timeLeft(), startSeconds);
+  for (const [n, [site, x]] of [["elite-N1", 0], ["elite-W1", 60], ["elite-E2", 120]].entries()) {
+    fell(site, "h1");
+    move("player", x, 100);
+    assert.equal(rules.prompt("player").label, "拾取");
+    hold("player", BOUNTY.pickup.seconds);
+    assert.equal(rules.coreOf("player")?.id, "core-" + site);
+    assert.equal(rules.state.deadline, startSeconds + injectSeconds * n, "picking it up buys nothing");
+    move("player", 50, 20);
+    assert.equal(rules.prompt("player").label, "操作");
+    hold("player", BOUNTY.timeCore.injectSeconds);
+    assert.equal(rules.coreOf("player"), null);
+    assert.equal(rules.state.deadline, startSeconds + injectSeconds * (n + 1), "whoever did it, everyone has it");
+  }
+  assert.equal(rules.state.deadline, maxSeconds);
+  assert.equal(of("clock:added").length, 3);
+  run(maxSeconds - rules.state.time + 0.3, {}, 0.5);
+  assert.deepEqual(rules.state.over, { winner: null, reason: "timeout" });
 });
 
-test("an elite's key and chip fall silently, and only the team that was there knows", () => {
-  const { rules, events, move, run } = match();
-  rules.eliteKilled({ site: "elite-N1", by: "h1", pos: { x: 2, y: 0, z: 101 } });
-  assert.ok(events.every((event) => !event.broadcast), "nothing about an elite goes out map-wide");
-  assert.equal(events.at(-1).team, "hounds");
-  assert.deepEqual(rules.view("hounds").items.map((item) => item.kind).sort(), ["chip", "key"]);
-  assert.equal(rules.view("hounds").elites[0].cleared, true);
-  assert.deepEqual(rules.view("alpha").items, []);
-  assert.equal(rules.view("alpha").elites[0].cleared, false);
-  // walking up to the stronghold tells the story
-  move("player", 2, 110);
-  run(0.2);
-  assert.equal(rules.view("alpha").elites[0].cleared, true);
-  assert.equal(rules.view("alpha").items.length, 2);
-  move("player", 2, 101);
-  assert.equal(rules.prompt("player").kind, "take");
-  run(BOUNTY.pickup.seconds + 0.2, { player: { interact: true } });
-  assert.equal(rules.holdsKey("player"), true);
-  assert.deepEqual(rules.view("alpha").keys, [{ id: "key-elite-N1", carrier: "player" }]);
-  run(BOUNTY.pickup.seconds + 0.2, { player: { interact: true } });
-  assert.deepEqual(rules.perksOf("alpha"), ["swift"]);
-  assert.equal(rules.perkValue("mate", "speed"), BOUNTY.perks.swift.speed, "a perk is the whole team's");
-  assert.ok(events.every((event) => !event.broadcast));
-  // the hounds still believe the key is there until one of them looks
-  assert.equal(rules.view("hounds").items.length, 2);
-  move("h1", 3, 105);
-  run(0.2);
-  assert.deepEqual(rules.view("hounds").items, []);
+test("a time core is dropped by whoever goes down or dies with it, one to a hunter, and can change hands", () => {
+  const { rules, move, hold, of, fell } = match();
+  fell("elite-N1", "h1");
+  fell("elite-W1", "h1");
+  assert.deepEqual(rules.view("hounds").items.map((item) => item.id), ["core-elite-N1", "core-elite-W1"], "the squad that killed them knows");
+  assert.deepEqual(rules.view("alpha").items, [], "the other one does not, until somebody walks up");
+  move("h1", 0, 100);
+  hold("h1", BOUNTY.pickup.seconds);
+  move("h1", 60, 100);
+  assert.equal(rules.prompt("h1"), null, "its hands are full");
+  move("h1", 20, 60);
+  assert.equal(rules.lethal("h1"), "downed");
+  const core = rules.state.cores[0];
+  assert.deepEqual([core.state, core.pos.x, core.pos.z], ["ground", 20, 60]);
+  assert.equal(of("core:dropped").length, 1);
+  move("player", 21, 60);
+  hold("player", BOUNTY.pickup.seconds);
+  assert.equal(rules.coreOf("player")?.id, core.id);
 });
 
-test("a key in a terminal opens every door twenty seconds later, announced without who or where", () => {
-  const { rules, events, move, run } = match();
-  rules.eliteKilled({ site: "elite-N1", by: "player", pos: { x: 0, y: 0, z: 100 } });
-  move("player", 50, 1);
-  assert.equal(rules.prompt("player").kind, "locked", "no key, no way in");
+test("letting go or walking off starts an injection over, and the squad that finishes one gets an answer of its own", () => {
+  const { rules, move, run, hold, of, fell } = match();
+  fell("elite-N1", "player");
   move("player", 0, 100);
-  run(BOUNTY.pickup.seconds + 0.2, { player: { interact: true } });
-  move("player", 50, 1);
+  hold("player", BOUNTY.pickup.seconds);
+  move("player", 50, 20);
+  run(BOUNTY.timeCore.injectSeconds - 0.3, { player: { interact: true } });
   run(0.1);
-  assert.equal(rules.prompt("player").kind, "gate");
-  run(BOUNTY.gate.insertSeconds + 0.2, { player: { interact: true } });
+  assert.equal(rules.prompt("player").progress, 0);
+  hold("player", BOUNTY.timeCore.injectSeconds);
+  const [sent] = of("echo:sent");
+  assert.equal(sent.team, "alpha");
+  assert.equal(sent.private, true);
+  assert.equal(sent.title, "nightjar", "the nearest Mini-Boss still up");
+  assert.equal(sent.beats, 2);
+  assert.equal(rules.halvesOf("alpha"), 2, "which counts for nothing towards the diamonds");
+});
+
+test("an echo names a direction and a distance band, never a place, and is read once per squad", () => {
+  const { rules, move, hold, of, read } = match();
+  read("player", 1);
+  const [echo] = of("echo:read");
+  assert.deepEqual(Object.keys(echo).sort(), ["band", "bearing", "beats", "by", "pos", "post", "team", "title", "type"]);
+  assert.deepEqual(echo.pos, P(-40, 200), "where the post is, not where the answer is");
+  const step = Math.PI / 4;
+  assert.ok(Math.abs(echo.bearing / step - Math.round(echo.bearing / step)) < 1e-9, "to the nearest eighth of the compass");
+  assert.equal(echo.band, 1);
+  assert.equal(rules.prompt("player"), null, "read already");
+  move("h1", -40, 200);
+  assert.equal(rules.prompt("h1").label, "读取", "the other squad has not");
+  hold("h1", BOUNTY.echo.readSeconds);
+  assert.equal(rules.halvesOf("alpha"), 1);
+  assert.equal(rules.halvesOf("hounds"), 1);
+});
+
+test("a part in a Mini-Boss's death is a diamond for each squad that had one, a graze is not", () => {
+  const { rules, run, of } = match();
+  rules.eliteHit({ site: "elite-N1", team: "alpha", amount: 300 });
+  rules.eliteHit({ site: "elite-N1", team: "hounds", amount: 100 });
+  rules.eliteKilled({ site: "elite-N1", by: "h1", pos: P(0, 100) });
+  assert.deepEqual([rules.halvesOf("alpha"), rules.halvesOf("hounds")], [2, 2]);
+  rules.eliteHit({ site: "elite-W1", team: "alpha", amount: 10 });
+  rules.eliteHit({ site: "elite-W1", team: "hounds", amount: 400 });
+  rules.eliteKilled({ site: "elite-W1", by: "h1", pos: P(60, 100) });
+  assert.deepEqual([rules.halvesOf("alpha"), rules.halvesOf("hounds")], [2, 4]);
+  rules.eliteHit({ site: "elite-E2", team: "alpha", amount: 400 });
+  run(BOUNTY.permit.window + 1);
+  rules.eliteHit({ site: "elite-E2", team: "hounds", amount: 100 });
+  rules.eliteKilled({ site: "elite-E2", by: "h1", pos: P(120, 100) });
+  assert.deepEqual([rules.halvesOf("alpha"), rules.halvesOf("hounds")], [2, 6], "long ago does not count");
+  assert.deepEqual(of("permit:unlocked"), [{ type: "permit:unlocked", team: "hounds", private: true }]);
+});
+
+test("the posts alone can earn a squad its leave", () => {
+  const { rules, read, of } = match();
+  read("player", 1, 2, 3, 4, 5);
+  assert.equal(rules.unlocked("alpha"), false);
+  assert.equal(rules.view("alpha").extraction, null, "until then it is not told of a way out");
+  read("player", 6);
+  assert.equal(rules.unlocked("alpha"), true);
+  assert.equal(rules.view("alpha").extraction.id, "exit-alpha");
+  assert.equal(rules.unlocked("hounds"), false);
+  assert.equal(of("permit:unlocked").length, 1);
+});
+
+test("anyone opens every door from any terminal, with empty hands and a wait", () => {
+  const { rules, move, run, hold, of } = match();
+  move("h2", 50, -30);
+  assert.equal(rules.prompt("h2").label, "操作");
+  hold("h2", BOUNTY.gate.operateSeconds);
   assert.equal(rules.state.gate.state, "opening");
-  assert.equal(rules.holdsKey("player"), false, "the key is spent");
-  const alarm = events.find((event) => event.type === "gate:opening");
-  assert.equal(alarm.broadcast, true);
-  assert.deepEqual(Object.keys(alarm).sort(), ["broadcast", "seconds", "text", "type"], "the alarm names no team, no hunter and no door");
-  move("player", 500, 500);
+  move("h2", 500, 500);
   run(BOUNTY.gate.openSeconds - 1);
   assert.equal(rules.state.gate.state, "opening", "walking away does not stop it");
   run(1.5);
   assert.equal(rules.state.gate.state, "open");
-  assert.equal(events.filter((event) => event.type === "gate:open" && event.broadcast).length, 1);
-  // the second key is now scrap
-  rules.eliteKilled({ site: "elite-W1", by: "h1", pos: { x: 60, y: 0, z: 100 } });
-  move("h1", 60, 100);
-  run(BOUNTY.pickup.seconds + 0.2, { h1: { interact: true } });
-  move("h1", 50, -30);
-  run(0.1);
-  assert.equal(rules.prompt("h1"), null);
+  assert.equal(of("gate:open").length, 1);
+  move("player", 50);
+  assert.equal(rules.prompt("player"), null, "nothing left to do there");
 });
 
-test("a key carrier who goes down leaves the key on the ground without a broadcast", () => {
-  const { rules, events, move, run } = match();
-  rules.eliteKilled({ site: "elite-N1", by: "h1", pos: { x: 0, y: 0, z: 100 } });
-  move("h1", 0, 100);
-  run(BOUNTY.pickup.seconds + 0.2, { h1: { interact: true } });
-  move("h1", 20, 60);
-  assert.equal(rules.lethal("h1"), "downed");
-  const key = rules.state.items.find((item) => item.id === "key-elite-N1");
-  assert.equal(key.state, "ground");
-  assert.deepEqual([key.pos.x, key.pos.z], [20, 60]);
-  assert.ok(events.every((event) => !event.broadcast));
-  assert.equal(rules.view("hounds").items.some((item) => item.kind === "key"), true);
-  assert.equal(rules.view("alpha").items.some((item) => item.kind === "key"), false);
+test("the Boss does not die the first time: it cannot be hurt, then is far off in the dark for good, and only the second death gives up the core", () => {
+  const { rules, run, of } = match();
+  rules.bossKilled({ by: "player", pos: P(100) });
+  assert.equal(rules.state.boss.alive, true, "no short cut");
+  assert.equal(rules.bossBroken({ pos: P(100) }), true);
+  assert.equal(rules.bossBroken({ pos: P(100) }), true, "still charging: still not dead");
+  assert.equal(of("boss:charging").length, 1);
+  assert.equal(rules.state.bounties[0].state, "locked");
+  assert.equal(rules.state.blackout, false);
+  run(BOUNTY.boss.chargeSeconds + 0.2);
+  const [shift] = of("boss:shifted");
+  assert.ok(Math.abs(shift.pos.x - 100) >= BOUNTY.boss.shiftMin);
+  assert.equal(rules.state.blackout, true);
+  run(BOUNTY.boss.roar[1] * 2, {}, 0.1);
+  assert.ok(of("boss:roar").length >= 1);
+  assert.ok(rules.state.boss.goal, "it does not stay put");
+  assert.equal(rules.bossBroken({ pos: P(110) }), false, "now it can die");
+  rules.bossKilled({ by: "player", pos: P(110) });
+  assert.equal(rules.state.boss.alive, false);
+  assert.equal(rules.state.bounties[0].state, "ground");
+  run(5);
+  assert.equal(rules.state.blackout, true, "and the power does not come back");
 });
 
-test("a carrier who goes down drops the bounty on the spot and it can change hands", () => {
-  const { rules, events, move, run } = match();
-  rules.bossKilled({ by: "h1", pos: { x: 100, y: 0, z: 0 } });
-  move("h1", 100, 1);
-  run(2, { h1: { interact: true } });
+test("a carrier who goes down drops the Boss's core on the spot and it can change hands", () => {
+  const { rules, move, hold, of, bossDies } = match();
+  bossDies("h1");
+  move("h1", 104, 4);
+  hold("h1", BOUNTY.bounty.pickupSeconds);
   assert.deepEqual(rules.carrying("h1"), ["boss"]);
   move("h1", 140, 20);
   assert.equal(rules.lethal("h1"), "downed");
-  const dropped = events.find((event) => event.type === "bounty:dropped");
-  assert.deepEqual([dropped.pos.x, dropped.pos.z], [140, 20]);
-  assert.equal(rules.state.bounties[0].state, "ground");
+  assert.deepEqual([of("bounty:dropped")[0].pos.x, of("bounty:dropped")[0].pos.z], [140, 20]);
   move("player", 141, 20);
-  run(2, { player: { interact: true } });
+  hold("player", BOUNTY.bounty.pickupSeconds);
   assert.deepEqual(rules.carrying("player"), ["boss"]);
 });
 
-test("a team wins on its own way out and nobody else's; leaving the point resets it", () => {
-  const { rules, events, move, run } = match();
-  rules.bossKilled({ by: "player", pos: { x: 100, y: 0, z: 0 } });
-  move("player", 100, 0);
-  run(2, { player: { interact: true } });
-  move("mate", 0, -100);
+test("without its leave a squad stands on its own way out for nothing, and nothing says so; with it, it wins there and nowhere else", () => {
+  const { rules, events, move, run, hold, of, bossDies, fell, read } = match();
+  fell("elite-N1", "player"); fell("elite-W1", "player");
+  bossDies("player");
+  move("player", 104, 3);
+  hold("player", BOUNTY.bounty.pickupSeconds);
+  move("player", 1, -100);
+  const quiet = events.length;
   run(3);
-  assert.equal(rules.state.extracting.size, 0, "a mate without the bounty cannot start the extraction");
-  move("player", 300, 0);
+  assert.equal(rules.state.extracting.size, 0);
+  assert.equal(rules.prompt("player"), null);
+  assert.equal(events.length, quiet);
+  read("mate", 1, 2);
+  assert.equal(rules.unlocked("alpha"), true);
+  move("mate", 0, -100);
+  move("player", 300);
   run(1);
-  assert.equal(rules.state.extracting.size, 0, "another team's way out does nothing for you");
-  assert.equal(rules.view("alpha").extraction.id, "exit-alpha");
+  assert.equal(rules.state.extracting.size, 0, "not a mate without it, not on another squad's ground");
+  const before = of("extract:started").length;
   move("player", 1, -100);
   run(BOUNTY.extraction.seconds / 2);
-  const started = events.filter((event) => event.type === "extract:started");
-  assert.equal(started.length, 1);
-  assert.equal(started[0].pos, undefined, "the broadcast names the team, not the place");
+  assert.deepEqual(of("extract:started").slice(before), [{ type: "extract:started", team: "alpha", point: "exit-alpha", private: true }]);
   assert.equal(rules.prompt("player").kind, "extract");
+  assert.equal(rules.prompt("player").label, "", "a ring that fills, no words");
   move("player", 30, -100);
   run(0.3);
   assert.equal(rules.state.extracting.size, 0);
   move("player", 1, -100);
   run(BOUNTY.extraction.seconds + 0.5);
   assert.deepEqual(rules.state.over, { winner: "alpha", reason: "extract" });
-  assert.equal(rules.state.bounties[0].state, "extracted");
   assert.equal(events.at(-1).type, "match:over");
+});
+
+test("nothing the rules announce is a message for the screen", () => {
+  const { events, move, hold, run, fell, read, bossDies } = match();
+  fell("elite-N1", "player");
+  read("player", 1);
+  move("player", 50);
+  hold("player", BOUNTY.gate.operateSeconds);
+  run(BOUNTY.gate.openSeconds);
+  bossDies("player");
+  assert.ok(events.length > 8);
+  for (const event of events) assert.ok(!("text" in event) && !event.broadcast, event.type);
 });
 
 test("a downed hunter is revived once by a mate and dies the second time", () => {
@@ -229,40 +304,18 @@ test("a downed hunter bleeds out, can be finished after the grace period, and a 
   assert.equal(events.at(-1).team, "hounds");
 });
 
-test("when the last one standing dies the downed go with them, the team is out and the other plays on", () => {
-  const { rules, events } = match();
+test("one squad gone, the other still has to bring the core out; both gone, both lose", () => {
+  const { rules, events, run } = match();
   rules.lethal("player");
   rules.lethal("scout");
   assert.equal(rules.lethal("mate"), "dead");
   assert.deepEqual([rules.statusOf("player"), rules.statusOf("scout")], ["dead", "dead"]);
   assert.ok(events.some((event) => event.type === "team:wiped" && event.team === "alpha"));
-  assert.equal(rules.state.over, null, "a wipe is not a win: the other squad still has to bring the bounty out");
-});
-
-test("the match ends without a winner when the clock runs out or everyone is dead", () => {
-  const timed = match({ matchSeconds: 5 });
-  timed.run(5.2);
-  assert.deepEqual(timed.rules.state.over, { winner: null, reason: "timeout" });
-  const wiped = match();
-  for (const id of ["player", "mate", "scout", "h1", "h2", "h3"]) {
-    wiped.rules.lethal(id);
-    wiped.run(BOUNTY.downed.grace + 0.1);
-    wiped.rules.lethal(id);
+  assert.equal(rules.state.over, null);
+  for (const id of ["h1", "h2", "h3"]) {
+    rules.lethal(id);
+    run(BOUNTY.downed.grace + 0.1);
+    rules.lethal(id);
   }
-  assert.deepEqual(wiped.rules.state.over, { winner: null, reason: "wipe" });
-});
-
-test("the heart perk buys bleed-out time and a healthier revive", () => {
-  const { rules, events, move, run } = match();
-  rules.eliteKilled({ site: "elite-W1", by: "player", pos: { x: 60, y: 0, z: 100 } });
-  move("player", 60, 100);
-  run(BOUNTY.pickup.seconds * 2 + 0.4, { player: { interact: true } });
-  assert.deepEqual(rules.perksOf("alpha"), ["heart"]);
-  move("mate", 60, 101);
-  rules.lethal("player");
-  assert.equal(rules.bleedLeft("player"), BOUNTY.downed.bleedSeconds + BOUNTY.perks.heart.bleedBonus);
-  run(BOUNTY.downed.reviveSeconds + 0.3, { mate: { interact: true } });
-  assert.equal(events.find((event) => event.type === "hunter:revived").health, BOUNTY.perks.heart.reviveHealth);
-  rules.lethal("h2");
-  assert.ok(events.find((event) => event.type === "team:wiped") === undefined);
+  assert.deepEqual(rules.state.over, { winner: null, reason: "wipe" });
 });

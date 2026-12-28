@@ -5,7 +5,7 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { createRoster } from "../src/match/teams.js";
 import { createBountyRules } from "../src/match/bounty-rules.js";
 import { applyAction, createRoom, matchSetup } from "../src/net/room.js";
-import { distinctNames, lossLine, matchConfig, rescueLine, squadmates } from "../src/match/squad-view.js";
+import { deathLine, distinctNames, matchConfig, rescueLine, squadmates } from "../src/match/squad-view.js";
 
 function match(config = BOUNTY) {
   const roster = createRoster();
@@ -34,44 +34,39 @@ test("the HUD state carries both squadmates with name, distance, health, armour 
   assert.deepEqual([squadmates(own)[0].state, squadmates(own)[0].health, squadmates(own)[0].note], ["dead", 0, "阵亡"]);
 });
 
-test("the downed screen names whoever is helping, else the nearest squadmate standing", () => {
+test("the downed screen says who is helping and how long they need, and nothing else", () => {
   const own = match(), { rules } = own;
   rules.lethal("player");
-  assert.equal(rescueLine(own), "等待秃鹫救援 · 2 米");
+  assert.equal(rescueLine(own), "", "nobody is told what to wait for");
   own.roster.get("alpha-2").body.pos.x = 1;
   rules.update(1, { "alpha-2": { interact: true } });
-  assert.equal(rescueLine(own), "先锋正在救你 · 3.0s");
+  assert.equal(rescueLine(own), "先锋 · 3.0s");
   rules.lethal("alpha-2");
-  assert.equal(rescueLine(own), "等待秃鹫救援 · 2 米");
-  rules.lethal("alpha-3");
-  assert.equal(rescueLine(own), "没有人能来救你");
+  assert.equal(rescueLine(own), "");
 });
 
-test("losing one squadmate names the one left; losing both says so", () => {
-  const own = match();
-  assert.equal(lossLine(own, "alpha-2"), "先锋阵亡，队里还有你和秃鹫");
-  own.rules.lethal("alpha-3");
-  own.rules.update(BOUNTY.downed.grace + 0.1);
-  own.rules.lethal("alpha-3");
-  assert.equal(lossLine(own, "alpha-2"), "先锋阵亡，接下来只有你一个人");
+test("a death leaves one fact: what did it", () => {
+  assert.equal(deathLine({ cause: "combat", by: { name: "先锋" }, title: "晨钟" }), "被「晨钟」击杀");
+  assert.equal(deathLine({ cause: "hounds-1", by: { name: "猎犬-1" } }), "被 猎犬-1 击杀");
+  assert.equal(deathLine({ cause: "bleed", title: "晨钟" }), "流血身亡");
+  assert.equal(deathLine({ over: "timeout" }), "计时归零");
+  assert.equal(deathLine({ cause: "combat" }), "阵亡");
+});
+
+test("squadmates of one kind are told apart", () => {
   assert.deepEqual(distinctNames(["你", "先锋", "先锋"]), ["你", "先锋 1", "先锋 2"]);
   assert.deepEqual(distinctNames(["你", "先锋", "秃鹫"]), ["你", "先锋", "秃鹫"]);
 });
 
-test("the room's match length sets the match clock, and only the clock", () => {
-  let room = createRoom();
-  const act = (action) => { const result = applyAction(room, action); assert.ok(result.ok, result.error); room = result.room; };
-  act({ type: "join", by: "me", name: "我", role: "admin" });
-  for (const minutes of [15, 20, 25]) {
-    act({ type: "setSettings", by: "me", matchMinutes: minutes });
-    const config = matchConfig(matchSetup(room, "me").settings);
-    assert.deepEqual(config, { ...BOUNTY, matchSeconds: minutes * 60 });
-    const { rules } = match(config);
-    assert.equal(rules.timeLeft(), minutes * 60);
-    rules.update(minutes * 60 - 1);
-    assert.equal(rules.state.over, null);
-    rules.update(1);
-    assert.deepEqual(rules.state.over, { winner: null, reason: "timeout" });
-  }
+test("a hunt runs on its own clock: no room setting touches it", () => {
+  const { room } = applyAction(createRoom(), { type: "join", by: "me", name: "我", role: "admin" });
+  const config = matchConfig(matchSetup(room, "me").settings);
+  assert.equal(config, BOUNTY);
+  const { rules } = match(config), { startSeconds } = BOUNTY.clock;
+  assert.equal(rules.timeLeft(), startSeconds);
+  rules.update(startSeconds - 1);
+  assert.equal(rules.state.over, null);
+  rules.update(1);
+  assert.deepEqual(rules.state.over, { winner: null, reason: "timeout" });
   assert.equal(matchConfig(undefined), BOUNTY, "a raid without a room keeps the default");
 });

@@ -111,11 +111,12 @@ export function createThrowables(context) {
     for (const enemy of context.enemies?.list || []) {
       if (!enemy.alive) continue;
       if (garrison && roster.get(enemy.hunt?.id)?.kind === "garrison") continue;
-      const head = aim.copy(enemy.pos).setY(enemy.pos.y + 1.5);
+      const head = aim.copy(enemy.pos).setY(enemy.pos.y + (enemy.hover || 0) + 1.5);
       const distance = head.distanceTo(origin);
       if (distance > tune.flashbang.radius || !clearTo(origin, head)) continue;
       const seconds = most + (least - most) * (distance / tune.flashbang.radius);
       enemy.blindUntil = Math.max(enemy.blindUntil || 0, now + seconds);
+      if (enemy.hang) context.enemies.rouse?.(enemy, own?.body || context.player);
     }
     const player = context.player;
     if (!player?.alive || !context.camera) return; // the headless arena has no player's eyes

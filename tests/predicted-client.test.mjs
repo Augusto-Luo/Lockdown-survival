@@ -35,7 +35,7 @@ test("what the reducer refuses is answered here, without a round trip", async ()
   const hub = createLocalTransport({ countdownMs: 0, lagMs: LAG });
   const me = predict(await hub.connect({ name: "Alpha" }));
   const started = Date.now();
-  const answer = await me.send({ type: "setSettings", matchMinutes: 30 });
+  const answer = await me.send({ type: "setSettings", killsPerLevel: 2 });
   assert.equal(answer.ok, false, "a player is not the admin");
   assert.ok(Date.now() - started < LAG, "no trip to the authority");
   assert.equal(me.pending, 0);

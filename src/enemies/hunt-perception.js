@@ -9,18 +9,23 @@ export function eyesClear(physics, actor, target) {
   return physics.lineOfSight(eye, otherEye);
 }
 
-export function needsDetail(context, unit) {
+// Near this page's own player, or on its screen: worth a fully animated body.
+export function worthDrawing(context, unit) {
   const { player, physics, camera } = context;
   if (unit.hunt.match.player && player.pos.distanceToSquared(unit.pos) <= 55 ** 2) return true;
-  // The host of a networked match fights in detail wherever a human is, not only around itself.
-  for (const body of unit.hunt.match.humans || []) {
-    if (body.alive && !body.absent && body.pos.distanceToSquared(unit.pos) <= 55 ** 2) return true;
-  }
   if (!camera?.isPerspectiveCamera) return false;
   projected.copy(unit.pos).y += 1.3;
   projected.project(camera);
   return projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) <= 1.1 && Math.abs(projected.y) <= 1.1 &&
     physics.lineOfSight(camera.position, unit.eye);
+}
+
+export function needsDetail(context, unit) {
+  // The host of a networked match fights in detail wherever a human is, not only around itself.
+  for (const body of unit.hunt.match.humans || []) {
+    if (body.alive && !body.absent && body.pos.distanceToSquared(unit.pos) <= 55 ** 2) return true;
+  }
+  return worthDrawing(context, unit);
 }
 
 function aimedAt(shot, target) {
@@ -30,11 +35,13 @@ function aimedAt(shot, target) {
 }
 
 const SIGHT_RAYS = 6;
+const HALL = -8; // metres: lower than this is down in the bunker, below the gate rooms
 const HEARD = 70, FELT = 110; // metres: gunfire a squad bot hears, and how far off it can still find whoever hit it
 
 export function chooseTarget(enemy, context, order) {
   if ((context.time?.t ?? enemy.hunt.match.rules.state.time) < (enemy.blindUntil || 0)) return null;
-  const { match, id, target, companion } = enemy.hunt;
+  const { match, id, target } = enemy.hunt;
+  const leader = enemy.hunter ? enemy.hunt.leader : null; // the human it looks after, if any
   // The far watch a hit switched on (enemies.js `alarm`) lasts while the shooter stays in sight,
   // then the squad goes back to its short one.
   const alarm = enemy.alarm;
@@ -48,13 +55,13 @@ export function chooseTarget(enemy, context, order) {
     }
   }
   const candidates = [];
+  const dim = match.rules.state.blackout && enemy.archetype !== "boss" ? match.config.blackout?.sight : 0;
   for (const other of match.roster.list) {
     const body = other.body;
     if (!body?.alive || body.absent || !canHit(match, id, other.id)) continue;
+    // A human's squadmates leave what hangs asleep alone: whether to wake it is the human's call.
+    if (leader && body.hang?.asleep) continue;
     if (enemy.squadId === "lair" && body.pos.y > enemy.hunt.anchor.y + 1) continue;
-    if (enemy.hunter && match.config.teams.find(team => team.id === enemy.hunter.team)?.opening === "loot" &&
-        match.rules.state.time < 600 && body.squadId?.startsWith("elite-") &&
-        !match.roster.members(enemy.hunter.team).some(member => body.hunt?.target === member.body)) continue;
     // The scout does not open on the Boss squad; it joins in once a squadmate is in that fight.
     if (enemy.hunter?.archetype === "vulture" && body.squadId === "lair" && body.hunt.target !== enemy &&
         !match.roster.members(enemy.hunter.team).some(member => member.body !== enemy && member.body.hunt?.target === body)) continue;
@@ -65,11 +72,15 @@ export function chooseTarget(enemy, context, order) {
     const clock = match.rules.state.time;
     const felt = enemy.hunter && (enemy.hunt.hurtBy === body && clock - (enemy.hunt.hurtAt ?? -9) < 4 ||
       enemy.hunt.toldBy === body && clock - (enemy.hunt.toldAt ?? -9) < 3);
-    const loud = enemy.hunter && dist < HEARD ** 2 && clock - ((body === match.player ? match.shot?.time : body.hunt?.firedAt) ?? -9) < 1.5;
+    const quiet = clock - ((body === match.player ? match.shot?.time : body.hunt?.firedAt) ?? -9); // seconds since it fired
+    const loud = enemy.hunter && dist < HEARD ** 2 && quiet < 1.5;
     if (dist > (felt ? Math.max(enemy.sightRange, FELT) : loud ? Math.max(enemy.sightRange, HEARD) : enemy.sightRange) ** 2) continue;
+    // In the bunker without power everybody but the Boss sees less far, unless what is out there
+    // carries a light or has just fired (config.blackout).
+    if (dim && body.pos.y < HALL && !body.torch && !felt && quiet >= match.config.blackout.loud && dist > (enemy.sightRange * dim) ** 2) continue;
     const dx = body.pos.x - enemy.pos.x, dz = body.pos.z - enemy.pos.z;
-    const aiming = companion && match.shot && match.rules.state.time - match.shot.time < 3 && aimedAt(match.shot, body);
-    const threatening = body.hunt?.target === (companion ? match.player : enemy) || enemy.alarm?.by === body;
+    const aiming = leader && leader.body === match.player && match.shot && match.rules.state.time - match.shot.time < 3 && aimedAt(match.shot, body);
+    const threatening = body.hunt?.target === (leader ? leader.body : enemy) || enemy.alarm?.by === body;
     if (!aiming && !threatening && !felt && !loud && body !== target && body !== order && dist > enemy.hearRadius ** 2 &&
         dx * Math.sin(enemy.yaw) + dz * Math.cos(enemy.yaw) < -0.17 * Math.hypot(dx, dz)) continue;
     let score = dist * (body === target ? 0.72 : 1);
@@ -77,7 +88,7 @@ export function chooseTarget(enemy, context, order) {
     // Against the garrison a squad focuses fire: what a squadmate is already shooting comes first.
     // For the player's bots that counts less than what threatens the player or what they shoot at.
     if (enemy.hunter && !body.hunter && match.roster.members(enemy.hunter.team).some(member =>
-      member.body !== enemy && member.body.alive && member.body.hunt?.target === body)) score *= companion ? 0.6 : 0.35;
+      member.body !== enemy && member.body.alive && member.body.hunt?.target === body)) score *= leader ? 0.6 : 0.35;
     if (body.squadRole === "leader" && enemy.hunt.plan === "hunt") score *= 0.08;
     if (!match.rules.isUp(other.id)) score += 100000;
     candidates.push({ body, score });
@@ -175,7 +186,7 @@ function reloadHunter(enemy, now) {
   const { hunt, issuedWeapon, pair } = enemy;
   if (pair) pair[enemy.weaponId].used = 0;
   hunt.magRounds = hunt.rounds = 0;
-  enemy.reloadDuration = issuedWeapon.reloadT * (1 + hunt.match.rules.perkValue(hunt.id, "handling"));
+  enemy.reloadDuration = issuedWeapon.reloadT;
   enemy.reloadLeft = enemy.reloadDuration;
   hunt.shotAt = Math.max(hunt.shotAt, now + enemy.reloadDuration);
 }
@@ -239,7 +250,7 @@ export function updateVolley(enemy, context, now) {
   hunt.winding = false;
   // Offscreen volleys include time under cover between exposures.
   const interval = hunt.distant
-    ? (enemy.hunter ? 7 + rng() * 8 : 17 + rng() * 15)
+    ? (enemy.hunter ? (target.squadId === "lair" ? 4 + rng() * 4.5 : machine ? 6 + rng() * 7 : 7 + rng() * 8) : 17 + rng() * 15)
     : (pve ? pve.pause + rng() * 0.22 : (([base, spread]) => base + rng() * spread)(enemy.hunter ? DUEL_PAUSE[weapon] || DUEL_PAUSE.m77 : GUARD_PAUSE));
   // Carry the remaining fraction of a frame between rounds, not a long stall.
   if (pinning && fired && hunt.rounds) {

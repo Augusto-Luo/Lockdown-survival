@@ -9,7 +9,7 @@ import { BOUNTY } from "./bounty-config.js";
 import { itemDef } from "../raid/items.js";
 
 export const MODES = [
-  { id: "bounty", name: "赏金撤离", line: "3V3 · 精英 → 密钥 → Boss → 撤离", code: "BOUNTY EXTRACTION" },
+  { id: "bounty", name: "赏金撤离", line: "3V3 · 限时猎杀", code: "BOUNTY EXTRACTION" },
   { id: "skirmish", name: "3v3 对抗", line: "3V3 · 武器升级制 · 无 AI 守军", code: "SQUAD ARMS RACE" },
 ];
 

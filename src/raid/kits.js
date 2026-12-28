@@ -18,7 +18,7 @@ export const KITS = [
     primary: "magnum",
     armor: "vest_2",
     supplies: [{ id: "bandage", qty: 1 }, { id: "ammo_heavy", qty: 28 }, { id: "armor_kit", qty: 1 }, { id: "flashbang", qty: 2 }],
-    description: "T1 MAGNUM 重型手枪、战术护甲、28 发重型弹、修甲包和两颗闪光弹。最耐打，出枪最快，冲据点、守撤离点。",
+    description: "T1 MAGNUM 重型手枪、战术护甲、28 发重型弹、修甲包和两颗闪光弹。最耐打，出枪最快，适合冲在前面。",
   },
   {
     id: "recon",

@@ -5,7 +5,10 @@ import { itemDef } from "../raid/items.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { GARRISON } from "../match/teams.js";
 import { zoneAt } from "../world/region-query.js";
+import { titleDef } from "../match/bounty-config.js";
 import { applyEnemyDifficulty } from "./difficulty.js";
+import { fitShield } from "./shield.js";
+import { hangUp } from "./hanging.js";
 
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -148,14 +151,24 @@ export function deployHunt(context, match, teams, register) {
       enemy.pursuitRange = Math.min(enemy.pursuitRange, 45);
     }
     if (options.squadId?.startsWith("elite-")) {
+      // Everything about one Mini-Boss speaks one colour: its own lamps and its guards' (human-shells.js).
+      const title = titleDef(sites.elites.find(site => site.id === options.squadId)?.title, config);
+      enemy.lamp = title?.colour ?? null;
+      if (options.squadRole === "leader") {
+        const { health, shield } = config.elites.leader;
+        enemy.title = title?.name || null;
+        enemy.hp = enemy.maxHp = Math.round(enemy.maxHp * health);
+        fitShield(enemy, Math.round((enemy.difficulty.shield || 0) * shield));
+      }
       enemy.sightRange *= config.elites.watch;
       enemy.reply = config.elites.reply; // src/enemies/enemies.js `alarm`
     }
     enemy.watch = enemy.sightRange;
     enemy.weaponId = enemy.difficulty.weapon;
     enemy.setWeapon?.(enemy.weaponId);
-    register(roster.add({ id, team: GARRISON, kind: GARRISON, name: enemy.difficulty.label, archetype: profile, body: enemy }));
+    register(roster.add({ id, team: GARRISON, kind: GARRISON, name: enemy.title || enemy.difficulty.label, archetype: profile, body: enemy }));
     Object.assign(enemy.hunt, { anchor, leash });
+    if (config.hanging) hangUp(enemy, id, physics, config.hanging);
   }
 
   // `level`: the squad keeps within that many metres of the centre's height (a raised stronghold).

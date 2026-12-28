@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  Color,
   Group,
   Matrix4,
   Mesh,
@@ -220,6 +221,11 @@ const SHAFT_ACROSS = [-SHAFT_AXIS[1], SHAFT_AXIS[0]]; // from the first flight t
 const LANDING_GATE = { centre: [-29.126, -3.892], toCentreWall: 2.4, toOuterWall: 1.27, minY: -3.95, maxY: -0.45, terminal: 1.6, landingY: -3.6 };
 // The top of each east shaft's first flight: the street door (UG01; the others are GATE_STEP on).
 const STREET_DOOR = [-30.5, 11.8];
+// The injection post of each entrance (赏金撤离, src/match/bounty-rules.js), on open ground five
+// metres or so off its door and out of everyone's way: UG01's (the east ones are GATE_STEP apart)
+// and the two west ones, out on the terrace.
+const STREET_POST = [-25.2, 13.2];
+const TERRACE_POSTS = { WG02: [-106.4, -3.2], WG03: [-115.6, -39.9] };
 // The four west doors (WG01-04), side by side in the cliff of the sunken terrace (W2), facing west
 // at terrace level: the gate is not sunk, it shuts the opening itself, in the middle of the cliff
 // wall, and the terminal stands on the paving in front. `centre` is the middle of the opening on the
@@ -344,7 +350,7 @@ export function createCampusRaidPoints(query) {
   // Every way up out of the bunker. `door` is the ground just outside (the street at the top of an
   // east shaft, the terrace in front of a west door); `inside` is where a carrier coming up from the
   // hall has left the hall behind: the gate terminal, on the -1 landing in the east and on the
-  // terrace paving in the west, in front of the gate either way.
+  // terrace paving in the west, in front of the gate either way. `post`: where its injection post stands.
   const shafts = [
     ...east.map((gate) => {
       const n = Number(gate.id.slice(-1)) - 1;
@@ -352,11 +358,15 @@ export function createCampusRaidPoints(query) {
         id: gate.id, side: "east", gate: gate.id, inside: gate.pos,
         door: chooseOpen(STREET_DOOR[0] + n * GATE_STEP[0], STREET_DOOR[1] + n * GATE_STEP[1], 1.5) ||
           new Vector3(STREET_DOOR[0] + n * GATE_STEP[0], 0.4, STREET_DOOR[1] + n * GATE_STEP[1]),
+        post: chooseOpen(STREET_POST[0] + n * GATE_STEP[0], STREET_POST[1] + n * GATE_STEP[1], 1.5) ||
+          new Vector3(STREET_POST[0] + n * GATE_STEP[0], 0.46, STREET_POST[1] + n * GATE_STEP[1]),
       };
     }),
     ...west.map((gate) => {
       const [x, z] = WEST_DOORS[Number(gate.id.slice(-1)) - 1].out;
-      return { id: gate.id, side: "west", gate: gate.id, inside: gate.pos, door: chooseOpen(x, z, -1.5) || new Vector3(x, -2.7, z) };
+      const post = TERRACE_POSTS[gate.id];
+      return { id: gate.id, side: "west", gate: gate.id, inside: gate.pos, door: chooseOpen(x, z, -1.5) || new Vector3(x, -2.7, z),
+        post: chooseOpen(post[0], post[1], -1.5) || new Vector3(post[0], -3, post[1]) };
     }),
   ];
   // Where the Boss squad can be placed: the floor of the rooms big enough to hold it (the cold store,
@@ -869,6 +879,39 @@ export async function createCampusLevel(context) {
   const shadowProxies = buildShadowProxies(root);
   context.scene.add(shadowProxies);
   stats.shadowProxies = shadowProxies.children.length;
+  // The hall without power (a hunt after the Boss's first death, src/raid/raid.js): its probe, its
+  // walls' share of it and its lamps go down to `power`, and the lamps turn to embers. The lamps'
+  // materials are shared with the surface, so this holds only while the camera is down there.
+  let power = 1, applied = 1, poweredOf = null;
+  const EMBER = new Color(0xff2412), LAMP_LEFT = 0.13;
+  function applyPower(level) {
+    if (level === applied) return;
+    applied = level;
+    if (!poweredOf) {
+      // first use: by now the weather pass and the probe have set their strengths
+      poweredOf = new Map();
+      root.traverse((mesh) => {
+        if (!mesh.isMesh || !/^play[hu]/.test(mesh.name)) return;
+        for (const material of [mesh.material].flat()) {
+          if (poweredOf.has(material)) continue;
+          const lamp = Boolean(material.emissive) && material.emissiveIntensity > 0 && material.emissive.getHex() !== 0;
+          poweredOf.set(material, {
+            lamp, env: material.envMapIntensity, glow: material.emissiveIntensity,
+            emissive: lamp ? material.emissive.clone() : null, colour: material.isMeshBasicMaterial ? material.color.clone() : null,
+          });
+        }
+      });
+    }
+    for (const [material, was] of poweredOf) {
+      if (was.env !== undefined) material.envMapIntensity = was.env * level;
+      if (was.colour) material.color.copy(was.colour).multiplyScalar(level);
+      if (!was.lamp) continue;
+      const out = 1 - level;
+      material.emissive.copy(was.emissive).lerp(EMBER, out);
+      material.emissiveIntensity = was.glow * level ** 2 + Math.min(LAMP_LEFT, was.glow) * out;
+    }
+    if (context.render?.power) context.render.power.hall = level;
+  }
   const FOOT_EYE = -8.4; // between the eye of a body in a gate room (-4) and at a rope's foot (-12)
   const visibility = { inHall: false, hall: true, surface: true };
   // 3v3 对抗 closes the world around an arena for a whole match (src/raid/skirmish-arena.js), with
@@ -924,6 +967,7 @@ export async function createCampusLevel(context) {
     const inHall = inShell || atFoot || (!showAll && sealed === "surface");
     const hall = showAll || sealed === "surface" || inShell || (sealed !== "hall" && atFoot);
     visibility.inHall = inHall;
+    applyPower(inHall ? power : 1);
     if (hall !== visibility.hall) {
       visibility.hall = hall;
       for (const mesh of hallMeshes) mesh.visible = hall;
@@ -1079,6 +1123,8 @@ export async function createCampusLevel(context) {
   console.info("[campus] level", stats);
   return {
     root,
+    // 0..1: how much of its light the bunker hall has. 1 is as built.
+    setHallPower(level) { power = Math.max(0.01, Math.min(1, level)); },
     mapConfig,
     ballisticData,
     arena: worldBounds,

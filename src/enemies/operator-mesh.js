@@ -5,6 +5,7 @@
 import { MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Sphere, Vector3 } from "../vendor/three-r180.js";
 import { TEAM_COLORS, SQUAD_ROLES } from "./bodies/operator-palette.js";
 import { ROBOT_SPECS, buildRobot } from "./bodies/robot-body.js";
+import { BOUNTY } from "../match/bounty-config.js";
 import { SURFACE, ShapeBuilder, paintSurface } from "./bodies/shape-builder.js";
 
 export { BONE_NAMES, FOREARM, REST, SHIN, THIGH, UPPER_ARM } from "./bodies/rig.js";
@@ -35,17 +36,21 @@ export function teamColor(team) {
 
 const bodyCache = new Map();
 
-export function buildRobotGeometry(id) {
-  if (!ROBOT_SPECS[id]) throw new Error(`Unknown robot grade: ${id}`);
-  if (!bodyCache.has(id)) {
+// A grade's body, built once and cached. `lamp` is a Mini-Boss's colour (BOUNTY.elites.titles): all
+// of the body's lamps and trim take it.
+export function buildRobotGeometry(id, lamp = null) {
+  const spec = ROBOT_SPECS[id];
+  if (!spec) throw new Error(`Unknown robot grade: ${id}`);
+  const key = lamp === null ? id : `${id}:${lamp}`;
+  if (!bodyCache.has(key)) {
     const builder = new ShapeBuilder(true);
-    buildRobot(builder, ROBOT_SPECS[id]);
+    buildRobot(builder, lamp === null ? spec : { ...spec, palette: { ...spec.palette, light: lamp, trim: lamp } });
     const geometry = builder.build();
     geometry.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.9);
     geometry.userData.style = id;
-    bodyCache.set(id, geometry);
+    bodyCache.set(key, geometry);
   }
-  return bodyCache.get(id);
+  return bodyCache.get(key);
 }
 
 // Third-person weapon silhouettes in view-model space: grip at the origin,
@@ -142,4 +147,5 @@ export function operatorDepthMaterial() {
 
 export function prewarmRobots() {
   for (const id of Object.keys(ROBOT_SPECS)) buildRobotGeometry(id);
+  for (const grade of ["elite", "guard"]) for (const { colour } of BOUNTY.elites.titles) buildRobotGeometry(grade, colour);
 }

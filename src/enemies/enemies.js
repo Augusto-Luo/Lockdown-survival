@@ -24,6 +24,7 @@ import { applySquadDetail } from "./bodies/squad-detail.js";
 import { createRobotThreats } from "./bodies/robot-threats.js";
 import { showcaseBodies } from "./bodies/showcase.js";
 import { createSquadTactics } from "./squad-tactics.js";
+import { rouse } from "./hanging.js";
 
 import { createQueryBudget } from "./tactical-navigation.js";
 import { resetPerception, observePlayer, queueSound, deliverSound } from "./perception.js";
@@ -345,6 +346,11 @@ async function createEnemies(context) {
         h.rally(T.pos, T.rallyRadius || ENEMY_TUNING.rallyRadius,
           Number.isFinite(T.evidenceAt) ? T.lastKnown : T.pos, T);
       },
+      // One of the hanging garrison is woken by `source`, and the ones around it with it (hanging.js).
+      rouse(T, source) {
+        const match = T.hunt?.match;
+        return match?.config.hanging && !T.remote ? rouse(T, source, t, match.config.hanging, match.rng) : 0;
+      },
       // A squad on a short watch (BOUNTY.elites.reply) answers a hit from beyond it. Everyone in
       // the squad learns where the shot came from and can see and shoot that far for a while; the
       // first thing they do with it is get behind something (drone.js `strained`).
@@ -607,12 +613,12 @@ async function createEnemies(context) {
           let N = t[j];
           if (!N.alive || N.absent || N === ignore) continue;
           let Q = N.pos.x - T.x,
-            K = N.pos.y + (N.type === "hound" ? 0.6 : 0) - T.y,
+            K = N.pos.y + (N.hang ? 1 + N.hover : N.type === "hound" ? 0.6 : 0) - T.y,
             ie = N.pos.z - T.z,
             F = Q * D.x + K * D.y + ie * D.z;
           F < -1.5 ||
             F > C + 1.5 ||
-            Q * Q + K * K + ie * ie - F * F > 1.7 ||
+            Q * Q + K * K + ie * ie - F * F > (N.hang ? 2.4 : 1.7) ||
             (G ||
               (G = {
                 dist: 1 / 0,
@@ -631,6 +637,7 @@ async function createEnemies(context) {
           if (human?.suit && enemy.rig.group.visible) applySquadDetail(human, quality, camera, enemy.pos);
         }
       },
+      rouse: (enemy, source) => h.rouse(enemy, source),
       aliveCount() {
         let T = 0;
         for (let D of t) D.alive && T++;
@@ -672,7 +679,11 @@ async function createEnemies(context) {
         h.pathBudget.beginFrame();
         h.coverBudget.beginFrame();
         squadTactics.update(T);
-        for (let C = t.length - 1; C >= 0; C--) if (!t[C].hunt?.standby) t[C]._update(T);
+        for (let C = t.length - 1; C >= 0; C--) {
+          // Nobody near: it stands still. One that is dead or on its way down goes on regardless.
+          const unit = t[C];
+          if (!unit.hunt?.standby || !unit.alive || (unit.hang && !unit.hang.asleep)) unit._update(T);
+        }
         threats?.clear();
         if (humanShells.length && context.camera) {
           threats ??= createRobotThreats(s, ENEMY_TUNING.poolHounds);
@@ -682,7 +693,7 @@ async function createEnemies(context) {
             // Distant rigs skip animation. Give them their new look even if
             // the pooled body's previous role was on a different team.
             if (enemy.hunt?.distant || enemy.hunt?.standby) syncHumanLook(human, enemy);
-            else if (!enemy.hunter && !enemy.passive) threats.add(human, context.camera, context.physics);
+            else if (!enemy.hunter && !enemy.passive && !enemy.hang) threats.add(human, context.camera, context.physics);
           }
         }
         (_(T), H(T));

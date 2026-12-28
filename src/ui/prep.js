@@ -12,7 +12,7 @@ import { itemDef, RARITY, TIER_NAMES } from "../raid/items.js";
 import { carriedLoad, weightEffects, WEIGHT } from "../raid/weight.js";
 import { CHARACTERS } from "../raid/characters.js";
 import { KITS, HOUND_SUPPLIES, kitDef, kitReserve } from "../raid/kits.js";
-import { BOUNTY, BOUNTY_NAMES } from "../match/bounty-config.js";
+import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
 import { ROOM, canEditBot, canMoveTo, humans, isAdmin, seatOf } from "../net/room.js";
@@ -215,7 +215,7 @@ export function createPrepUI(context, { session, menus }) {
         <div class="lb-fact-mode"><dt>模式</dt><dd>${modeLabel(state)}</dd></div>
         ${isSkirmish(state)
           ? `<div><dt>战场 · 赛制</dt><dd>${arenaDef(state.settings.arena).name} · ${SKIRMISH.ladder.length} 把武器 · 每级 ${state.settings.killsPerLevel} 杀</dd></div>`
-          : `<div><dt>对局时长</dt><dd class="ax-led">${mmss(state.settings.matchMinutes * 60)}</dd></div>`}
+          : ""}
         <div><dt>真人玩家</dt><dd class="ax-led">${people.length}<small> / ${ROOM.maxHumans}</small></dd></div>
         <div><dt>阵营</dt><dd>${state.settings.lockTeams ? "已锁定" : "自由换边"}</dd></div>
       </dl>
@@ -256,7 +256,7 @@ export function createPrepUI(context, { session, menus }) {
         operator: at ? `P${at.seat + 1}` : "—",
         teams: state.squads.map((squad) => squad.seats.filter((seat) => seat.player).length).join(":"),
         kit: `K${KIT_IDS.indexOf(kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state)).id) + 1}`,
-        brief: isSkirmish(state) ? `×${SKIRMISH.ladder.length}` : `${state.settings.matchMinutes}′`,
+        brief: isSkirmish(state) ? `×${SKIRMISH.ladder.length}` : "—",
       },
       mode: { id: mode.id, name: mode.name, short: isSkirmish(state) ? "对抗" : "赏金" },
       people,
@@ -321,12 +321,7 @@ export function createPrepUI(context, { session, menus }) {
         <div class="lb-seg" role="radiogroup" aria-label="每级击杀">
           ${ROOM.killsPerLevel.map((kills) => `<button role="radio" aria-checked="${kills === state.settings.killsPerLevel}" data-kills="${kills}"${off}><b class="ax-led">${kills}</b><span>击杀</span></button>`).join("")}
         </div>
-        <p class="lb-note">武器共 ${SKIRMISH.ladder.length} 把，小队每击杀 ${state.settings.killsPerLevel} 人全队换下一把，共需 ${killsToWin(state.settings.killsPerLevel)} 次击杀。一局最长 ${mmss(SKIRMISH.matchSeconds)}，上面的对局时长设置在这个模式里不生效。</p>`)}` : `
-      ${section("对局时长", "MATCH LENGTH", `
-        <div class="lb-seg" role="radiogroup" aria-label="对局时长">
-          ${ROOM.matchMinutes.map((minutes) => `<button role="radio" aria-checked="${minutes === state.settings.matchMinutes}" data-minutes="${minutes}"${off}><b class="ax-led">${minutes}</b><span>分钟</span></button>`).join("")}
-        </div>
-        <p class="lb-note">到时没有队伍带着赏金撤出，这一局记为流局。改动时长后所有人需要重新准备。</p>`)}`}
+        <p class="lb-note">武器共 ${SKIRMISH.ladder.length} 把，小队每击杀 ${state.settings.killsPerLevel} 人全队换下一把，共需 ${killsToWin(state.settings.killsPerLevel)} 次击杀。一局最长 ${mmss(SKIRMISH.matchSeconds)}。</p>`)}` : ""}
       ${section("阵营锁定", "TEAM LOCK", `
         <button class="lb-switch" role="switch" aria-checked="${state.settings.lockTeams}" data-lock${off}><i></i><b>${state.settings.lockTeams ? "已锁定" : "未锁定"}</b><span>${state.settings.lockTeams ? "只有管理员可以调度阵营" : "玩家可以自己换阵营"}</span></button>`)}
       ${section("玩家", `PLAYERS ${people.length}/${ROOM.maxHumans}`, `
@@ -419,7 +414,7 @@ export function createPrepUI(context, { session, menus }) {
         </dl>`)}
       ${section("随包携带", "SUPPLIES", `<div class="lb-chips">${supplies.map((entry) => `<span>${itemIcon(entry.id)}${itemDef(entry.id).name} ×${entry.qty}</span>`).join("")}</div>
         ${ladder ? "" : `<p class="lb-note">${kit.description}</p>`}`)}
-      ${ladder ? "" : `<p class="lb-note">装备包只有 T1–T2 武器和轻、中甲。T3–T4 武器和重甲要去高危区搜，或从精英小队身上拿；第二把枪只能在战区内拾取。</p>`}`;
+      ${ladder ? "" : `<p class="lb-note">装备包只有 T1–T2 武器和轻、中甲。T3–T4 武器、重甲和第二把枪只能在战区内拾取。</p>`}`;
   }
 
   function seatRow(state, squad, seat, index) {
@@ -471,11 +466,10 @@ export function createPrepUI(context, { session, menus }) {
         <h3><b>${squad.name}</b><span>${squad.callsign}</span>${squad === own ? "<em>你的阵营</em>" : ""}</h3>
         ${squad.seats.map((seat, index) => seatRow(state, squad, seat, index)).join("")}
       </section>`).join("")}
-      <p class="lb-note">空位由 AI 补齐。你可以调整自己阵营里 AI 的类型和装备包${admin ? "，管理员可以调整所有 AI" : ""}：点一下换成下一种，换类型时装备包跟着换成该类型的默认包。先锋冲在前面，哨兵隔着 25–45 米架枪，秃鹫边走边搜。</p>`;
+      <p class="lb-note">空位由 AI 补齐。你可以调整自己阵营里 AI 的类型和装备包${admin ? "，管理员可以调整所有 AI" : ""}：点一下换成下一种，换类型时装备包跟着换成该类型的默认包。先锋冲在前面，哨兵隔着 25–45 米架枪，秃鹫贴着侧翼打。</p>`;
   }
 
   function briefPanel(state) {
-    const { gate, elites, extraction, downed } = BOUNTY;
     if (isSkirmish(state)) {
       const brief = skirmishBrief(state.settings);
       return `
@@ -489,23 +483,10 @@ export function createPrepUI(context, { session, menus }) {
         <div class="draw"><b>平局</b><p>${mmss(SKIRMISH.matchSeconds)} 到时，双方武器等级和本级击杀都相同。</p></div>
       </div>
       <p class="lb-note">升级顺序：${brief.guns.map((gun) => gun.name).join(" → ")}。</p>
-      <p class="lb-note">战场：${brief.arenaName}（${brief.arenaLine}）。没有守军、精英、Boss、密钥、赏金和搜刮，也不开背包：装备包只决定护甲和补给，武器随小队等级发放。没有倒地和救援。不能伤害队友。</p>`;
+      <p class="lb-note">战场：${brief.arenaName}（${brief.arenaLine}）。没有守军、精英、Boss、赏金和搜刮，也不开背包：装备包只决定护甲和补给，武器随小队等级发放。没有倒地和救援。不能伤害队友。</p>`;
     }
-    return `
-      ${section("赏金撤离", "TWO SQUADS · ONE KEY · ONE BOUNTY", `
-        <ol class="lb-timeline" aria-label="一局的流程">
-          <li><b>插入</b><span>两支三人队从相距最远的两处进场</span></li>
-          <li><b>夺钥</b><span>${elites.zones.length} 处精英据点里有 ${elites.keys} 把${BOUNTY_NAMES.key}，每处还掉一种全队特性。这一段没有任何播报</span></li>
-          <li><b>开闸</b><span>把密钥插进任一地堡终端，${gate.openSeconds} 秒后所有入口同时打开，全图警报</span></li>
-          <li><b>地下</b><span>击杀地下掩体的 Boss 掉${BOUNTY_NAMES.boss}，持有者每 ${BOUNTY.bounty.revealEvery} 秒在地图上现形</span></li>
-          <li class="hot"><b>撤离</b><span>带着赏金从任意一个地堡出口冲回地面，在本队的地面撤离点站满 ${extraction.seconds} 秒。对面看不到你的撤离点</span></li>
-        </ol>`)}
-      <div class="lb-stakes">
-        <div class="pos"><b>获胜</b><p>你或队友带着赏金撤出。先撤出的阵营获胜，对局立刻结束。</p></div>
-        <div class="neg"><b>失败</b><p>对面先撤出，或你阵亡。倒地后 ${downed.bleedSeconds} 秒内队友可以救你，每局只有一次。</p></div>
-        <div class="draw"><b>流局</b><p>${mmss(state.settings.matchMinutes * 60)} 到时没有队伍带着赏金撤出，不分胜负。</p></div>
-      </div>
-      <p class="lb-note">守军对两个阵营都开火。不存档：代号、干员和装备包只在这次打开页面时有效。</p>`;
+    // A hunt is not explained, here or anywhere: working it out is the game.
+    return section("赏金撤离", "BOUNTY EXTRACTION", `<p class="lb-hunt">${HUNT_LINE}</p>`);
   }
 
   // The identity panel owns the explicit logout action.
@@ -610,7 +591,7 @@ export function createPrepUI(context, { session, menus }) {
       const def = MODES.find((entry) => entry.id === mode) || MODES[0];
       const facts = mode === "skirmish"
         ? [arenaDef(state.settings.arena).name, `${SKIRMISH.ladder.length} 把武器`, `每级 ${state.settings.killsPerLevel} 杀`]
-        : [mmss(state.settings.matchMinutes * 60), "夺钥开闸", "击杀 Boss", "先撤出者胜"];
+        : [];
       cues.cue("mode");
       shift.play({ ...def, facts }, () => dress(mode));
     }
@@ -689,7 +670,7 @@ export function createPrepUI(context, { session, menus }) {
     cues.cue("click"); // what comes of it may say more
     const state = room(), player = me();
     if (!state || !player) return;
-    const { nav, kit, runner, move, place, botType, botKit, minutes, kick, seat, act: what, mode, arena, kills } = button.dataset;
+    const { nav, kit, runner, move, place, botType, botKit, kick, seat, act: what, mode, arena, kills } = button.dataset;
     const seatAt = (value) => {
       const [squad, index] = value.split(":");
       const entry = state.squads.find((item) => item.id === squad)?.seats[Number(index)];
@@ -704,7 +685,6 @@ export function createPrepUI(context, { session, menus }) {
       if (runner !== player.character) cues.cue("pick");
       act({ type: "setLoadout", character: runner });
     }
-    else if (minutes) act({ type: "setSettings", matchMinutes: Number(minutes) });
     else if (mode) act({ type: "setSettings", mode });
     else if (arena) act({ type: "setSettings", arena });
     else if (kills) act({ type: "setSettings", killsPerLevel: Number(kills) });

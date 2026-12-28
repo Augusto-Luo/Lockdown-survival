@@ -97,8 +97,7 @@
 
 /* =====================================================================  contract  */
 .bh-contract { position: absolute; right: var(--gr); top: calc(14px + var(--sat)); display: grid; gap: 3px; width: min(300px, 30vw); }
-.bh-row,
-.bh-bounties li {
+.bh-row {
   display: grid;
   align-items: center;
   gap: 8px;
@@ -111,23 +110,32 @@
 .bh-row { grid-template-columns: auto minmax(0, 1fr); }
 .bh-row em { padding: 2px 5px; background: var(--axh-own); color: var(--ax-ink); font: normal 700 10px/1.2 var(--ax-cjk); letter-spacing: 0.06em; text-shadow: none; }
 .bh-goal { margin: 0; font: 600 12px/1.4 var(--ax-cjk); letter-spacing: 0.02em; color: #fff; text-wrap: pretty; }
-.bh-bounties { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.bh-bounties li { grid-template-columns: 8px auto minmax(0, 1fr); font: 400 11px/1.4 var(--ax-cjk); color: var(--ax-soft); }
-.bh-bounties i { width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--ax-text); }
-.bh-bounties b { font-weight: 700; letter-spacing: 0.04em; color: #fff; white-space: nowrap; }
-.bh-bounties span { min-width: 0; justify-self: end; text-align: right; font-variant-numeric: tabular-nums; }
-.bh-bounties li[data-tone="own"] i { background: var(--ax-accent); box-shadow: none; }
-.bh-bounties li[data-tone="own"] span { font-weight: 700; color: var(--ax-accent); }
-.bh-bounties li[data-tone="free"] i { background: var(--ax-paper); box-shadow: none; }
-.bh-bounties li[data-tone="free"] span { font-weight: 700; color: #fff; }
-.bh-bounties li[data-tone="hot"] i { background: var(--ax-danger); box-shadow: none; }
-.bh-bounties li[data-tone="hot"] span { padding: 0 6px; background: var(--ax-danger); font-weight: 700; color: var(--ax-ink); text-shadow: none; }
-.bh-bounties li[data-tone="done"] { color: var(--ax-muted); }
-.bh-bounties li[data-tone="done"] i { background: var(--ax-muted); box-shadow: none; }
-.bh-bounties li[data-tone="done"] b { font-weight: 400; color: var(--ax-soft); text-decoration: line-through; }
-.bh-perks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 2px; }
-.bh-perks:empty { display: none; }
-.bh-perks span { padding: 3px 6px; background: var(--axh-veil); box-shadow: inset 0 0 0 1px var(--ax-accent); color: var(--ax-accent); font: 700 10px/1.2 var(--ax-cjk); letter-spacing: 0.06em; }
+/* a hunt's signs: three diamonds in halves, and what is in the player's hands. No names on any of it. */
+.bh-signs { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 34px; padding: 4px 6px 0 0; }
+.bh-signs[hidden] { display: none; }
+.bh-permit { line-height: 0; filter: drop-shadow(0 1px 2px rgba(11, 12, 13, 0.7)); }
+.bh-permit svg { width: 84px; height: 28px; overflow: visible; }
+.bh-permit path { fill: rgba(11, 12, 13, 0.42); stroke: rgba(236, 236, 232, 0.5); stroke-width: 1.2; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; transition: fill 0.35s, stroke 0.35s; }
+.bh-permit path.on { fill: #fff; stroke: #fff; }
+.bh-permit path.fresh { animation: bh-facet 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.bh-permit.open path { fill: var(--ax-accent); stroke: var(--ax-accent); }
+.bh-permit.open { animation: bh-open 1.6s ease-out 1; }
+.bh-held { display: flex; gap: 8px; line-height: 0; }
+.bh-held i { display: block; width: 26px; height: 26px; filter: drop-shadow(0 0 6px currentColor); }
+.bh-held svg { width: 100%; height: 100%; }
+.bh-held path { fill: currentColor; }
+.bh-held .line { fill: none; stroke: var(--ax-ink); stroke-width: 1.1; }
+.bh-held i[data-beats="1"] { animation: bh-beat-1 2.4s linear infinite; }
+.bh-held i[data-beats="2"] { animation: bh-beat-2 2.4s linear infinite; }
+.bh-held i[data-beats="3"] { animation: bh-beat-3 2.4s linear infinite; }
+@keyframes bh-facet { 0% { transform: scale(2.1); fill: var(--ax-accent); } 100% { transform: none; } }
+@keyframes bh-open { 0%, 40% { filter: drop-shadow(0 0 14px var(--ax-accent)); } 100% { filter: drop-shadow(0 1px 2px rgba(11, 12, 13, 0.7)); } }
+@keyframes bh-beat-1 { 0% { opacity: 1; } 12%, 98% { opacity: 0.55; } 100% { opacity: 1; } }
+@keyframes bh-beat-2 { 0%, 14% { opacity: 1; } 10%, 26%, 98% { opacity: 0.55; } 100% { opacity: 1; } }
+@keyframes bh-beat-3 { 0%, 14%, 28% { opacity: 1; } 10%, 24%, 40%, 98% { opacity: 0.55; } 100% { opacity: 1; } }
+.bh-clock.gain { animation: bh-gain 2.2s ease-out; }
+@keyframes bh-gain { 0%, 22% { background: var(--gain); box-shadow: 0 0 24px var(--gain); } 100% { box-shadow: inset 0 0 0 1.5px var(--ax-text); } }
+@media (prefers-reduced-motion: reduce) { .bh-permit path.fresh, .bh-permit.open, .bh-held i, .bh-clock.gain { animation: none; } }
 
 /* =====================================================================  squadmates  */
 .bh-mates { position: absolute; left: var(--gl); bottom: calc(104px + var(--sab)); display: grid; gap: 11px; width: 170px; }
@@ -800,7 +808,6 @@
 .bh-gate[data-tone="ready"] b { color: var(--ax-accent); }
 .bh-gate[data-tone="ready"] .bh-gate-bar i { background: var(--ax-accent); }
 .bh-big footer .sk { display: none; }
-.bh-big[data-mode="skirmish"] footer span:not(.sk, .all) { display: none; }
 .bh-big[data-mode="skirmish"] footer .sk { display: inline-flex; }
 .bh-big footer .k-arena { background: none; box-shadow: inset 0 0 0 2px var(--ax-accent); }
 /* the verdict of a skirmish is a match won, not a contract closed (ui/menus.js setDebrief) */

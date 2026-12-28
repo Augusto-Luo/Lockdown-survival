@@ -144,8 +144,9 @@ test("the bounty config names real kits, profiles and zones, and the strongholds
   assert.ok(BOUNTY.archetypes[BOUNTY.mateDefault]);
   const { elites } = BOUNTY;
   assert.ok(elites.zones.length === 3 && elites.zones.every((code) => BOUNTY.zoneTiers[code] === 2 && code !== BOUNTY.lairZone));
-  assert.ok(elites.keys >= 1 && elites.keys < elites.zones.length, "some stronghold has no key");
-  assert.ok(Object.keys(BOUNTY.perks).length >= elites.zones.length, "a different perk per stronghold");
+  assert.equal(new Set(elites.titles.map((title) => title.beats)).size, elites.zones.length, "a Mini-Boss per stronghold, each with its own beats");
+  const { clock } = BOUNTY;
+  assert.equal(clock.startSeconds + elites.zones.length * clock.injectSeconds, clock.maxSeconds, "every time core counts in full");
   assert.equal(BOUNTY.zoneTiers[BOUNTY.lairZone], 2);
   for (const role of [...BOUNTY.garrison.bossSquad, ...BOUNTY.garrison.eliteSquad, ...BOUNTY.garrison.patrolMix.map(([id]) => id)])
     assert.ok(ENEMY_DIFFICULTY[role], role);

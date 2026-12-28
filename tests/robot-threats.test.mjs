@@ -54,7 +54,7 @@ test("a deployed garrison unit retains alerts with a hunt plan, until occluded, 
   ctx.camera = cameraAtVisor();
   ctx.player.pos.set(0, 0, 10);
   ctx.player.eye.copy(ctx.camera.position);
-  const config = { ...BOUNTY, garrison: { ...BOUNTY.garrison, patrols: 0, bossSquad: ["boss"] } };
+  const config = { ...BOUNTY, hanging: null, garrison: { ...BOUNTY.garrison, patrols: 0, bossSquad: ["boss"] } };
   const teams = [{ id: "alpha", start: { pos: ctx.player.pos, yaw: 0 }, members: [{ id: "player", slot: "player" }] }];
   const sites = { lair: { pos: v(), zone: "UG" }, elites: [], gates: [], extractions: [] };
   const match = startMatch(ctx, { teams, sites }, config);

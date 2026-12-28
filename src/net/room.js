@@ -7,7 +7,7 @@
 //   player    { id, name, role: "admin" | "player", character, kit, ready }
 //   squad     { id, name, callsign, opening, seats: [seat, seat, seat] }
 //   seat      { player: id | null, bot: { archetype, kit } }   the bot plays the seat while it is empty
-//   settings  { matchMinutes, lockTeams, mode, arena, killsPerLevel }
+//   settings  { lockTeams, mode, arena, killsPerLevel }
 //             mode "bounty" (赏金撤离) or "skirmish" (3v3 对抗: a shared weapon ladder in one arena, src/match/skirmish-config.js);
 //             arena and killsPerLevel are the skirmish's, kept while the room plays bounty
 //
@@ -21,7 +21,7 @@
 //   join { name, role?, character?, kit? }   leave   setLoadout { character?, kit? }   setReady { ready }
 //   move { squad, seat }                       your own seat
 //   setBot { squad, seat, archetype?, kit? }   an admin, or a human in that squad
-//   assign { player, squad, seat }   setSettings { matchMinutes?, lockTeams?, mode?, arena?, killsPerLevel? }   kick { player }   start   (admin)
+//   assign { player, squad, seat }   setSettings { lockTeams?, mode?, arena?, killsPerLevel? }   kick { player }   start   (admin)
 //   endMatch
 //   launch { arm, seed? }                      the transport's own, never a client's (it carries no `by`)
 // The moment every human is ready (bots always are) the room starts counting down: phase
@@ -44,15 +44,14 @@ export const ROOM = {
   nameMax: 12, // characters, not bytes: 12 CJK characters fit as well as 12 letters
   // The bot each seat falls back to, by the slot BOUNTY.teams names for it.
   seatBot: { player: "sentinel", mate: BOUNTY.mateDefault },
-  matchMinutes: [15, 20, 25],
   countdownSeconds: 3, // from everyone ready to the launch; a ready taken back in that time calls it off
   modes: MODES.map((mode) => mode.id),
   arenas: Object.keys(SKIRMISH.arenas),
   killsPerLevel: SKIRMISH.killsOptions,
-  settings: { matchMinutes: BOUNTY.matchSeconds / 60, lockTeams: false, mode: MODES[0].id, arena: SKIRMISH.arenaDefault, killsPerLevel: SKIRMISH.killsPerLevel },
+  settings: { lockTeams: false, mode: MODES[0].id, arena: SKIRMISH.arenaDefault, killsPerLevel: SKIRMISH.killsPerLevel },
 };
 // Settings that change what match everyone readied for: changing one takes every ready back.
-const MATCH_SETTINGS = ["matchMinutes", "mode", "arena", "killsPerLevel"];
+const MATCH_SETTINGS = ["mode", "arena", "killsPerLevel"];
 
 export const ROOM_ERRORS = {
   nameEmpty: "请输入代号",
@@ -290,10 +289,6 @@ export function applyAction(current, action) {
       if (locked) return fail(current, ROOM_ERRORS.inMatch);
       if (!admin) return fail(current, ROOM_ERRORS.notAdmin);
       const next = { ...room.settings };
-      if (action.matchMinutes !== undefined) {
-        if (!ROOM.matchMinutes.includes(action.matchMinutes)) return fail(current, ROOM_ERRORS.badSetting);
-        next.matchMinutes = action.matchMinutes;
-      }
       if (action.lockTeams !== undefined) next.lockTeams = Boolean(action.lockTeams);
       for (const [key, allowed] of [["mode", ROOM.modes], ["arena", ROOM.arenas], ["killsPerLevel", ROOM.killsPerLevel]]) {
         if (action[key] === undefined) continue;
@@ -302,7 +297,7 @@ export function applyAction(current, action) {
       }
       const changed = Object.keys(next).filter((key) => next[key] !== room.settings[key]);
       if (!changed.length) return { ok: true, room: current };
-      // Nobody is launched into a raid whose length, mode or arena changed after they readied.
+      // Nobody is launched into a raid whose mode or arena changed after they readied.
       if (changed.some((key) => MATCH_SETTINGS.includes(key))) unready(room, ...room.order);
       room.settings = next;
       break;

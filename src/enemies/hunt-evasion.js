@@ -37,7 +37,7 @@ export function combatBound(enemy, target, band) {
           physics.nav.clearLine && !physics.nav.clearLine(enemy.pos, pos) ||
           (match.arena ? !match.arena.contains(pos) :
           behindGates(match.sites.gates, pos) && match.rules.state.gate.state !== "open" &&
-          !(hunt.companion && behindGates(match.sites.gates, match.player?.pos)))) continue;
+          !(hunt.leader && behindGates(match.sites.gates, hunt.leader.body.pos)))) continue;
       if (mates.some(({ body }) => body.alive && (body.pos.distanceToSquared(pos) < 2.25 ||
         body.hunt?.destination?.distanceToSquared(pos) < 2.25))) continue;
       head.copy(pos).y += 1.4;

@@ -42,6 +42,7 @@ import {
 } from "./synthesis.js";
 import { ENEMY_SOUNDS } from "./enemy-sounds.js";
 import { IMPACT_SOUNDS } from "./impact-sounds.js";
+import { HUNT_SOUNDS } from "./hunt-sounds.js";
 import { COMBAT_SOUND_GENERATORS, COMBAT_SOUND_LIBRARY } from "./combat-sounds.js";
 import { Q8, eC } from "./music.js";
 import {
@@ -622,6 +623,8 @@ Object.assign(Go, Object.fromEntries(Object.entries(COMBAT_SOUND_LIBRARY).map(([
   ...definition,
   gen: COMBAT_SOUND_GENERATORS[id],
 }])));
+
+Object.assign(Go, HUNT_SOUNDS);
 
 var i_ = {
   step: "step_concrete",

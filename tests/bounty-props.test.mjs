@@ -2,7 +2,7 @@
 // open ones do not, and only our own way out is drawn.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Scene, Vector3 } from "../src/vendor/three-r180.js";
+import { Box3, Scene, Vector3 } from "../src/vendor/three-r180.js";
 import { createBountyProps } from "../src/raid/bounty-props.js";
 
 const v = (x, y, z) => new Vector3(x, y, z);
@@ -24,7 +24,7 @@ const sites = {
     { id: "exit-hounds", team: "hounds", pos: v(-80, -13.6, -20), radius: 3.6 },
   ],
 };
-const state = (gate) => ({ gate: { state: gate, left: 0 }, bounties: [], extracting: new Map() });
+const state = (gate, extra = {}) => ({ gate: { state: gate, left: 0 }, bounties: [], cores: [], extracting: new Map(), ...extra });
 
 test("shut gates put bullet-stopping bodies across every door frame and take them away when they open", () => {
   const physics = world(), props = createBountyProps(new Scene());
@@ -61,18 +61,43 @@ test("a new match seals the gates again and a reset leaves nothing behind", () =
   assert.equal(props.root.children.length, 0);
 });
 
-test("only our own way out and the things our team knows about are drawn", () => {
+test("our way out shows only once earned and from close by; theirs never", () => {
   const props = createBountyProps(new Scene());
   props.begin(sites, { team: "alpha", physics: world() });
-  const near = (pos) => props.root.children.filter((child) => child.position.distanceTo(pos) < 0.01).length;
-  assert.equal(near(sites.extractions[0].pos), 1);
-  assert.equal(near(sites.extractions[1].pos), 0);
+  const at = (pos) => props.root.children.filter((child) => child.position.distanceTo(pos) < 0.01);
+  const [exit] = at(sites.extractions[0].pos);
+  assert.equal(at(sites.extractions[1].pos).length, 0);
+  const show = (extraction, away) => {
+    props.update(0.1, state("open"), { items: [], extraction }, { eye: sites.extractions[0].pos.clone().add(v(away, 0, 0)) });
+    return exit.visible;
+  };
+  assert.equal(show(null, 3), false, "not earned: nothing there");
+  assert.equal(show(sites.extractions[0], 40), false, "too far");
+  assert.equal(show(sites.extractions[0], 3), true);
+});
+
+test("a time core our team knows about is drawn in its colour until it is gone, and nothing reaches into the sky", () => {
+  const props = createBountyProps(new Scene());
+  props.begin(sites, { team: "alpha", physics: world() });
   const before = props.root.children.length;
-  const key = { id: "key-elite-N1", kind: "key", perk: null, pos: { x: 5, y: 0.4, z: -140 } };
-  props.update(0.1, state("sealed"), { items: [key] });
+  const core = { id: "core-elite-N1", title: "tide", pos: { x: 5, y: 0.4, z: -140 } };
+  props.update(0.1, state("sealed"), { items: [core] });
   assert.equal(props.root.children.length, before + 1);
   const token = props.root.children.at(-1);
   assert.equal(token.visible, true);
   props.update(0.1, state("sealed"), { items: [] });
-  assert.equal(token.visible, false, "a key our team no longer knows about is not shown");
+  assert.equal(token.visible, false);
+  const box = new Box3();
+  for (const child of props.root.children) assert.ok(box.setFromObject(child).max.y - child.position.y < 4, "no beams");
+});
+
+test("an injection post fills one slot per core that went in, on every post", () => {
+  const props = createBountyProps(new Scene());
+  props.begin({ ...sites, elites: [{ id: "a" }, { id: "b" }, { id: "c" }], injectors: [{ id: "p1", pos: v(0, 0, 0) }, { id: "p2", pos: v(30, 0, 0) }], echoes: [{ id: "e1", pos: v(9, 0, 9) }] }, { team: "alpha", physics: world() });
+  const lit = () => { const colours = []; props.root.traverse((o) => { if (o.isMesh && o.material.color?.getHex() === 0xffb03a) colours.push(o); }); return colours.length; };
+  const none = lit();
+  props.answer("p1", 0xffb03a);
+  props.sweep("e1", Math.PI / 2, { seconds: 2, beats: [0.5] });
+  for (let i = 0; i < 40; i++) props.update(0.1, state("sealed", { cores: [{ id: "x", state: "used", title: "matin" }, { id: "y", state: "held", title: "tide" }] }), { items: [], echoes: [{ id: "e1", read: true }] });
+  assert.equal(lit() - none >= 8, true, "four faces of one slot on both posts");
 });

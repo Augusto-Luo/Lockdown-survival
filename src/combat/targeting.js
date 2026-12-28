@@ -88,7 +88,7 @@ export function enemyShotSpread(enemy, player, distance, targetSpeed, tuning) {
 export function playerAimPoint(player, out) {
   if ((player.downed || player.type === "hound" && !player.human) && player.eye) return out.copy(player.eye);
   if (Math.abs(player.lean || 0) > 0.05 && player.eye) return out.copy(player.eye);
-  return out.set(player.pos.x, player.pos.y + (player.crouching ? 0.72 : 1), player.pos.z);
+  return out.set(player.pos.x, player.pos.y + (player.hover || 0) + (player.crouching ? 0.72 : 1), player.pos.z);
 }
 
 // Check immediately before emitting a shot, even if the previous sight sample

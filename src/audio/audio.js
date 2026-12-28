@@ -104,6 +104,13 @@ var tC = new Set([
   "relay_cut",
   "container_bang",
   "ear_ring",
+  "hunt_pulse",
+  "hunt_bell",
+  "hunt_unlock",
+  "hunt_charge",
+  "hunt_dark",
+  "hunt_roar",
+  "hunt_wake",
 ]);
 
 var nC = [
@@ -167,6 +174,13 @@ var nC = [
   "cue_info",
   "cue_alarm",
   "cue_mate_down",
+  "hunt_pulse",
+  "hunt_bell",
+  "hunt_unlock",
+  "hunt_charge",
+  "hunt_dark",
+  "hunt_roar",
+  "hunt_wake",
   "thunder",
   "objective_all",
   "complete",

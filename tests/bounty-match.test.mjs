@@ -3,37 +3,26 @@ import assert from "node:assert/strict";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
-// Pacing over sixteen seeded bot raids, as rates: any single seed may run long or end in a draw (a
-// change to where squads insert reshuffles every seed), so the test holds the spread the game had
-// when 3v3 was measured: over 96 seeds 88% of first keys within 2:00-6:30, 91% of gates within
-// 2:30-10:00, 16% draws, 81% extractions within 7:30-16:00 (tests/bounty-pace.mjs prints a raid).
-test("sixteen seeded campus raids keep the pace: keys, gates, extraction wins for both squads, few draws", async t => {
+// The hunt from insertion to the end, played by bots over eight seeded raids: time cores go into the
+// posts, the bunker opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
+// Rates, since any one raid may end in a double wipe (over 24 seeds: 13 extractions, 4 double wipes,
+// 7 out of time; tests/bounty-pace.mjs prints a raid).
+test("eight seeded hunts run the whole chain and end inside the shared clock", async t => {
   const results = [];
-  for (let seed = 1; seed <= 16; seed++) {
+  for (let seed = 1; seed <= 8; seed++) {
     const result = await simulate(seed);
     if (seed === 1) assert.deepEqual(await simulate(seed), result, "a replay must reproduce the entire event timeline");
-    const { log, over, time } = result;
-    const first = log.find(e => e.type === "item:picked" && e.kind === "key");
-    const gate = log.find(e => e.type === "gate:open");
-    results.push({ seed, ...over, seconds: time, first: first?.time ?? 0, gate: gate?.time ?? 0 });
+    const { log, over, time } = result, at = type => Math.round(log.find(e => e.type === type)?.time ?? 0);
+    results.push({ seed, ...over, seconds: Math.round(time), injected: at("clock:added"), gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), leave: at("permit:unlocked") });
   }
-  t.diagnostic(JSON.stringify(results.map(r => ({ ...r, seconds: Math.round(r.seconds), first: Math.round(r.first), gate: Math.round(r.gate) }))));
-  // The shortest raid: 6:00 was the floor until the play area's trees and lamp posts were taken out
-  // (2026-12-27; 187 trunk colliders of cover gone). Over 48 seeds draws went from 11 to 17, the
-  // median raid from about 11:00 to 10:30, and one raid in the sixteen (seed 7) now ends on a
-  // double wipe at 5:26. A raid under 5:00 would still be both squads falling at their first stronghold.
-  for (const r of results) assert.ok(r.seconds >= 300, "premature ending at seed " + r.seed);
-  // A team that takes its key early may open at once: 2:30 is the floor, not 4:00.
-  // First keys: the floor was 2:00 until the play-area ground was levelled and squad bots were made
-  // quicker to notice and to shoot (2026-12-27). Over 112 seeds that brought the first key about
-  // 8 s earlier (median 162 -> 155 s) and put 25 of them under 2:00 where 16 were; gates, draws,
-  // extractions and raid length did not move. 1:15 is the floor that still catches a stronghold
-  // falling at once.
-  assert.ok(results.filter(r => r.first >= 75 && r.first <= 390).length >= 12, "first keys on time");
-  assert.ok(results.filter(r => r.gate >= 150 && r.gate <= 600).length >= 12, "gates on time");
-  assert.ok(results.filter(r => !r.winner).length <= 5, "draws");
-  assert.ok(results.filter(r => r.reason === "extract" && r.seconds >= 450 && r.seconds <= 960).length >= 8, "extractions on time");
-  for (const { id: team } of BOUNTY.teams) assert.ok(results.some(r => r.winner === team), team + " never wins");
+  t.diagnostic(JSON.stringify(results));
+  for (const r of results) {
+    assert.ok(r.seconds >= 240 && r.seconds <= BOUNTY.clock.maxSeconds + 1, "length of seed " + r.seed);
+    assert.ok(r.injected && r.injected <= BOUNTY.clock.startSeconds, "a first core before the clock runs out at seed " + r.seed);
+    if (r.reason === "extract") assert.ok(r.gate && r.dark > r.gate && r.boss > r.dark && r.leave && r.seconds > r.boss, "the chain at seed " + r.seed);
+    else assert.equal(r.winner, null);
+  }
+  assert.ok(results.filter(r => r.reason === "extract").length >= 3, "extractions");
 });
 
 test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 budget", async t => {

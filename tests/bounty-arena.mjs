@@ -85,7 +85,7 @@ export function startMatch(context, { teams, sites }, config = BOUNTY) {
   const downedBy = new Map();
   const localTeam = teams.find(t => t.members.some(m => m.slot === "player"));
   if (localTeam) roster.add({ id: "player", team: localTeam.id, kind: "player", name: "你", body: context.player });
-  const rules = createBountyRules({ roster, sites, config, emit(type, payload) {
+  const rules = createBountyRules({ roster, sites, config, rng: context.rng, emit(type, payload) {
     const event = { type, ...payload };
     if (type === "hunter:downed" || type === "hunter:dead") {
       const unit = roster.get(payload.id)?.body;

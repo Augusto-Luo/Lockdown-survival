@@ -11,7 +11,7 @@ import { createMenus } from "../ui/menus.js";
 import { createPrepUI } from "../ui/prep.js";
 import { createInventory } from "./inventory.js";
 import { kitDef } from "./kits.js";
-import { BOUNTY } from "../match/bounty-config.js";
+import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
 import { createLocalTransport } from "../net/local-transport.js";
 import { createWsTransport, resolveRelayUrl } from "../net/ws-transport.js";
@@ -197,11 +197,11 @@ function createFront(context, { loadWorld }) {
     const kit = kitDef(room.players[session.me]?.kit, squad.id);
     const supplies = kit.secondary
       ? `LEVER + REVOLVER  /  ${kit.name}包 · 重型弹 ×${kit.supplies.find(item => item.id === "ammo_heavy").qty}`
-      : "ONE BOUNTY · ONE WAY OUT";
+      : `${kit.name}包`;
     return {
       squad: identity,
-      lines: [`3V3 BOUNTY EXTRACTION | ${room.settings.matchMinutes}:00 | SECTOR FOLD`, `${squad.name}小队 · ${crew.join(" / ")}`],
-      notes: [`${gates.length} GATES · ${BOUNTY.elites.zones.length} ELITE SITES · ${BOUNTY.elites.keys} KEYS`, supplies],
+      lines: ["3V3 BOUNTY EXTRACTION | SECTOR FOLD", `${squad.name}小队 · ${crew.join(" / ")}`],
+      notes: [HUNT_LINE, supplies],
       gates,
     };
   }

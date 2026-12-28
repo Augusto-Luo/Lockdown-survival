@@ -7,11 +7,9 @@ import { isSkirmish, skirmishConfig } from "./skirmish-config.js";
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const metres = (a, b) => `${Math.round(flat(a, b))} 米`;
 
-// The rules a raid runs on: BOUNTY with the clock the room asked for.
+// The rules a raid runs on: BOUNTY as it is (its clock is the match's own affair), or a skirmish's.
 export function matchConfig(settings, config = BOUNTY) {
-  if (isSkirmish(settings)) return skirmishConfig(settings, config); // rounds, not the room's clock
-  const minutes = Number(settings?.matchMinutes);
-  return minutes > 0 ? { ...config, matchSeconds: minutes * 60 } : config;
+  return isSkirmish(settings) ? skirmishConfig(settings, config) : config;
 }
 
 // Names within one squad stay tellable apart: two bots of the same type get a number.
@@ -39,22 +37,22 @@ export function squadmates({ rules, roster, id }) {
   });
 }
 
-// The line on the downed screen: who is picking us up, else the nearest squadmate who still can.
+// The line on the downed screen: who is picking us up, and how long they still need. Nobody: nothing.
 export function rescueLine({ rules, roster, id }) {
-  const from = roster.get(id).body.pos;
-  const standing = roster.mates(id).filter((mate) => rules.isUp(mate.id));
-  if (!standing.length) return "没有人能来救你";
-  for (const mate of standing) {
+  for (const mate of roster.mates(id).filter((entry) => rules.isUp(entry.id))) {
     const hold = rules.prompt(mate.id);
     if (hold?.kind === "revive" && hold.target === id && hold.progress > 0)
-      return `${mate.name}正在救你 · ${((1 - hold.progress) * hold.seconds).toFixed(1)}s`;
+      return `${mate.name} · ${((1 - hold.progress) * hold.seconds).toFixed(1)}s`;
   }
-  const near = standing.reduce((best, mate) => flat(mate.body.pos, from) < flat(best.body.pos, from) ? mate : best);
-  return `等待${near.name}救援 · ${metres(near.body.pos, from)}`;
+  return "";
 }
 
-// The radio call when a squadmate is gone for good.
-export function lossLine({ rules, roster, id }, lost) {
-  const left = roster.mates(id).filter((mate) => mate.id !== lost && rules.statusOf(mate.id) !== "dead");
-  return `${roster.get(lost).name}阵亡，${left.length ? `队里还有你和${left.map((mate) => mate.name).join("、")}` : "接下来只有你一个人"}`;
+// What killed somebody, as a fact and nothing more: the one line the end of a hunt has to say.
+// by: whoever fired last, as the roster has them (or null). cause: the rules' own word for it.
+export function deathLine({ cause, by = null, title = null, over = null } = {}) {
+  if (over === "timeout") return "计时归零";
+  if (cause === "bleed") return "流血身亡";
+  if (cause === "left") return "中途离开";
+  if (title) return `被「${title}」击杀`;
+  return by?.name ? `被 ${by.name} 击杀` : "阵亡";
 }

@@ -647,7 +647,7 @@ async function createWeapon(context) {
     if (s.def.hound) {
       if (s.stroke) { k.autoReload = 0.05; return false; }
       const count = Math.min(s.def.magSize - s.ammo, reserveOf(s));
-      k.reload = beginHoundReload(s, count, context.raid?.handling ?? 1);
+      k.reload = beginHoundReload(s, count, 1);
       k.autoReload = -1;
       k.buffer = 0;
       context.events.emit("weapon:reload", { phase: "start", empty, weapon: s.def.id });
@@ -656,7 +656,7 @@ async function createWeapon(context) {
     return (
       (k.reload = {
         t: 0,
-        T: (empty ? s.def.reloadEmptyT : s.def.reloadT) * (context.raid?.handling ?? 1),
+        T: (empty ? s.def.reloadEmptyT : s.def.reloadT),
         empty,
         shells: Math.min(s.def.magSize - s.ammo, reserveOf(s)),
         f: {},
@@ -913,7 +913,7 @@ async function createWeapon(context) {
       let empty = ce.empty;
       k.reload = {
         t: 0,
-        T: (empty ? def.reloadEmptyT : def.reloadT) * (context.raid?.handling ?? 1),
+        T: (empty ? def.reloadEmptyT : def.reloadT),
         empty,
         shells: empty ? def.magSize : 1,
         f: {},
