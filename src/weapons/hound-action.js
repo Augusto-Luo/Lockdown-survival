@@ -1,3 +1,5 @@
+import { Euler, Quaternion } from "../vendor/three-r180.js";
+
 // One clock for the local viewmodel, mechanical cues and ammunition transfers.
 // Switching away pauses an unfinished stroke. A fresh trigger cannot skip it.
 function smooth(value) {
@@ -6,7 +8,7 @@ function smooth(value) {
 }
 const rise = (t, a, b) => smooth((t - a) / (b - a));
 const wave = (t, a, b, c, d) => rise(t, a, b) * (1 - rise(t, c, d));
-const step = 2 * Math.PI / 7;
+const release = 0.75, discarded = 1.13, pickup = 1.26, seatedAt = 1.92;
 const feedTrip = (t, seated) => rise(t, 0.12, 0.39) + (seated ? 1 - rise(t, 0, 0.12) : 0);
 
 export function beginHoundReload(slot, count, speed) {
@@ -24,7 +26,7 @@ export function moveAction(slot, dt, cue, eject) {
   action.t += dt;
   if (slot.def.id === "lever") {
     if (before < 0.14 && action.t >= 0.14) {
-      eject(1);
+      eject();
       cue("open");
     }
     if (before < 0.366 && action.t >= 0.366) cue("close");
@@ -32,7 +34,7 @@ export function moveAction(slot, dt, cue, eject) {
   if (action.t + 1e-7 >= 60 / slot.def.rpm) slot.stroke = null;
 }
 
-export function advanceHoundReload(slot, reload, dt, stop, take, cue, eject) {
+export function advanceHoundReload(slot, reload, dt, stop, take, cue) {
   const prev = reload.t / reload.speed;
   reload.t += dt;
   const t = reload.t / reload.speed;
@@ -57,12 +59,8 @@ export function advanceHoundReload(slot, reload, dt, stop, take, cue, eject) {
     if (crossed(reload.T / reload.speed - 0.155)) cue("close");
   } else {
     if (crossed(0.51)) cue("open");
-    if (crossed(0.75)) {
-      eject(slot.spent);
-      slot.spent = 0;
-      cue("eject");
-    }
-    if (crossed(1.92)) {
+    if (crossed(release)) cue("eject");
+    if (crossed(seatedAt)) {
       slot.ammo += take(slot.def.magSize - slot.ammo);
       cue("insert");
     }
@@ -71,7 +69,15 @@ export function advanceHoundReload(slot, reload, dt, stop, take, cue, eject) {
   return reload.t + 1e-7 >= reload.T;
 }
 
-export function poseHound(slot, reload) {
+// Only the upswing skips in-betweens. Keep the return, lever cycle and
+// input on continuous clocks, including when the player swaps guns.
+export function muzzleKick(time, pulse) {
+  if (time < .016) return .34;
+  if (time < .032) return .82;
+  return 1 - rise(time, pulse.hold, pulse.muzzleEnd);
+}
+
+export function poseHound(slot, reload, hipRotation) {
   const { armR, armL, model } = slot;
   const shot = slot.stroke?.t ?? 1;
   const t = reload ? reload.t / reload.speed : 0;
@@ -96,25 +102,77 @@ export function poseHound(slot, reload) {
       model.cartridge.position.x -= 0.022;
       model.cartridge.position.y += 0.009;
     }
-    return { weight, stroke, kick: wave(shot, 0, 0.052, 0.058, 0.175) };
+    return { weight, stroke };
   }
-  const open = wave(t, 0.31, 0.53, 2.34, 2.55);
-  const seat = wave(t, 1.35, 1.92, 2.04, 2.33);
-  const palm = wave(t, 0.07, 0.46, 0.7, 1.05) + seat + wave(t, 2.19, 2.39, 2.52, 2.78);
-  const away = wave(t, 0.67, 1.05, 2.03, 2.39);
-  armL.position.x -= 0.056 * palm + 0.11 * away * (1 - seat);
-  armL.position.y += 0.09 * palm - 0.21 * away * (1 - seat);
-  armL.position.z += 0.16 * away * (1 - seat);
-  if (model.rotor) {
-    model.yoke.scale.x = .25 + .75 * open;
-    model.yoke.position.x = -.041 * open;
-    model.rotor.position.x = -0.085 * open;
-    model.rotor.position.y = 0.09 - 0.006 * open;
-    model.rotor.rotation.z = step * (slot.turns - (1 - rise(shot, 0.062, 0.32)));
-    model.rounds.forEach((shell, i) => {
-      shell.visible = i < slot.ammo + slot.spent || (seat > 0 && i < slot.ammo + reload.shells && t < 1.92);
-      shell.position.z = 0.038 + (i < slot.ammo ? 0 : t < 1 ? rise(t, 0.64, 0.75) * 0.036 : (1 - seat) * 0.14);
-    });
+  armR.position.set(.008, .032, .014);
+  const unlock = wave(t, .06, .39, .54, .76);
+  const catchDrum = wave(t, 1.05, pickup, 2.04, 2.34);
+  const reach = wave(t, .54, .89, pickup, 1.79);
+  const withdraw = wave(t, 2.07, 2.34, 2.44, 2.78);
+  const hand = armL.position;
+  hand.x -= .038 * unlock + .22 * reach + .19 * withdraw;
+  hand.y += .095 * unlock - .135 * reach - .095 * withdraw;
+  hand.z -= .044 * unlock + .12 * reach + .075 * withdraw;
+
+  // Reuse the sealed assembly only after the discarded one has left the
+  // viewport. The incoming drum and support palm travel together to the latch.
+  const pose = drumPose(t);
+  const lift = 1 - rise(t, pickup, 1.79);
+  const push = 1 - rise(t, 1.77, seatedAt);
+  const dx = -.106 * push - .18 * lift;
+  const dy = -.61 * lift;
+  const dz = -.11 * lift;
+  if (model.drum) {
+    const { drum } = model;
+    drum.visible = t < discarded || t >= pickup;
+    drum.quaternion.identity();
+    if (t > release && t < discarded) {
+      dropDrum(drum, t - release, pose, hipRotation);
+    } else if (t >= pickup) drum.position.set(dx, dy, dz);
+    else drum.position.set(0, 0, 0);
   }
-  return { weight, stroke: 0, kick: wave(shot, 0, 0.054, 0.07, 0.31) };
+  hand.x += (dx - .058 - hand.x) * catchDrum;
+  hand.y += (dy + .081 - hand.y) * catchDrum;
+  hand.z += (dz - .09 - hand.z) * catchDrum;
+  return { weight, stroke: 0, pose };
+}
+
+// Seconds, grip translation (metres), then pitch / yaw / roll (radians).
+// Unlock, snap left, lift the empty frame, press home, lock and reacquire.
+const drumKeys = [
+  [0,     0,      0,      0,     0,     0,     0],
+  [.5,   -.018,  -.016,   .066, -.04,   .1,   -.35],
+  [.71,   .018,  -.032,   .088, -.028,  .09,  -.48],
+  [.95,  -.007,  -.018,   .086, -.01,   .42,   .89],
+  [1.33,  .063,   .006,   .096,  .55,   .28,  -.19],
+  [1.77,  .053,   .01,    .1,    .54,   .33,  -.22],
+  [1.93,  .067,  -.007,   .088,  .5,    .32,  -.38],
+  [2.19,  .041,   .002,   .087,  .56,   .41,  -.22],
+  [2.43,  .006,  -.023,   .084,  .16,   .29,   .38],
+  [2.55,  .025,  -.015,   .054,  .08,   .04,  -.24],
+  [2.85,  0,      0,      0,     0,     0,     0],
+];
+function drumPose(t) {
+  if (t <= 0 || t >= drumKeys.at(-1)[0]) return drumKeys[0];
+  const i = drumKeys.findIndex(key => key[0] >= t);
+  const a = drumKeys[i - 1], b = drumKeys[i];
+  const mix = rise(t, a[0], b[0]);
+  return a.map((v, j) => v + mix * (b[j] - v));
+}
+
+// Freeze the release orientation in view space. Undo the continuing wrist
+// flick so it cannot spin the loose drum or pull it back up with the gun.
+const atRelease = drumPose(release);
+const angles = new Euler(), inverse = new Quaternion();
+function wrist(key, base) {
+  return angles.set(base[0] + key[4], base[1] + key[5], base[2] + key[6], "YXZ");
+}
+function dropDrum(drum, dt, pose, base) {
+  inverse.setFromEuler(wrist(pose, base)).invert();
+  drum.quaternion.setFromEuler(wrist(atRelease, base)).premultiply(inverse);
+  drum.position.set(
+    atRelease[1] - pose[1] - 2.4 * dt,
+    atRelease[2] - pose[2] + (.32 - 4.9 * dt) * dt,
+    atRelease[3] - pose[3] - .16 * dt,
+  ).applyQuaternion(inverse);
 }

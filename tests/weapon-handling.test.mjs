@@ -44,12 +44,12 @@ function setup() {
   return { context, shots, recoil };
 }
 
-test("SMG, B33, ZEUS and Hound weapons use green holo dots and Longshot keeps its etched cross", () => {
+test("SMG, B33, ZEUS and the Hound revolver use green holo dots and Longshot keeps its etched cross", () => {
   const camera = new PerspectiveCamera();
   const reticle = createAimReticle({ camera });
   const dot = reticle.group.getObjectByName("reticle-dot");
   const cross = reticle.group.getObjectByName("reticle-cross");
-  assert.deepEqual(ARSENAL.filter((def) => def.reticle === "holo").map((def) => def.id), ["bully", "zeus", "b33", "lever", "revolver"]);
+  assert.deepEqual(ARSENAL.filter((def) => def.reticle === "holo").map((def) => def.id), ["bully", "zeus", "b33", "revolver"]);
   for (const def of ARSENAL) {
     reticle.setMode(def.reticle);
     assert.equal(dot.visible, def.reticle === "holo", `${def.id} holo dot`);
@@ -61,7 +61,7 @@ test("Holo weapons reveal the holo dot through the real ADS state", async () => 
   const { context } = setup();
   const weapon = await createWeapon(context);
   const reticle = context.camera.getObjectByName("aim-reticle");
-  for (const id of ["b33", "zeus", "lever", "revolver"]) {
+  for (const id of ["b33", "zeus", "revolver"]) {
     await weapon.setPrimary(id);
     weapon.reset();
     context.input.ads = false;
@@ -304,6 +304,87 @@ async function setupPlayer() {
   return { context, tick };
 }
 
+test("lever ADS keeps the sight steady without an overlay while tracking", async () => {
+  const { context, tick } = await setupPlayer();
+  const { camera, input, weapon } = context;
+  await weapon.setPrimary("lever");
+  weapon.reset();
+  input.ads = true;
+  tick(50);
+  const restingY = weapon.root.position.y;
+  input.look.dx = .009;
+  input.look.dy = .005;
+  input.move.x = 1;
+  tick(50);
+  const reticle = camera.getObjectByName("aim-reticle");
+  assert.equal(reticle.visible, false);
+  assert.equal(reticle.getObjectByName("reticle-dot").visible, false);
+  assert.equal(weapon.root.position.y, restingY);
+  assert.equal(weapon.root.position.x, 0);
+  assert.equal(weapon.root.quaternion.w, 1);
+});
+
+test("lever sight fills about 7.5% of screen height and resets on swap or hide", async () => {
+  const { context, tick } = await setupPlayer();
+  const { input, viewCamera, weapon } = context;
+  await weapon.setPrimary("lever", "revolver", true);
+  weapon.reset();
+  input.ads = true;
+  tick(40);
+  // Vertical span of the front guard in the Meshy model, at the muzzle.
+  const span = () => {
+    const screen = y => new Vector3(0, y * .92, -.742 * .92)
+      .applyMatrix4(weapon.root.matrix).applyMatrix4(viewCamera.projectionMatrix).y;
+    return (screen(.143) - screen(.1179)) / 2;
+  };
+  assert.ok(span() > .068 && span() < .08);
+  input.fire = true;
+  tick();
+  input.fire = false;
+  tick(28);
+  assert.ok(span() > .068 && span() < .08);
+  assert.equal(weapon.root.quaternion.w, 1);
+  weapon.select(1);
+  tick(30);
+  assert.equal(weapon.id, "revolver");
+  assert.equal(viewCamera.zoom, 1);
+  weapon.select(0);
+  tick(50);
+  assert.ok(viewCamera.zoom > 1);
+  weapon.setVisible(false);
+  assert.equal(viewCamera.zoom, 1);
+});
+
+test("Hound recoil kicks the camera then releases exactly, preserving mouse input at 30/60/144 Hz", async () => {
+  const { context } = await setupPlayer();
+  const { camera, input, player, weapon } = context;
+  for (const id of ["lever", "revolver"]) {
+    await weapon.setPrimary(id);
+    for (const fps of [30, 60, 144]) for (const ads of [false, true]) {
+      const tick = () => { player.update(1 / fps); weapon.update(1 / fps); };
+      player.reset();
+      weapon.reset();
+      input.ads = ads;
+      for (let frame = 0; frame < fps; frame++) tick();
+      const scale = player.lookScale;
+      input.fire = true;
+      tick();
+      input.fire = false;
+      let peak = 0;
+      for (let frame = 0; frame < Math.ceil(.38 * fps); frame++) {
+        input.look.dy = frame === 2 ? .014 : 0;
+        input.look.dx = frame === 2 ? .021 : 0;
+        tick();
+        peak = Math.max(peak, camera.rotation.x - player.pitch);
+      }
+      const expected = (id === "lever" ? .048 : .059) * (ads ? .55 : 1);
+      assert.ok(Math.abs(peak - expected) < 1e-6, id + " at " + fps + " Hz");
+      assert.ok(Math.abs(camera.rotation.x + .014 * scale) < 1e-6);
+      assert.ok(Math.abs(camera.rotation.y + .021 * scale) < 1e-6);
+    }
+  }
+});
+
 test("the real player moves at the held gun and operator speed, including during ADS", async () => {
   const { context, tick } = await setupPlayer();
   context.input.move.y = 1;
@@ -321,7 +402,7 @@ test("the real player moves at the held gun and operator speed, including during
   }
 });
 
-test("ADS magnifies world projection at each player's FOV and leaves the view model unchanged", async () => {
+test("ADS magnifies the world independently of the lever's sight close-up", async () => {
   const { context, tick } = await setupPlayer();
   const { player, weapon } = context;
   const projection = () => context.camera.projectionMatrix.elements[5];
@@ -342,9 +423,11 @@ test("ADS magnifies world projection at each player's FOV and leaves the view mo
       assert.ok(Math.abs(projection() / hip - zoom) < 1e-10, gun.id);
       assert.ok(Math.abs(player.lookScale * zoom - 1) < 1e-10, gun.id);
       assert.equal(context.viewCamera.fov, 54);
+      assert.equal(context.viewCamera.zoom, gun.id === "lever" ? 2.8 : 1);
       context.input.ads = false;
       tick(30);
       assert.equal(context.camera.fov, base);
+      assert.equal(context.viewCamera.zoom, 1);
       assert.equal(projection(), hip);
     }
   }
@@ -523,20 +606,46 @@ test("Hound dual carry seats cartridges once and shares a single heavy reserve a
   assert.deepEqual([w.ammo, w.reserve], [10,31]);
   w.select(1); tick(30);
   assert.deepEqual([w.id,w.ammo,w.reserve], ["revolver",7,31]);
+  let shells = 0;
+  context.fx = { shell: () => shells++ };
   fire(); fire();
   w.reloadNow(); tick(108);
   assert.equal(w.interrupt(), true);
   assert.deepEqual([w.ammo, w.reserve], [5,31]);
   w.reloadNow(); tick(118); w.interrupt();
   assert.deepEqual([w.ammo,w.reserve], [7,29]);
+  assert.equal(shells, 0, "the revolver never ejects loose cases");
   w.select(0); tick(40);
   assert.deepEqual([w.ammo,w.reserve], [10,29]);
   w.reloadNow(); tick(45); fire();
   assert.equal(shots.length,6);
   assert.deepEqual([w.ammo,w.reserve], [10,28]);
+  assert.equal(shells, 1, "the lever still ejects its case");
   w.select(1); tick(40);
   await w.setPrimary("m77");
   w.reset();
   assert.deepEqual(w.slots, ["m77",null]);
   assert.equal(w.id,"m77");
+});
+
+test("a replacement Hound drum retains live rounds and takes a short reserve only on seating", async () => {
+  const { context } = setup();
+  const inventory = createInventory();
+  inventory.ammo.add("revolver", 1);
+  context.raid = { ammo: inventory.ammo };
+  const w = await createWeapon(context);
+  await w.setPrimary("revolver", null, true);
+  w.reset();
+  const tick = n => { for (let i = 0; i < n; i++) w.update(1 / 60); };
+  for (let i = 0; i < 3; i++) {
+    context.input.fire = true; tick(1);
+    context.input.fire = false; tick(32);
+  }
+  assert.equal(w.reloadNow(), true);
+  tick(115);
+  assert.deepEqual([w.ammo, w.reserve], [4, 1]);
+  tick(1);
+  assert.deepEqual([w.ammo, w.reserve], [5, 0]);
+  tick(60);
+  assert.deepEqual([w.ammo, w.reserve], [5, 0]);
 });

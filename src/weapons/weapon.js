@@ -15,7 +15,7 @@ import { clamp, damp, lerp } from "../core/math.js";
 import { ARSENAL, buildWeaponModel } from "./arsenal.js";
 import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linearms.js";
 import { createAimReticle } from "./reticle.js";
-import { beginHoundReload, advanceHoundReload, moveAction, poseHound } from "./hound-action.js";
+import { beginHoundReload, advanceHoundReload, moveAction, muzzleKick, poseHound } from "./hound-action.js";
 import { bountyWeapon, weaponShotProfile } from "./damage.js";
 import { N_, Wv } from "./rig.js";
 import {
@@ -56,6 +56,7 @@ var RELOAD_POSES = {
   mag: nu,
   tube: { p: [-0.19, 0.088, 0.036], r: [0.38, 0.33, 0.61], fixed: true },
   shells: { p: [-0.025, 0.075, -0.03], r: [0.3, 0.2, -1.02] },
+  drum: { p: [0, 0, 0], r: [0, 0, 0], fixed: true }, // keyed in poseHound
   cylinder: { p: [-0.07, 0.06, 0.03], r: [0.72, 0.12, -0.5] },
   // A break-action is swung across the body, muzzle to the left, so the barrels drop in profile
   // and the open breech faces the eye and the loading hand. `fixed`: the pose is where the gun
@@ -155,7 +156,7 @@ async function createWeapon(context) {
       def: model.def,
       reloadShift: reloadShift(model),
       shotProfile: weaponShotProfile(bounty ? bountyWeapon(model.def) : model.def),
-      turns: 0, spent: 0, stroke: null,
+      stroke: null,
       root,
       armR,
       armL,
@@ -434,6 +435,7 @@ async function createWeapon(context) {
         s.mag.rotation.set(0, 0, 0);
         s.bolt.position.set(0, 0, 0);
         s.armL.position.fromArray(s.model.anchors.fore);
+        if (s.def.hound) poseHound(s, null, eu.r);
         context.events.emit("weapon:reload", { phase: "cancel", weapon: s.def.id });
         return !0;
       },
@@ -506,6 +508,14 @@ async function createWeapon(context) {
 
   function applyZoom() {
     if (context.params?.fov) return; // Explicit showcase camera override.
+    // Magnify the sights as the stock settles. Keep world FOV and mouse
+    // sensitivity independent of this close-up on the first-person layer.
+    const view = context.viewCamera;
+    const viewZoom = lerp(1, cur().def.adsViewZoom ?? 1, k.adsE * k.adsE);
+    if (view?.isPerspectiveCamera && view.zoom !== viewZoom) {
+      view.zoom = viewZoom;
+      view.updateProjectionMatrix();
+    }
     const base = context.player?.baseFov ?? initialFov;
     const hip = context.player?.hipFov ?? base;
     const target = zoomFov(lerp(hip, base, k.adsE), ve.zoom);
@@ -528,7 +538,6 @@ async function createWeapon(context) {
     k.carry = [k.primary, k.secondary ?? null];
     k.buffer = 0;
     for (let s of slots) {
-      s.turns = s.spent = 0;
       s.stroke = null;
       ((s.ammo = s.def.magSize),
         (s.reserve = s.def.reserve),
@@ -613,7 +622,7 @@ async function createWeapon(context) {
     (e.updateMatrix(), we.fromArray(Me).applyMatrix4(e.matrix));
     let be = context.camera,
       Oe =
-        Math.tan((be.fov * Math.PI) / 360) /
+        (context.viewCamera.zoom ?? 1) * Math.tan((be.fov * Math.PI) / 360) /
         Math.tan((context.viewCamera.fov * Math.PI) / 360);
     return (
       (we.x *= Oe),
@@ -767,7 +776,6 @@ async function createWeapon(context) {
       (k.heat = Math.min(1.3, k.heat + 0.05)));
     if (def.hound) {
       s.stroke = { t: Math.max(0, -k.cooldown) };
-      if (def.id === "revolver") { s.turns++; s.spent++; }
     }
     let nn = context.fx;
     // One trigger pull can fire several pellets; each rolls its own ray.
@@ -814,13 +822,17 @@ async function createWeapon(context) {
           : Math.sin(Os * 0.57 + k.recPhase) * 0.0042 + (ae() - 0.5) * 0.002) *
         bt *
         rc * def.recoilYaw * climb;
-    (Me.addRecoil && Me.addRecoil(0.0068 * pn * bt * rc * def.recoilPitch * climb * (0.85 + ae() * 0.3), Ti),
-      Me.addShake && Me.addShake(0.12 * bt * Math.min(2.2, rc) * def.recoilPitch),
-      (k.kZ.v += 1.5 * lerp(1, 0.6, k.adsE) * rc * def.recoilKick),
-      (k.kP.v += 1.5 * bt * rc * def.recoilPitch * climb),
-      (k.kY.v += (ae() - 0.5) * 1 * bt * rc * def.recoilYaw * climb),
-      (k.kR.v += (ae() - 0.5) * 1.8 * bt * rc * def.recoilRoll),
-      (k.bloom = Math.min(1, k.bloom + def.bloom)),
+    const pulse = def.recoilPulse;
+    const pitch = pulse ? pulse.pitch * bt : 0.0068 * pn * bt * rc * def.recoilPitch * climb * (0.85 + ae() * 0.3);
+    Me.addRecoil?.(pitch, Ti, pulse);
+    if (!pulse) {
+      Me.addShake?.(0.12 * bt * Math.min(2.2, rc) * def.recoilPitch);
+      k.kZ.v += 1.5 * lerp(1, 0.6, k.adsE) * rc * def.recoilKick;
+      k.kP.v += 1.5 * bt * rc * def.recoilPitch * climb;
+      k.kY.v += (ae() - 0.5) * 1 * bt * rc * def.recoilYaw * climb;
+      k.kR.v += (ae() - 0.5) * 1.8 * bt * rc * def.recoilRoll;
+    }
+    ((k.bloom = Math.min(1, k.bloom + def.bloom)),
       (k.flashT = k.flashDur = 0.036 + ae() * 0.02));
     let ho = s.flash.material.uniforms;
     ((ho.uSeed.value = ae() * 100),
@@ -880,15 +892,12 @@ async function createWeapon(context) {
       pt = Oe && !k.prevFire;
     ((k.prevFire = Oe), Oe || (k.dryDone = !1));
     const cue = phase => context.events.emit("weapon:reload", { phase, weapon: def.id });
-    const eject = count => {
+    const eject = () => {
       if (!context.fx?.shell) return;
       Pe(Te.fromArray(s.model.anchors.eject).applyMatrix4(s.root.matrix).toArray(), dt);
-      for (let i = 0; i < count; i++) {
-        xe.set((def.id === "lever" ? 1 : -1) * (0.8 + ae()), 0.7 + ae(), 0.45 + ae())
-          .applyQuaternion(context.camera.quaternion);
-        if (we.vel) xe.add(we.vel);
-        context.fx.shell(dt, xe);
-      }
+      xe.set(0.8 + ae(), 0.7 + ae(), 0.45 + ae()).applyQuaternion(context.camera.quaternion);
+      if (we.vel) xe.add(we.vel);
+      context.fx.shell(dt, xe);
     };
     if (s.stroke && !k.switch && !k.useActive && e.visible) moveAction(s, Me, cue, eject);
     let ut = !!we.sprinting && !Oe && !be.ads && !k.reload && !k.switch;
@@ -925,7 +934,7 @@ async function createWeapon(context) {
           s.reserve -= n;
           return n;
         };
-        if (advanceHoundReload(s, reload, Me, reload.stop, take, cue, eject)) {
+        if (advanceHoundReload(s, reload, Me, reload.stop, take, cue)) {
           k.reload = null;
           k.boltLocked = !s.ammo;
           if (reload.stop && s.ammo) k.buffer = Me + 0.06;
@@ -1138,7 +1147,7 @@ async function createWeapon(context) {
     // muzzle flash + heat
     reticle.setMode(def.reticle);
     reticle.setVisible(
-      k.adsE > 0.55 && !k.useActive && !k.reload && !k.switch && e.visible,
+      !!def.reticle && k.adsE > 0.55 && !k.useActive && !k.reload && !k.switch && e.visible,
     );
     let Hn = s.flash.material.uniforms;
     (ce.flash && ((k.flashT = k.flashDur = 0.05), (Hn.uSeed.value = 3.7)),
@@ -1195,7 +1204,7 @@ async function createWeapon(context) {
       ma(k.kY, 0, Me),
       ma(k.kR, 0, Me),
       ma(k.bump, 0, Me));
-    const action = def.hound ? poseHound(s, k.reload) : null;
+    const action = def.hound ? poseHound(s, k.reload, eu.r) : null;
     if (action) k.reloadW = action.weight;
     let ge = be.move ? be.move.x : 0,
       ye = be.move ? be.move.y : 0,
@@ -1234,6 +1243,7 @@ async function createWeapon(context) {
         0.32 * switchW,
       Ot =
         lerp(eu.p[2], optic ? (def.adsZ ?? -0.2) - optic[2] : (def.adsZ ?? -0.2), ke) +
+        (def.hipZ || 0) * Le +
         tu.p[2] * Ue +
         (rp.p[2] + s.reloadShift[2]) * ct +
         k.kZ.x * 0.55 +
@@ -1277,11 +1287,41 @@ async function createWeapon(context) {
         0.55 * zo +
         Math.sin(he * 0.5) * 0.004 * te;
     if (action) {
-      const { stroke, kick } = action;
+      const { stroke } = action;
       const lever = def.id === "lever";
-      xn += kick * (lever ? 0.074 : 0.25) * (1 - 0.38 * ke) - stroke * 0.074;
-      gt += (lever ? 0 : 0.049 * ct) - stroke * 0.056;
-      Ot += stroke * 0.037;
+      const kick = s.stroke ? muzzleKick(k.t - k.lastShot, def.recoilPulse) : 0;
+      if (lever) {
+        // Look along the receiver in hip fire. Bring the grip closer while
+        // keeping the existing sight line and hand positions for ADS and reload.
+        const hip = Le * (1 - ct) * (1 - Ue) * (1 - k.useT) * (1 - $i);
+        it -= 0.039 * hip;
+        gt += 0.111 * hip;
+        Ot += 0.249 * hip;
+        xn += 0.005 * hip;
+        $t -= 0.059 * hip;
+        Ht += 0.018 * hip;
+        // The physical post is the only reticle. Settle it on the shot ray
+        // before adding the firing animation, even while tracking a target.
+        const sight = ke * (1 - ct) * (1 - switchW) * (1 - k.useT);
+        it = lerp(it, 0, sight);
+        gt = lerp(gt, adsY, sight);
+        xn *= 1 - sight;
+        $t *= 1 - sight;
+        Ht *= 1 - sight;
+      } else {
+        const [, x, y, z, pitch, yaw, roll] = action.pose;
+        it += x;
+        gt += y;
+        Ot += z;
+        xn += pitch;
+        $t += yaw;
+        Ht += roll;
+      }
+      // Keep the front sight in view during the recoil and lever stroke.
+      const travel = 1 / (context.viewCamera?.zoom ?? 1);
+      xn += (kick * def.recoilPulse.muzzlePitch * (1 - 0.38 * ke) - stroke * 0.074) * travel;
+      gt -= stroke * 0.056 * travel;
+      Ot += stroke * 0.037 + kick * .021 * def.recoil * def.recoilKick * (1 - .4 * ke);
       Ht += stroke * 0.13 - kick * 0.046;
     }
     ((gt -= k.useT * 0.3),
@@ -1295,7 +1335,9 @@ async function createWeapon(context) {
     // Line arms pivot about elbows fixed in camera space.
     (e.updateMatrix(), s.root.updateMatrix());
     armMatrix.multiplyMatrices(e.matrix, s.root.matrix).invert();
-    aimLineArm(s.armR, armElbow.fromArray(ELBOWS.right).applyMatrix4(armMatrix));
+    armElbow.fromArray(ELBOWS.right);
+    if (def.id === "revolver") armElbow.set(.43, -.35, .02);
+    aimLineArm(s.armR, armElbow.applyMatrix4(armMatrix));
     aimLineArm(s.armL, armElbow.fromArray(ELBOWS.left).applyMatrix4(armMatrix));
   }
   return (_e(), ve);
