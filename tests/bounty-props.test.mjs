@@ -76,19 +76,27 @@ test("our way out shows only once earned and from close by; theirs never", () =>
   assert.equal(show(sites.extractions[0], 3), true);
 });
 
-test("a time core our team knows about is drawn in its colour until it is gone, and nothing reaches into the sky", () => {
+test("a time core has no body of its own here: it lies in a box", () => {
   const props = createBountyProps(new Scene());
   props.begin(sites, { team: "alpha", physics: world() });
   const before = props.root.children.length;
-  const core = { id: "core-elite-N1", title: "tide", pos: { x: 5, y: 0.4, z: -140 } };
-  props.update(0.1, state("sealed"), { items: [core] });
-  assert.equal(props.root.children.length, before + 1);
-  const token = props.root.children.at(-1);
-  assert.equal(token.visible, true);
-  props.update(0.1, state("sealed"), { items: [] });
-  assert.equal(token.visible, false);
+  props.update(0.1, state("sealed"), { items: [{ id: "core-elite-N1", title: "tide", pos: { x: 5, y: 0.4, z: -140 } }] });
+  assert.equal(props.root.children.length, before);
   const box = new Box3();
   for (const child of props.root.children) assert.ok(box.setFromObject(child).max.y - child.position.y < 4, "no beams");
+});
+
+test("every terminal and post says where the hand goes on it, the terminals on the side people come from", () => {
+  const props = createBountyProps(new Scene());
+  props.begin({ ...sites, injectors: [{ id: "p1", pos: v(0, 0, 0) }], echoes: [{ id: "e1", pos: v(9, 0, 9) }] }, { team: "alpha", physics: world() });
+  assert.deepEqual([...props.marks.keys()], ["gate:UG01", "gate:UG02", "gate:UG03", "gate:UG04", "inject:p1", "echo:e1"]);
+  for (const gate of sites.gates) {
+    const { mark, out } = props.marks.get(`gate:${gate.id}`);
+    assert.ok(Math.hypot(mark.x - gate.pos.x, mark.z - gate.pos.z) < 2.8, "in reach of where it is worked from");
+    assert.ok((gate.pos.x - mark.x) * out[0] + (gate.pos.z - mark.z) * out[1] > 0);
+  }
+  props.reset();
+  assert.equal(props.marks.size, 0);
 });
 
 test("an injection post fills one slot per core that went in, on every post", () => {

@@ -22,12 +22,12 @@ export function itemCell(entry, index = 0, action = "", { zone = "bag", ready = 
   const weight = (def.weight ?? 0) * entry.qty;
   const gear = def.kind === "weapon" || def.kind === "armor";
   const hint = zone === "container" ? "双击拾取 · Shift+点击快速转移" : `${QUICK_HINT[def.kind] || ""}${zone === "bag" ? " · 右键更多操作" : ""}`;
-  const title = `${def.name} · ${rarity.name}${def.tier ? ` · ${TIER_NAMES[def.tier]}` : ""}${durability} · ${kg(weight)}\n${hint}`;
+  const title = `${def.name} · ${rarity.name}${def.tier ? ` · ${TIER_NAMES[def.tier]}` : ""}${durability}${weight ? ` · ${kg(weight)}` : ""}\n${hint}`;
   return `<button type="button" class="inv-cell rarity-${def.rarity} kind-${def.kind}${gear ? " gear" : ""}${ready === entry.id ? " ready" : ""}" ${attributes} data-draggable="true" data-item-id="${entry.id}" aria-label="${escape(def.name)} ×${entry.qty}" title="${escape(title)}">
     <span class="inv-cell-index">${String(index + 1).padStart(2, "0")}</span><span class="inv-cell-qty">${def.kind === "ammo" ? `${entry.qty} 发` : `×${entry.qty}`}</span>
     ${def.tier ? `<span class="inv-cell-tier tier-${def.tier}">T${def.tier}</span>` : ""}
     <span class="inv-cell-icon">${itemIcon(entry.id)}</span><span class="inv-cell-name">${shortName(def)}</span>
-    <span class="inv-cell-kg${gear ? " heavy" : ""}">${kg(weight)}</span>
+    <span class="inv-cell-kg${gear ? " heavy" : ""}">${weight ? kg(weight) : ""}</span>
     ${ready === entry.id ? '<span class="inv-cell-ready">G</span>' : ""}
     ${def.kind === "armor" ? `<span class="inv-cell-armor"><i style="width:${Math.max(0, Math.min(1, (entry.durability ?? def.durability) / def.durability)) * 100}%"></i></span>` : ""}
   </button>`;

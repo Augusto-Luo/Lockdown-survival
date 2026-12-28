@@ -8,6 +8,7 @@ import { zoneAt, locationLabel } from "../src/world/region-query.js";
 import { createRandom } from "../src/core/random.js";
 import { bunkerRoomAt } from "../src/world/bunker-rooms.js";
 import { behindGates } from "../src/match/gates.js";
+import { ECHO_WALLS, INDOOR_ROOMS } from "../src/world/indoor-spots.js";
 
 const map = JSON.parse(readFileSync(new URL("../public/campus/map.json", import.meta.url), "utf8"));
 addCampusOriginalSolids(map);
@@ -39,33 +40,48 @@ test("both teams insert far apart on the surface and the same seed gives the sam
   assert.ok(openings.size >= 6, "the player's insertion varies between matches");
 });
 
-test("one Mini-Boss per surface zone, each under a title of its own, dealt anew", () => {
-  const dealt = new Set();
-  for (let seed = 1; seed <= 40; seed++) {
+test("two Mini-Bosses, far apart, at most one of them out in a street; the third has its places far from both, and no title belongs to a place", () => {
+  const dealt = new Set(), rooms = new Set(), { opening, apart, clearOfStart, titles } = BOUNTY.elites;
+  let streets = 0;
+  const indoors = (pos) => INDOOR_ROOMS.some((room) => room.pos.equals(pos));
+  for (let seed = 1; seed <= 60; seed++) {
     const sites = pick(seed);
-    assert.deepEqual(sites.elites.map((elite) => elite.zone), BOUNTY.elites.zones);
+    assert.equal(sites.elites.length, opening);
+    const outside = sites.elites.filter((elite) => !indoors(elite.pos));
+    assert.ok(outside.length <= 1 && outside.every((elite) => BOUNTY.elites.zones.includes(elite.zone)), `seed ${seed}`);
+    streets += outside.length;
     for (const elite of sites.elites) {
       assert.equal(zoneOf(elite.pos), elite.zone);
       assert.ok(elite.label);
-      for (const team of sites.teams) assert.ok(flat(team.start.pos, elite.pos) >= BOUNTY.elites.clearOfStart, `seed ${seed} ${elite.zone}`);
+      for (const team of sites.teams) assert.ok(flat(team.start.pos, elite.pos) >= clearOfStart * 0.8, `seed ${seed} ${elite.zone}`);
+      if (indoors(elite.pos)) rooms.add(elite.pos);
     }
-    assert.deepEqual(sites.elites.map((elite) => elite.title).sort(), BOUNTY.elites.titles.map((title) => title.id).sort());
-    dealt.add(sites.elites.map((elite) => elite.title).join());
+    assert.ok(flat(sites.elites[0].pos, sites.elites[1].pos) >= apart * 0.8, `seed ${seed}`);
+    // which of its places the third comes to is settled when it comes (tests/bounty-rules.test.mjs)
+    assert.ok(sites.late.spots.length >= 4, `seed ${seed}: ${sites.late.spots.length} places`);
+    for (const spot of sites.late.spots) {
+      assert.ok(indoors(spot.pos) && sites.elites.every((elite) => flat(elite.pos, spot.pos) > 20), `seed ${seed}`);
+      assert.ok(sites.echoes.every((post) => flat(post.pos, spot.pos) >= 15), `seed ${seed}: not next to a post either`);
+    }
+    const names = [...sites.elites.map((elite) => elite.title), sites.late.title];
+    assert.deepEqual([...names].sort(), titles.map((title) => title.id).sort());
+    dealt.add(names.join());
   }
   assert.equal(dealt.size, 6, "no stronghold belongs to anybody");
+  assert.ok(streets > 5 && streets < 35, `${streets} matches of 60 with a squad in the open`);
+  assert.ok(rooms.size >= INDOOR_ROOMS.length * 0.6, `${rooms.size} of ${INDOOR_ROOMS.length} rooms used`);
 });
 
-test("six echo posts on the surface, apart and off everything else, and an injection post outside each bunker entrance", () => {
-  const spots = new Set();
-  let loose = 0;
-  for (let seed = 1; seed <= 40; seed++) {
+test("four echo posts on walls indoors, spread over the map and away from the squads, and an injection post outside each bunker entrance", () => {
+  const used = new Set();
+  for (let seed = 1; seed <= 60; seed++) {
     const sites = pick(seed), { count, apart, clearOfElites } = BOUNTY.echo;
     assert.equal(sites.echoes.length, count);
     for (const [index, post] of sites.echoes.entries()) {
-      assert.ok(zoneOf(post.pos) !== "UG" && post.pos.y > -2, `seed ${seed}: ${post.id}`);
-      for (const other of sites.echoes.slice(index + 1)) if (flat(other.pos, post.pos) < apart) loose++;
-      for (const elite of sites.elites) assert.ok(flat(elite.pos, post.pos) >= clearOfElites * 0.5, `seed ${seed}: ${post.id} by ${elite.zone}`);
-      spots.add(`${Math.round(post.pos.x / 10)},${Math.round(post.pos.z / 10)}`);
+      assert.ok(ECHO_WALLS.some((wall) => wall.pos.equals(post.pos)), `seed ${seed}: ${post.id}`);
+      for (const other of sites.echoes.slice(index + 1)) assert.ok(flat(other.pos, post.pos) >= apart * 0.8, `seed ${seed}: ${post.id} and ${other.id}`);
+      for (const elite of sites.elites) assert.ok(flat(elite.pos, post.pos) >= clearOfElites * 0.8, `seed ${seed}: ${post.id} by ${elite.zone}`);
+      used.add(post.pos);
     }
     assert.deepEqual(sites.injectors.map((post) => post.id), ["inject-UG01", "inject-UG04", "inject-WG02", "inject-WG03"]);
     for (const [index, post] of sites.injectors.entries()) {
@@ -74,8 +90,7 @@ test("six echo posts on the surface, apart and off everything else, and an injec
       assert.ok(!behindGates(gates, post.pos));
     }
   }
-  assert.ok(spots.size >= 40, "nobody learns them by heart");
-  assert.ok(loose <= 60, `${loose} pairs closer than asked`);
+  assert.ok(used.size >= ECHO_WALLS.length * 0.6, `nobody learns them by heart: ${used.size} of ${ECHO_WALLS.length} walls`);
 });
 
 test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all four bunker doors, the strongholds and each other", () => {

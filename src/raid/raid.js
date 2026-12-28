@@ -4,15 +4,17 @@
 // the rules announce becomes light and sound here (hunt-signs.js), not words.
 // This file is the glue: it picks the sites, builds the roster and the rules, feeds them the
 // player's intent, and turns what the rules announce into HUD, props and the end screens.
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "../vendor/three-r180.js";
-import { mountContainer } from "./container-models.js";
+import { Group, Vector3 } from "../vendor/three-r180.js";
+import { createFieldLoot } from "./field-loot.js";
+import { createLootLedger } from "./loot-ledger.js";
+import { REACH, aimScore, createSight, pickTarget, reachOf } from "./reach.js";
 import { createRaidOverlay } from "./overlay.js";
-import { itemDef } from "./items.js";
+import { coreItemId, coreTitle, itemDef } from "./items.js";
 import { createArmorState, equipVest, absorbDamage, repairArmor } from "./armor.js";
 import { characterDef } from "./characters.js";
 import { kitDef, kitReserve } from "./kits.js";
 import { moveRaidItem } from "./equipment.js";
-import { formationFits, isSafeGroundPoint, upperSquadPoints } from "./spawning.js";
+import { formationFits, isSafeGroundPoint } from "./spawning.js";
 import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
 import { createUseAction } from "./use-action.js";
 import { createItemWheel, WHEEL_ITEMS } from "./item-wheel.js";
@@ -32,6 +34,7 @@ import { chooseMatchSites, clearDisc } from "../match/sites.js";
 import { createHunterBots } from "../enemies/hunter-bots.js";
 import { createThrowables } from "../weapons/throwables.js";
 import { createBountyHud, clock } from "../ui/bounty-hud.js";
+import { createInteractRings } from "../ui/interact-rings.js";
 import { locationLabel, zoneAt } from "../world/region-query.js";
 import { canHit } from "../combat/combatants.js";
 import { createRandom } from "../core/random.js";
@@ -46,11 +49,12 @@ import { ARSENAL } from "../weapons/arsenal.js";
 import { insertSquad } from "../enemies/hunt-deployment.js";
 import { openArena, closeArena, skirmishSites } from "./skirmish-arena.js";
 import { createArenaFence } from "./arena-fence.js";
-import { ROPE, ropeAt } from "../world/ropes.js";
+import { ROPE, ROPES, ropeAt } from "../world/ropes.js";
 
 const TUNE = {
   searchSeconds: 1.8,
-  interactRange: 2.4,
+  searchSlack: 0.9, // metres past arm's length before a search is given up
+  answerSeconds: 4, // a box asked for over the relay and not answered by then is let go of
 };
 const PLAYER = "player";
 const FRAG_WARN = 13; // metres: a hostile frag nearer than this is marked on the HUD
@@ -85,6 +89,8 @@ function createRaidFlow(context, front) {
     // A match shared with other pages (src/net/match-link.js): the link while this page is in it
     // or hosts it, `live` once it runs, the room's seed and the stream the deal is drawn from.
     net: null, live: false, seed: null, matchRng: null, attacker: null,
+    // Who has which box open and what is left in it, for the whole match (src/raid/loot-ledger.js).
+    boxes: createLootLedger(),
     // 3v3 对抗 (src/match/skirmish-rules.js): the arena the world is closed around, whether the
     // squads stand frozen before the match, whether this player is dead and waiting to be put
     // back (and watching), and the gun of the squad's ladder this player was last handed.
@@ -107,6 +113,7 @@ function createRaidFlow(context, front) {
   const overlay = createRaidOverlay(context, {
     async onMoveEquipment(source, target) {
       if (equipmentMove || useActions.current || raid.downed) return { ok: false, reason: "请先完成当前操作" };
+      const box = raid.container;
       equipmentMove = moveRaidItem({ weapon: context.weapon, backpack: inventory.backpack, armor, container: raid.container ? { items: raid.container.loot } : null }, source, target);
       let result;
       try {
@@ -115,11 +122,16 @@ function createRaidFlow(context, front) {
         equipmentMove = null;
       }
       if (result.ok) {
-        if (result.dropped?.length) createGroundDrop(result.dropped, player.pos);
+        if (result.core) {
+          takeCore(result.core); // nothing has moved: the rules say who has it
+          return result;
+        }
+        if (result.dropped?.length) putDown(result.dropped);
+        if (box && box === raid.container && [source.type, target.type].includes("container")) raid.boxes.set(box.key, box.loot);
         overlay.bag(inventory.backpack.items);
         const moved = result.moved;
         const label = `${itemDef(moved.id).name} ×${moved.qty}`;
-        if (target.type === "ground") overlay.toast(`已丢下 ${label} · 按 F 搜回`);
+        if (target.type === "ground") overlay.toast(`已丢下 ${label}`);
         else if (result.swapped) overlay.toast(`已交换 ${label} ↔ ${itemDef(result.swapped.id).name} ×${result.swapped.qty}`);
         else if (target.type === source.type) overlay.toast("物品位置已更新");
         else if (target.type === "container") overlay.toast(`已存入 ${label}`);
@@ -141,7 +153,7 @@ function createRaidFlow(context, front) {
       overlay.bag(inventory.backpack.items);
       overlay.toast("背包已整理");
     },
-    onTakeSupplies: () => takeAllContainer((entry) => itemDef(entry.id)?.kind !== "weapon" && itemDef(entry.id)?.kind !== "armor"),
+    onTakeSupplies: () => takeAllContainer((entry) => !["weapon", "armor", "core"].includes(itemDef(entry.id)?.kind)),
     onSelectWeapon(slot) {
       if (equipmentMove || raid.downed || throwAction.active || !context.weapon.slots[slot]) return;
       context.weapon.select(slot);
@@ -151,9 +163,11 @@ function createRaidFlow(context, front) {
   const lootGroup = new Group();
   lootGroup.name = "raid-loot";
   context.scene.add(lootGroup);
-  const containers = [];
-  const drops = [];
-  const dropMat = new MeshBasicMaterial({ color: 0x57c8ff });
+  // In a networked match a drawer or a body holds the same on every page that looks into it.
+  const lootRandom = (seedKey) => raid.seed != null && seedKey ? createRandom(subSeed(raid.seed, seedKey)) : context.rng || Math.random;
+  const field = createFieldLoot({ parent: lootGroup, physics: context.physics, roll: (table, seedKey) => enemyLoot(table, lootRandom(seedKey)), peek: (key) => raid.boxes.peek(key) });
+  const rings = createInteractRings(context, overlay.root);
+  context.rings = rings; // placed by src/app/runtime.js once the camera has moved
   // What a match is dealt from: the room's seed when the authority sent one (every page of a
   // networked match then deals the same), else the page's own stream (?seed= keeps a solo run repeatable).
   const rngOf = () => raid.matchRng || context.rng || Math.random;
@@ -264,7 +278,7 @@ function createRaidFlow(context, front) {
       };
     },
     // Debug and test handles (window.__G.game.debug): the live match objects.
-    debug: { raid, bots, bountyHud, props, signs, torches, fence, throwables, throwAction, inventory, overlay, session, conclude: (won, report) => conclude(won, report) },
+    debug: { raid, bots, bountyHud, props, signs, torches, fence, throwables, throwAction, inventory, overlay, session, field, rings, conclude: (won, report) => conclude(won, report) },
   };
   context.game = flow;
 
@@ -274,23 +288,14 @@ function createRaidFlow(context, front) {
   }
 
   function clearLoot() {
-    for (const c of containers) c.dispose?.();
-    for (const d of drops) {
-      lootGroup.remove(d.group);
-      d.mesh.geometry.dispose();
-    }
-    containers.length = 0;
-    drops.length = 0;
+    field.clear();
+    sight.clear();
+    rings.clear();
   }
 
   function placeContainers() {
-    for (const [index, point] of (level.supplyPoints || []).entries()) {
-      const container = mountContainer(point, lootGroup);
-      container.seedKey = `crate:${index}`;
-      container.risk = zoneRisk(point.pos);
-      container.label += " · " + RISK_NAMES[container.risk];
-      containers.push(container);
-    }
+    field.place(level.supplyPoints || []);
+    for (const stash of field.stashes) stash.risk = zoneRisk(stash.pos);
   }
 
   // On the compass and in the world there are only the squadmates, and somebody else's frag about to
@@ -312,54 +317,66 @@ function createRaidFlow(context, front) {
     hud.setMarkers(markers);
   }
 
-  function makeDrop(pos, table, items = null, seedKey = null) {
-    const group = new Group();
-    const mesh = new Mesh(new BoxGeometry(0.28, 0.28, 0.28), dropMat);
-    mesh.position.y = 0.2;
-    group.add(mesh);
-    group.position.copy(pos);
-    lootGroup.add(group);
-    const drop = {
-      pos: pos.clone(), table, tier: table, group, mesh, seedKey,
-      loot: items ? items.map((entry) => ({ ...entry })) : null,
-      ground: Boolean(items), opened: false,
-      label: items ? "地面物资袋" : "敌方遗留物资",
-      code: "FIELD // DROPPED EQUIPMENT",
-      setOpened() {},
-    };
-    drops.push(drop);
-    return drop;
+  // Out of the pack and onto the floor, in front of the player and never through a wall.
+  function putDown(items) {
+    raid.boxes.put(field.putDown(items, player.pos, { yaw: player.yaw, owner: raid.net?.seat || PLAYER, clear: (from, to) => context.physics.lineOfSight(from, to) }));
   }
 
-  function createGroundDrop(items, pos) {
-    const existing = drops.find((drop) => drop.ground && drop.loot && drop.pos.distanceTo(pos) < 1.2 && drop.loot.length + items.length <= 12);
-    if (existing) {
-      existing.loot.push(...items.map((entry) => ({ ...entry })));
-      if (raid.container === existing) overlay.searchRefresh();
-      return existing;
+  // One ledger a match. Over a relay the host's decides and the other pages ask it.
+  function openLedger(net) {
+    raid.boxes = createLootLedger({
+      me: PLAYER, authority: !net || net.host,
+      ask: (...request) => net?.askBox(...request),
+      tell: (records, to) => net?.tellBoxes(records, to),
+      changed(record) {
+        const opened = field.apply(record, record.holder === PLAYER);
+        if (opened) context.audio.play?.("reload_bolt", { pos: opened.mark, pitch: opened.spot === "radio" ? 0.7 : 0.5, gain: 0.8 });
+      },
+    });
+  }
+
+  // Off the floor: a gun goes into an empty hand, a vest onto a bare chest, the rest into the pack.
+  // Over a relay it is whoever's hand the host heard of first: `raid.grab` waits for the answer.
+  function updateGrab(dt) {
+    const grab = raid.grab;
+    if (!grab) return;
+    const mine = raid.boxes.claim(grab.thing.key);
+    if (mine && !equipmentMove && !useActions.current) {
+      raid.grab = null;
+      return void pickUp(grab.thing);
     }
-    return makeDrop(pos, "supply", items);
-  }
-
-  function removeDrop(drop) {
-    const index = drops.indexOf(drop);
-    if (index < 0) return;
-    lootGroup.remove(drop.group);
-    drop.mesh.geometry.dispose();
-    drops.splice(index, 1);
-  }
-
-  function nearest(list, range) {
-    let best = null;
-    let bestDist = range;
-    for (const entry of list) {
-      const dist = entry.pos.distanceTo(player.pos);
-      if (dist < bestDist && Math.abs(entry.pos.y - player.pos.y) < 2.2) {
-        best = entry;
-        bestDist = dist;
-      }
+    if (mine === false || (grab.t += dt) > TUNE.answerSeconds || raid.downed || !player.alive || !field.loose.includes(grab.thing)) {
+      raid.boxes.release(grab.thing.key);
+      raid.grab = null;
     }
-    return best;
+  }
+
+  async function pickUp(thing) {
+    const [entry] = thing.loot, { kind, name } = itemDef(entry.id), empty = context.weapon.slots.findIndex((id) => !id);
+    const target = kind === "weapon" && empty >= 0 ? { type: "slot", index: empty } : kind === "armor" && !armor.id ? { type: "armor", index: 0 } : { type: "bag" };
+    context.weapon.interrupt?.();
+    equipmentMove = moveRaidItem({ weapon: context.weapon, backpack: inventory.backpack, armor, container: { items: thing.loot } }, { type: "container", index: 0 }, target);
+    let result;
+    try {
+      result = await equipmentMove;
+    } finally {
+      equipmentMove = null;
+      raid.boxes.release(thing.key, thing.loot); // taken whole, it is gone from every page
+    }
+    if (!result.ok) return void (result.reason && overlay.toast(result.reason));
+    overlay.bag(inventory.backpack.items);
+    overlay.toast(`已拾取 ${name}${result.moved.qty > 1 ? ` ×${result.moved.qty}` : ""}`);
+    context.audio.play?.("reload_magin", { pitch: 0.8, gain: 0.7 });
+  }
+
+  // A time core out of the box it lies in: the rules hand it over (over a relay the host's do) and
+  // announce it, and the box is without it from the next frame on.
+  function takeCore(itemId) {
+    const { rules } = raid, title = coreTitle(itemId);
+    const core = rules.state.cores?.find((entry) => entry.state === "ground" && entry.title === title);
+    if (!core) return;
+    if (rules.coreOf(PLAYER)) return overlay.toast(`已携带 ${itemDef(coreItemId(rules.coreOf(PLAYER).title)).name}`);
+    rules.mirror ? raid.net?.takeCore(core.id) : rules.takeCore(PLAYER, core.id);
   }
 
   function cancelUseAction() {
@@ -369,11 +386,11 @@ function createRaidFlow(context, front) {
   }
 
   function closeContainer() {
-    const target = raid.container;
+    const target = raid.container, { boxes } = raid;
     if (target) {
-      target.opened = !target.loot?.length;
-      target.setOpened?.(target.opened);
-      if (target.ground && target.opened) removeDrop(target);
+      const letGo = () => boxes.release(target.key, target.loot);
+      field.shut(target);
+      equipmentMove ? equipmentMove.then(letGo, letGo) : letGo(); // a gun on its way out of it is counted first
     }
     raid.container = null;
     overlay.closeSearch();
@@ -394,22 +411,32 @@ function createRaidFlow(context, front) {
     if (!show) input.endFrame?.();
   }
 
+  // Stop looking for what is in a box: somebody else may.
+  function endSearch() {
+    if (raid.search) raid.boxes.release(raid.search.target.key);
+    raid.search = null;
+  }
+
+  // This player is out of it, whatever they were at: the match may go on without them.
+  function letGoOfBoxes() {
+    endSearch();
+    if (raid.container) raid.boxes.release(raid.container.key, raid.container.loot);
+    if (raid.grab) raid.boxes.release(raid.grab.thing.key);
+    raid.container = raid.grab = null;
+  }
+
   function openContainer(target) {
     cancelUseAction();
     context.weapon.interrupt?.();
     raid.container = target;
-    if (!target.loot) {
-      // In a networked match a crate or a body holds the same on every page that opens it.
-      const random = raid.seed != null && target.seedKey ? createRandom(subSeed(raid.seed, target.seedKey)) : context.rng || Math.random;
-      target.loot = target.table ? enemyLoot(target.table, random) : containerLoot(target.tier, target.risk, random);
-    }
-    target.opened = false;
-    target.setOpened?.(true);
+    target.loot ||= containerLoot(target.tier, target.risk, lootRandom(target.seedKey));
+    field.opened(target);
+    context.audio.play?.("reload_bolt", { pos: target.mark, pitch: target.spot === "radio" ? 0.7 : 0.5, gain: 0.8 });
     bountyHud.toggleMap(false);
     input.setGameplay && input.setGameplay(false);
     overlay.openSearch({
       items: target.loot,
-      label: target.label,
+      label: target.risk == null ? target.label : `${target.label} · ${RISK_NAMES[target.risk]}`,
       code: target.code,
       onTakeAll: takeAllContainer,
       onClose: closeContainer,
@@ -419,18 +446,22 @@ function createRaidFlow(context, front) {
   function takeAllContainer(filter = null) {
     const target = raid.container;
     if (!target || equipmentMove) return;
-    const { moved, blocked } = inventory.takeAll(target.loot, typeof filter === "function" ? filter : null);
+    const wanted = typeof filter === "function" ? filter : () => true;
+    const core = target.loot.find((entry) => itemDef(entry.id).kind === "core" && wanted(entry));
+    const { moved, blocked } = inventory.takeAll(target.loot, (entry) => itemDef(entry.id).kind !== "core" && wanted(entry));
+    if (core && !raid.rules.coreOf(PLAYER)) takeCore(core.id);
     if (blocked) overlay.toast("背包已满，剩余物品仍在容器中");
     else if (!moved && !target.loot.length) overlay.toast("容器是空的，可拖入物品存放");
-    else if (!moved && filter) overlay.toast("容器里没有补给");
+    else if (!moved && typeof filter === "function") overlay.toast("容器里没有补给");
+    if (moved) raid.boxes.set(target.key, target.loot);
     overlay.bag(inventory.backpack.items);
   }
 
   // ---------------------------------------------------------------- match setup
 
-  // An insertion per team and the elite strongholds on the surface, the lair in the hall and a way out
-  // per team back on the surface, all on ground a body can reach (the nav mesh is baked with the
-  // gates open).
+  // An insertion per team on the surface, the strongholds and the echo posts inside the buildings, the
+  // lair in the hall and a way out per team back on the surface, all on ground a body can reach (the
+  // nav mesh is baked with the gates open).
   // Where our squad went in over the last few matches of this page: the next insertion is elsewhere.
   const recentStarts = [];
   function pickSites(rng, shared = false) {
@@ -442,7 +473,6 @@ function createRaidFlow(context, front) {
     return chooseMatchSites({
       starts,
       candidates,
-      upper: upperSquadPoints(physics, anchor, { minY: BOUNTY.elites.upper.minY, size: BOUNTY.garrison.eliteSquad.length }),
       hall: (level.hall || []).filter((point) => reachable(point.pos)),
       gates: level.gates || [],
       shafts: level.shafts || [],
@@ -487,18 +517,21 @@ function createRaidFlow(context, front) {
       return { id, opening: team.opening, start: { ...start, pos: start.pos.clone() }, members };
     });
     const sites = skirmish ? skirmishSites(raid.arena, { gates: level.gates || [], shafts: level.shafts || [] })
-      : { lair: picked.lair, elites: picked.elites, gates: picked.gates, shafts: picked.shafts, extractions: picked.extractions,
+      : { lair: picked.lair, elites: picked.elites, late: picked.late, gates: picked.gates, shafts: picked.shafts, extractions: picked.extractions,
         echoes: picked.echoes, injectors: picked.injectors };
     // One page referees a networked match; the others mirror what it decides.
     const mirror = Boolean(net && !net.host);
     const rules = skirmish
       ? createSkirmishRules({ roster, sites, config, emit: onRulesEvent, mirror })
-      : createBountyRules({ roster, sites, config, emit: onRulesEvent, mirror, rng: Math.random });
-    Object.assign(raid, { rules, roster, sites, teams, config });
+      : createBountyRules({ roster, sites, config, emit: onRulesEvent, mirror, rng: Math.random,
+        opensBoxes: (id) => id === PLAYER || Boolean(roster.get(id)?.human) });
+    Object.assign(raid, { rules, roster, sites, teams, config, grab: null });
+    openLedger(net);
     bots.begin({ roster, rules, teams, sites, rng, config, net });
     props.begin(sites, { team: OWN, physics: context.physics, terminals: !skirmish });
     signs.begin(skirmish ? null : { team: OWN, rules, roster, sites, config });
     torches.begin(!skirmish);
+    fixed = skirmish ? [] : fixedTargets();
     raid.power = 1;
     const ours = teams.find((team) => team.id === OWN);
     // Dealt for everybody, each human stands on their own spot of the ring; alone, in its middle.
@@ -665,6 +698,8 @@ function createRaidFlow(context, front) {
       if (inMatch()) conclude(false, { sting: "失去联系", title: "座位已由 AI 接手", line: "这一页太久没有向房主报告，你的座位已由 AI 接手。" });
     },
     active: () => inMatch() && player.alive,
+    loot: () => (raid.arena ? null : raid.boxes),
+    muster: () => bots.muster(),
   };
   // This page's player is in a running match (a networked one does not stop for a pause menu).
   const inMatch = () => flow.state === "playing" || Boolean(raid.net && raid.live && flow.state === "paused");
@@ -817,7 +852,7 @@ function createRaidFlow(context, front) {
     raid.downed = true;
     player.downed = true;
     player.health = 1;
-    raid.search = null;
+    endSearch();
     if (raid.container) closeContainer();
     if (overlay.bagOpen) toggleBag(false);
     setMap(false);
@@ -903,6 +938,8 @@ function createRaidFlow(context, front) {
       else if (raid.arena && isMate(payload.id)) hud.radio(`${raid.roster.get(payload.id).name}阵亡 · ${Math.ceil(payload.seconds || 0)} 秒后重新部署`, 3);
     } else if (type === "bounty:picked") {
       if (payload.by === PLAYER) raid.held++;
+    } else if (type === "core:picked") {
+      if (payload.by === PLAYER) overlay.toast(`已拾取 ${itemDef(coreItemId(payload.title)).name}`);
     } else if (type === "hunter:respawn") {
       respawn(payload);
     } else if (type === "ladder:up") {
@@ -927,7 +964,7 @@ function createRaidFlow(context, front) {
   function pause() {
     if (flow.state !== "playing") return;
     setState("paused");
-    raid.search = null; // an online match keeps ticking underneath the pause screen
+    endSearch(); // an online match keeps ticking underneath the pause screen
     wheel.update(0, { allow: false });
     input.setGameplay && input.setGameplay(false);
     context.audio.setPaused && context.audio.setPaused(true);
@@ -955,11 +992,12 @@ function createRaidFlow(context, front) {
     throwAction.cancel();
     throwArm.reset();
     raid.motion = null;
-    raid.container = raid.search = null;
+    letGoOfBoxes();
     raid.downed = false;
     player.downed = false;
     bountyHud.toggleMap(false);
     overlayMarks([]);
+    rings.clear();
     overlay.setVisible(false);
     input.setGameplay && input.setGameplay(false);
     context.weapon.setVisible(false);
@@ -1125,6 +1163,7 @@ function createRaidFlow(context, front) {
     props.update(dt, rules.state, view, { eye: context.camera.position });
     signs.update(dt, { view, heard: flow.state === "spectating" });
     torches.update(dt, { roster: raid.roster, held: false });
+    if (!raid.arena) field.update(dt, { cores: rules.state.cores, eye: context.camera.position });
     updatePower(dt);
     throwables.update(dt);
     net?.flush();
@@ -1228,9 +1267,37 @@ function createRaidFlow(context, front) {
 
   // ---------------------------------------------------------------- frame
 
-  // The search key and the hold key are the same F: a rules action in reach (a mate to revive, a
-  // core to pick up, a post or a terminal to work) comes first, a crate after that. A hunt names the
-  // action and nothing else.
+  // Everything F can be for, and the white ring on it (src/ui/interact-rings.js). What stands where
+  // it stands all match is listed once, with when there is something to be done with it.
+  let fixed = [];
+  const targets = [], lookDir = new Vector3();
+  const sight = createSight((from, to) => context.physics.lineOfSight(from, to), () => raid.time);
+  function fixedTargets() {
+    const { state } = raid.rules, list = [];
+    const when = {
+      gate: () => state.gate.state === "sealed" && !raid.rules.locked?.(),
+      inject: () => Boolean(raid.rules.coreOf(PLAYER)),
+      echo: (id) => !raid.view?.echoes.find((post) => post.id === id)?.read,
+    };
+    for (const [key, { mark, out }] of props.marks) {
+      const [kind, id] = key.split(":");
+      list.push({ key, spot: "hold", kind, id, mark, out, live: () => when[kind](id) });
+    }
+    // the core of the Boss, wherever it lies
+    for (const bounty of state.bounties) list.push({ key: `pickup:${bounty.id}`, spot: "hold", kind: "pickup", id: bounty.id, out: null,
+      get mark() { return above(bounty.pos, 0.7); }, live: () => bounty.state === "ground" });
+    for (const mate of squad()) list.push({ key: `revive:${mate.id}`, spot: "hold", kind: "revive", id: mate.id, out: null,
+      get mark() { return above(mate.body.pos, 0.45); }, live: () => raid.rules.statusOf(mate.id) === "downed" });
+    for (const rope of ROPES) for (const end of ["top", "foot"]) list.push({ key: `rope:${rope.id}:${end}`, spot: "rope", reach: ROPE.range, out: null,
+      mark: { x: rope.rope[0], y: rope[end][1] + 1.25, z: rope.rope[1] }, live: () => true });
+    return list;
+  }
+  const spaced = (label) => (/^[\x21-\x7e]/.test(label) ? ` ${label}` : label);
+  const above = (pos, y) => ({ x: pos.x, y: pos.y + y, z: pos.z });
+
+  // The search key and the hold key are the same F: it is for what is being looked at. A hold the
+  // rules offer (a mate to revive, a post or a terminal to work) and a box side by side are told
+  // apart that way too. A hunt names the action and nothing else.
   function interaction(dt, hold) {
     if (throwAction.active) return { prompt: "", progress: null }; // the arm says it: no bar for a throw
     const using = useActions.current;
@@ -1238,46 +1305,69 @@ function createRaidFlow(context, front) {
       const def = itemDef(using.id);
       return { prompt: `${def.kind === "armor_kit" ? "修复护甲" : `使用${def.name}`} · ${(using.duration - using.t).toFixed(1)}s`, progress: using.t / using.duration };
     }
-    if (raid.downed || raid.container || raid.rope) return { prompt: "", progress: 0 }; // the search panel owns input
-    if (hold) {
-      raid.search = null;
-      if (hold.passive) return { prompt: `${((1 - hold.progress) * hold.seconds).toFixed(1)}s`, progress: hold.progress };
-      const held = hold.progress > 0;
-      return {
-        prompt: held ? `${hold.label} · ${((1 - hold.progress) * hold.seconds).toFixed(1)}s` : `按住 F ${hold.label}`,
-        progress: hold.progress,
-        intent: Boolean(input.down && input.down("interact")),
-      };
-    }
+    if (raid.downed || raid.container || raid.rope || !player.alive) return { prompt: "", progress: 0 }; // the search panel owns input
+    const eye = context.camera.position, visible = (target) => sight.visible(target, eye);
+    const pressed = Boolean(input.pressed && input.pressed("interact")), down = Boolean(input.down && input.down("interact"));
+    targets.length = 0;
+    field.targets(targets);
+    for (const target of fixed) if (target.live()) targets.push(target);
+    context.camera.getWorldDirection(lookDir);
     if (raid.search) {
+      const { target } = raid.search;
       raid.search.t += dt;
-      const progress = raid.search.t / raid.search.dur;
-      if (raid.search.t >= raid.search.dur) {
-        const target = raid.search.target;
+      const mine = raid.boxes.claim(target.key), { t, dur } = raid.search;
+      const progress = Math.min(1, dur ? t / dur : 1);
+      if (reachOf(target, player.pos) > REACH.range + TUNE.searchSlack || mine === false || t > dur + TUNE.answerSeconds) endSearch();
+      else if (progress >= 1 && mine) {
         raid.search = null;
         openContainer(target);
+        return { prompt: "", progress: 0 };
+      } else {
+        rings.feed(targets, { eye, focus: target, progress, visible }); // the ring is the bar
+        return { prompt: "搜刮中…", progress: null };
       }
-      return { prompt: "搜刮中…", progress };
     }
-    const crate = nearest(containers, TUNE.interactRange);
-    const drop = !crate && nearest(drops, TUNE.interactRange);
-    const rope = player.alive && !player.climbing && ropeAt(player.pos);
-    if (rope && !crate && !(drop && drop.pos.distanceTo(player.pos) < rope.distance)) {
-      if (input.pressed && input.pressed("interact")) raid.rope = { ...rope, t: 0, moved: false };
-      return { prompt: rope.end === "top" ? "按 F 沿绳索下到地下掩体" : "按 F 沿绳索上到闸门", progress: 0 };
+    if (hold?.passive) {
+      rings.feed(targets, { eye, visible });
+      return { prompt: `${((1 - hold.progress) * hold.seconds).toFixed(1)}s`, progress: hold.progress };
     }
-    if (crate) {
-      if (input.pressed && input.pressed("interact")) {
-        if (crate.loot?.length) openContainer(crate);
-        else raid.search = { target: crate, t: 0, dur: TUNE.searchSeconds / (1 + (raid.character.lootSpeedBonus || 0)) };
+    // At hand and looked at. What the rules hold is theirs to say: theirs is only ever `hold`.
+    const holdTarget = hold && targets.find((target) => target.spot === "hold" && target.kind === hold.kind && target.id === hold.target);
+    let focus = pickTarget(targets.filter((target) => target.spot !== "hold" && (target.spot !== "rope" || !player.climbing)), { pos: player.pos, eye, dir: lookDir, visible });
+    if (hold && (!focus || hold.progress > 0 || !holdTarget || aimScore(holdTarget, eye, lookDir) <= aimScore(focus, eye, lookDir))) {
+      rings.feed(targets, { eye, focus: holdTarget, progress: hold.progress, visible });
+      return {
+        prompt: hold.progress > 0 ? `${hold.label} · ${((1 - hold.progress) * hold.seconds).toFixed(1)}s` : `按住 F ${hold.label}`,
+        progress: holdTarget ? null : hold.progress,
+        intent: down,
+      };
+    }
+    const rope = focus?.spot === "rope" ? ropeAt(player.pos) : null;
+    if (focus?.spot === "rope" && !rope) focus = null;
+    rings.feed(targets, { eye, focus, visible });
+    if (!focus) return { prompt: "", progress: null };
+    if (rope) {
+      if (pressed) raid.rope = { ...rope, t: 0, moved: false };
+      return { prompt: rope.end === "top" ? "按 F 沿绳索下到地下掩体" : "按 F 沿绳索上到闸门", progress: null };
+    }
+    if (focus.spot === "loose") {
+      if (pressed && !raid.grab && !equipmentMove && !useActions.current) {
+        raid.grab = { thing: focus, t: 0 };
+        updateGrab(0);
       }
-      return { prompt: crate.loot?.length ? `按 F 继续搜刮${crate.label}` : `按 F 搜索${crate.label}`, progress: 0 };
+      const { qty } = focus.loot[0] || {};
+      return { prompt: `按 F 拾取${spaced(focus.label)}${qty > 1 ? ` ×${qty}` : ""}`, progress: null };
     }
-    if (drop) {
-      if (input.pressed && input.pressed("interact")) openContainer(drop);
-      return { prompt: `按 F 搜索${drop.label}`, progress: 0 };
+    if (pressed) {
+      // What has been gone through once opens at once; over a relay as soon as the host says so.
+      if (focus.loot && raid.boxes.claim(focus.key)) openContainer(focus);
+      else {
+        raid.search = { target: focus, t: 0, dur: focus.loot ? 0 : TUNE.searchSeconds / (1 + (raid.character.lootSpeedBonus || 0)) };
+        raid.boxes.claim(focus.key);
+        if (!focus.loot) context.audio.play?.("reload_magout", { pos: focus.mark, pitch: 0.55, gain: 0.8 });
+      }
     }
-    return { prompt: "", progress: 0 };
+    return { prompt: `按 F 搜索${spaced(focus.label)}`, progress: null };
   }
 
   // On a rope (src/world/ropes.js): the view goes dark, the body stands at the other end, the view
@@ -1376,13 +1466,18 @@ function createRaidFlow(context, front) {
     raid.power = level;
     context.level?.setHallPower?.(level);
     const { power, tune } = context.render || {};
-    if (power) power.view = Math.max(level, torches.own.on ? 0.5 : 0.13);
-    // the eye does not get used to the dark: what lights it is the torch
-    if (tune) tune.maxExposure = 2 - 0.9 * (context.level?.visibility?.inHall ? 1 - level : 0);
+    if (power) power.view = Math.max(level, torches.own.on ? 0.4 : 0.03);
+    // the eye does not get used to the dark, and black is black in it: what lights it is the torch
+    const night = context.level?.visibility?.inHall ? 1 - level : 0;
+    raid.night = night;
+    if (tune) {
+      tune.maxExposure = 2 - 0.9 * night;
+      tune.lift = 1 - 0.8 * night;
+    }
   }
   function updatePower(dt) {
-    const { boss, blackout } = raid.rules.state, { embers, fadeSeconds } = BOUNTY.blackout;
-    if (blackout) setPower(Math.max(embers, raid.power - dt / fadeSeconds));
+    const { boss, blackout } = raid.rules.state, { fadeSeconds } = BOUNTY.blackout;
+    if (blackout) setPower(Math.max(0, raid.power - dt / fadeSeconds));
     else if (boss.alive && boss.stage === "charging") {
       const k = 1 - boss.left / BOUNTY.boss.chargeSeconds;
       setPower(1 - (0.25 + 0.45 * k) * (0.5 + 0.5 * Math.sin(raid.time * (17 + 30 * k)) * Math.sin(raid.time * 7.3)));
@@ -1452,7 +1547,10 @@ function createRaidFlow(context, front) {
     const intents = bots.update(dt) || {};
     const hold = rules.statusOf(PLAYER) === "up" ? rules.prompt(PLAYER) : null;
     updateRope(dt);
+    updateGrab(dt);
+    rings.clear(); // whatever can be worked now is fed again (interaction)
     const action = interaction(dt, hold);
+    if (bountyHud.mapOpen || overlay.bagOpen) rings.clear();
     if (action.intent) intents[PLAYER] = { interact: true };
     // Over a relay: this player's report goes out, the other humans' held keys come in (the host
     // referees with them), and what the rules then announce leaves with this frame.
@@ -1462,11 +1560,12 @@ function createRaidFlow(context, front) {
     if (net?.host && !rules.state.over && !net.anyoneLeft) rules.stop("deserted");
     // 3v3 对抗: a page that mirrors the rules and missed being put back (it was not listening) does it now.
     if (raid.respawning && rules.mirror && rules.statusOf(PLAYER) === "up") respawn({ id: PLAYER, side: rules.sideOf(OWN) });
-    const view = rules.view(OWN);
+    const view = raid.view = rules.view(OWN);
+    if (!raid.arena && field.update(dt, { cores: rules.state.cores, eye: context.camera.position }) && raid.container) overlay.searchRefresh();
     props.update(dt, rules.state, view, { eye: context.camera.position, held: titleDef(raid.arena ? null : rules.coreOf(PLAYER)?.title)?.colour ?? null });
     signs.update(dt, { view });
     if (input.pressed?.("torch") && player.alive && !raid.arena) torches.toggle();
-    torches.update(dt, { roster: raid.roster, held: player.alive });
+    torches.update(dt, { roster: raid.roster, held: player.alive, dark: raid.night || 0 });
     updatePower(dt);
     updateThrowing(dt);
     throwables.update(dt);
@@ -1586,8 +1685,10 @@ function createRaidFlow(context, front) {
     // A hunter drops what its profile carries; the garrison drops by role.
     if (raid.arena) return; // 3v3 对抗 is kits only: nothing drops
     const table = enemy.hunter ? archetypeOf(enemy.hunter.archetype).profile : enemy.archetype || "scav";
-    makeDrop(enemy.pos.clone(), table, null, enemy.hunt ? `drop:${enemy.hunt.id}` : null);
+    field.killed({ enemy, pos: enemy.pos, table, seedKey: enemy.hunt ? `drop:${enemy.hunt.id}` : null });
   });
+  // …and it lies there once the body has come apart (src/effects/dissolve.js).
+  events.on("enemy:dissolve", ({ enemy, pos }) => field.fallen(enemy, pos));
 
   // Title uses an authored campus camera, never the live first-person view model.
   function showTitleCamera() {
@@ -1618,7 +1719,7 @@ function createRaidFlow(context, front) {
     if (flow.state === "paused") context.audio.setPaused?.(false);
     if (flow.state === "spectating") spectator.stop();
     endAfterlife();
-    raid.container = raid.search = null;
+    letGoOfBoxes();
     player.detached = false;
     // A networked match this page hosts runs on behind the lobby until it is over (background()).
     if (!raid.net) teardown();

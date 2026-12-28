@@ -33,6 +33,10 @@ export const HOUND_GUNS = [
     recoil: 2.45, recoilPitch: 1.22, recoilYaw: 0.54, recoilKick: 0.88, recoilRoll: 0.9,
     bloom: 0.37, spreadHip: 0.8, spreadAds: 0.71,
     length: 0.443, sightZ: 0.169, adsZ: -0.33, hipX: 0.048, hipY: 0.009, hipZ: -0.115,
+    // The dot hangs over the projector block and is thrown up with it by every shot.
+    holoZ: -0.095,
+    // Running: both hands keep the grip and the wrists come up, muzzle to the sky.
+    sprintPose: { p: [0.012, -0.036, -0.055], r: [0.84, 0.2, 0.04] },
     muzzle: [0, -0.389, 0.112], fore: [0.029, -0.025, 0.021], mag: [0.084, -0.065, 0.084],
     bolt: [0, -0.06, 0.095], eject: [0.084, -0.05, 0.084],
   },

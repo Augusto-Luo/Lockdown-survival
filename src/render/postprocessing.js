@@ -325,7 +325,7 @@ uniform sampler2D tScene, tBloom, tBlur, tStreak, tDirt;
 ${Og}
 uniform vec3 uSunCol;
 uniform vec2 uSunUv;
-uniform float uTime, uAspect, uBloom, uDirt, uStreak, uFlare, uCA, uVignette;
+uniform float uTime, uAspect, uBloom, uDirt, uStreak, uFlare, uCA, uVignette, uLift;
 uniform float uDamage, uLowHealth, uAds, uFlash, uFade, uSaturation, uSunOn, uThunder, uAgxMix;
 
 // ---- AgX (Filament/Blender fit, as in three.js) ----
@@ -411,7 +411,7 @@ void main(){
   // gentle S-curve
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
   // lifted, slightly teal blacks
-  col = col * 0.988 + vec3(0.006, 0.0085, 0.011);
+  col = col * 0.988 + vec3(0.006, 0.0085, 0.011) * uLift;
   // saturation (gameplay driven)
   float sat = uSaturation * (1.0 - 0.65 * uLowHealth) * (1.0 - 0.5 * uDamage);
   l = luma(col);
@@ -551,6 +551,7 @@ ${fe}`,
       agxMix: 0.25,
       ca: 0.0013,
       vignette: 0.3,
+      lift: 1, // how much of the lifted blacks: less where it is meant to be dark (src/raid/raid.js)
       grain: 0.02,
       sharpen: 0.3,
       lookPower: 1.18,
@@ -953,6 +954,9 @@ ${fe}`,
         uVignette: {
           value: g.vignette,
         },
+        uLift: {
+          value: g.lift,
+        },
         uDamage: {
           value: 0,
         },
@@ -1262,6 +1266,7 @@ ${fe}`,
         (be.uAgxMix.value = g.agxMix),
         (be.uCA.value = g.ca),
         (be.uVignette.value = g.vignette),
+        (be.uLift.value = g.lift),
         (be.uDamage.value = V(I.damage)),
         (be.uLowHealth.value = V(I.lowHealth)),
         (be.uAds.value = V(I.ads)),

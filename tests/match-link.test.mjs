@@ -13,6 +13,7 @@ import { createThrowables } from "../src/weapons/throwables.js";
 import { createRandom } from "../src/core/random.js";
 import { createMatchLink } from "../src/net/match-link.js";
 import { seatId } from "../src/net/sync.js";
+import { createLootLedger } from "../src/raid/loot-ledger.js";
 
 // What the relay's channel does: to everybody else, or to one player, as JSON, in order.
 function wire() {
@@ -56,17 +57,20 @@ const setupFor = (me) => ({
 });
 
 // One page, set up the way src/raid/raid.js sets a networked match up.
-async function page(me, net, clock, config) {
+async function page(me, net, clock, config, sites) {
   const context = await arena([v(70), v(-100), v(240)]);
   Object.assign(context.player, { yaw: 0, pitch: 0, health: 100, maxHealth: 100, crouching: false, sprinting: false, downed: false });
   context.time = { t: 0 };
   context.throwables = createThrowables(context);
   const setup = setupFor(me), hurts = [], replayed = [];
   const state = { active: true };
+  let boxes = null, bots = null;
   const link = createMatchLink(context, { channel: net.client(me), me, setup, clock, hooks: {
     event(type, payload) { replayed.push({ type, ...payload }); context.events.emit("bounty:event", { type, ...payload }); },
     hurt: (...args) => hurts.push(args),
     replaced: () => { state.replaced = true; },
+    loot: () => boxes,
+    muster: () => bots.muster(),
     active: () => state.active && context.player.alive,
   } });
   const roster = createRoster();
@@ -75,13 +79,14 @@ async function page(me, net, clock, config) {
     members: team.members.map((member, index) => member.local ? { id: "player", slot: "player", name: "你" }
       : { id: seatId(team.id, index), slot: member.archetype, name: member.name, human: member.kind === "human" ? member.id : null }) }));
   const events = [];
-  const rules = createBountyRules({ roster, sites, config, mirror: !link.host, emit(type, payload) {
+  const rules = createBountyRules({ roster, sites, config, mirror: !link.host, opensBoxes: (id) => id === "player" || Boolean(roster.get(id)?.human), emit(type, payload) {
     events.push({ type, ...payload });
     link.announce(type, payload);
     context.events.emit("bounty:event", { type, ...payload });
   } });
   context.raid = { roster };
-  const bots = createHunterBots(context);
+  boxes = createLootLedger({ authority: link.host, ask: (...request) => link.askBox(...request), tell: (records, to) => link.tellBoxes(records, to) });
+  bots = createHunterBots(context);
   const counts = bots.begin({ teams, sites, rules, roster, config, rng: createRandom(setup.seed), net: link });
   const spot = teams.find((team) => team.id === setup.own).spot;
   context.player.pos.copy(spot);
@@ -96,16 +101,16 @@ async function page(me, net, clock, config) {
     context.throwables.update(dt);
     return intents;
   }
-  return { me, context, setup, link, roster, rules, bots, counts, teams, events, hurts, replayed, state, step, body: (id) => roster.get(id).body };
+  return { me, context, setup, link, roster, rules, boxes, bots, counts, teams, events, hurts, replayed, state, step, body: (id) => roster.get(id).body };
 }
 
 // Three pages and a clock they share (each page's own in life; one will do here).
-async function table(config = awake) {
+async function table(config = awake, places = sites) {
   const net = wire();
   let t = 100;
   const clock = () => t;
   const pages = {};
-  for (const id of ["h", "g", "k"]) pages[id] = await page(id, net, clock, config);
+  for (const id of ["h", "g", "k"]) pages[id] = await page(id, net, clock, config, places);
   const all = Object.values(pages);
   // Everybody's frame, then the relay, for `seconds` of the match. holding: who keeps F down.
   const run = (seconds, only = all, holding = []) => {
@@ -120,6 +125,76 @@ async function table(config = awake) {
 }
 const spot = (pos) => [pos.x, pos.y, pos.z].map((n) => +n.toFixed(2));
 const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+test("a time core out of a box goes to the guest the host heard first, and every page hears who has it", async () => {
+  const { h, g, k, run } = await table();
+  run(0.5);
+  const at = g.context.player.pos.clone();
+  k.context.player.pos.copy(at).x += 1;
+  h.rules.eliteKilled({ site: "elite-N1", by: null, pos: at });
+  run(0.6);
+  const core = (page) => page.rules.state.cores[0];
+  assert.deepEqual([h, g, k].map((page) => core(page).state), ["ground", "ground", "ground"]);
+  run(1.5, undefined, ["g"]);
+  assert.equal(core(h).state, "ground", "holding F does nothing to it");
+  assert.equal(g.rules.takeCore("player", "core-elite-N1"), false, "a mirror decides nothing");
+  g.link.takeCore("core-elite-N1");
+  k.link.takeCore("core-elite-N1");
+  run(0.6);
+  assert.deepEqual([core(h).carrier, core(g).carrier, core(k).carrier], ["hounds-1", "player", "hounds-1"]);
+  assert.deepEqual(g.replayed.filter((event) => event.type === "core:picked").map((event) => event.by), ["player"]);
+});
+
+test("a box is one box for everybody: whose hands are in it, what is left of it, and what somebody puts down", async () => {
+  const { h, g, k, run } = await table();
+  run(0.2);
+  assert.equal(g.boxes.claim("crate:4"), null, "a guest asks");
+  assert.equal(k.boxes.claim("crate:4"), null);
+  run(0.2);
+  assert.deepEqual([g.boxes.claim("crate:4"), k.boxes.claim("crate:4"), h.boxes.claim("crate:4")], [true, false, false], "first come");
+  g.boxes.release("crate:4", [{ id: "bandage", qty: 1 }]); // and the rest is in its pack
+  run(0.2);
+  for (const page of [h, g, k]) assert.deepEqual(page.boxes.peek("crate:4").items, [{ id: "bandage", qty: 1 }], page.me);
+  assert.equal(k.boxes.claim("crate:4"), null);
+  run(0.2);
+  assert.equal(k.boxes.holds("crate:4"), true, "free again");
+  k.boxes.put([{ key: "loose:k:1", items: [{ id: "medkit", qty: 1 }], place: { x: 1, y: 0, z: 2, yaw: 0 } }]);
+  run(0.2);
+  assert.equal(h.boxes.claim("loose:k:1"), true, "one page drops it, another picks it up");
+  h.boxes.release("loose:k:1", []);
+  run(0.2);
+  for (const page of [h, g, k]) assert.equal(page.boxes.peek("loose:k:1"), null, page.me);
+});
+
+test("the squad that turns up in the middle of a match stands in the same place on every page and is the host's to move", async () => {
+  const spots = [v(-400, 0, 300), v(-300, 0, -400), v(500, 0, 380)].map((pos) => ({ id: "elite-2", zone: "S1", label: "据点", title: "tide", pos }));
+  const places = { ...sites, late: { id: "elite-2", title: "tide", spots } };
+  const { h, g, k, run, net } = await table({ ...awake, garrison: { ...awake.garrison, eliteSquad: ["elite", "rifleman"], patrols: 1 }, hanging: BOUNTY.hanging }, places);
+  const late = (page) => page.roster.members("garrison").map((entry) => entry.id).filter((id) => id.startsWith("elite-2"));
+  run(0.5);
+  assert.deepEqual([h, g, k].map((page) => late(page).length), [0, 0, 0]);
+  h.rules.state.injected = 1;
+  h.rules.eliteKilled({ site: "elite-N1", by: "alpha-2", pos: v(5) });
+  Object.assign(h.rules.state.cores[0], { state: "carried", carrier: "alpha-2", team: "alpha" });
+  Object.assign(h.rules.state.injectors, [{ id: "inject-UG01", pos: h.body("alpha-2").pos.clone(), used: 0 }]);
+  for (let i = 0; i < 60; i++) h.rules.update(0.1, { "alpha-2": { interact: true } });
+  net.pump();
+  run(1);
+  assert.equal(h.rules.state.injected, 2);
+  for (const page of [h, g, k]) {
+    assert.deepEqual(late(page), ["elite-2-0", "elite-2-1"], page.me);
+    assert.equal(page.link.snapshot().mismatch, false, page.me);
+    for (const id of late(page)) {
+      assert.deepEqual(spot(page.body(id).pos), spot(h.body(id).pos), `${page.me} ${id}`);
+      assert.ok(page.body(id).hang?.asleep, "hanging, like all of them");
+    }
+    if (page !== h) assert.equal(page.body("elite-2-0").remote.owner, "h");
+  }
+  const target = k.body("elite-2-0");
+  target.damage(5, target.pos.clone(), null, "body");
+  run(2.5);
+  for (const page of [h, g, k]) assert.ok(!page.body("elite-2-0").hang?.asleep, `${page.me}: a guest's hit wakes it everywhere`);
+});
 
 test("every page deals the same match from the room's seed, whichever seat is its own", async () => {
   const { h, g, k } = await table();

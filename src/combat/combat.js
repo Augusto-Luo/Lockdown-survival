@@ -135,7 +135,8 @@ function createCombat(context) {
             );
         }
         let a = context.player;
-        const match = context.enemies.list.find(unit => unit.hunt)?.hunt.match;
+        // (the dead leave the list: with everybody else gone the raid still knows the match)
+        const match = context.enemies.list.find(unit => unit.hunt)?.hunt.match ?? (context.raid?.rules ? context.raid : undefined);
         if (a && a.alive && canHit(match, typeof r === "string" ? r : combatantId(match, r), "player")) {
           let l = nm
             .copy(a.pos)

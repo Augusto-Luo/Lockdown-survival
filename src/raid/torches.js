@@ -9,6 +9,9 @@ import { BOUNTY } from "../match/bounty-config.js";
 import { createTorchState } from "./torch-state.js";
 
 const COLOUR = 0xfff0d6, OWN_POWER = 60, OTHER_POWER = 34;
+// Without a torch in a bunker without power (BOUNTY.blackout): what a hand's reach of the dark gives
+// away. The player's own light again, turned into a dim round one that dies at arm's length.
+const GLOW = { power: 0.4, angle: 1.35, penumbra: 1, decay: 1 };
 const BEAMS = 5; // everybody else in a match of six
 const REACH = 9; // metres a beam is seen along
 const SEEN = 60; // metres: beyond this a torch is not drawn
@@ -39,7 +42,8 @@ export function createTorches(context) {
   });
 
   const forward = new Vector3(), right = new Vector3(), up = new Vector3(), from = new Vector3(), dir = new Vector3(), axis = new Vector3(0, 0, 1), turn = new Quaternion();
-  let live = false, clock = 0;
+  const thrown = { distance: mine.distance, angle: mine.angle, penumbra: mine.penumbra, decay: mine.decay };
+  let live = false, clock = 0, night = 0;
 
   // Where a body's torch is and where it points: at the chest, along the aim.
   function carried(body) {
@@ -63,10 +67,23 @@ export function createTorches(context) {
   // The player's light goes where the camera ends up this frame, so it is set just before drawing.
   render.addPrePass(() => {
     const { state } = own;
-    mine.intensity = live ? OWN_POWER * state.level : 0;
+    const lit = live && state.level > 0, glow = live && !lit && night > 0;
+    mine.intensity = lit ? OWN_POWER * state.level : glow ? GLOW.power * night : 0;
     if (!mine.intensity) return;
     const { camera } = context;
     camera.getWorldDirection(forward);
+    mine.distance = lit ? thrown.distance : BOUNTY.blackout.glow * 1.3; // its light is gone well before that
+    mine.angle = lit ? thrown.angle : GLOW.angle;
+    mine.penumbra = lit ? thrown.penumbra : GLOW.penumbra;
+    mine.decay = lit ? thrown.decay : GLOW.decay;
+    if (glow) { // from the chest, forward and a little down: a wall in front, the floor at the feet
+      mine.position.copy(camera.position);
+      mine.position.y -= 0.55;
+      mine.target.position.copy(mine.position).add(forward);
+      mine.target.position.y -= 0.5;
+      mine.target.updateMatrixWorld();
+      return;
+    }
     right.setFromMatrixColumn(camera.matrixWorld, 0);
     up.setFromMatrixColumn(camera.matrixWorld, 1);
     mine.position.copy(camera.position).addScaledVector(right, 0.2).addScaledVector(up, -0.2);
@@ -81,6 +98,7 @@ export function createTorches(context) {
 
   function reset() {
     live = false;
+    night = 0;
     own.reset();
     context.player.torch = context.player.torchFlicker = false;
     dark();
@@ -98,8 +116,10 @@ export function createTorches(context) {
       context.audio?.play?.(own.toggle() ? "torch_on" : "torch_off", { jitter: 0 });
     },
     // roster: everybody in the match. held: whether the player is on their feet or down (not dead).
-    update(dt, { roster, held = true } = {}) {
+    // dark: 0..1, how much of the light where the player stands is gone.
+    update(dt, { roster, held = true, dark: gone = 0 } = {}) {
       if (!live) return;
+      night = held ? gone : 0;
       clock += dt;
       const { player, camera } = context;
       if (!held && own.state.on) own.toggle(false);

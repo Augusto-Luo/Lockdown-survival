@@ -248,7 +248,8 @@ export const HUNT_SOUNDS = {
   hunt_charge: { gen: charge, n: 1, sr: SR, peak: 0.8, bus: "world", max: 1, pri: 8, ref: 12, roll: 0.7 },
   hunt_dark: { gen: dark, n: 1, sr: SR, peak: 0.85, bus: "near", max: 1, pri: 10 },
   hunt_roar: { gen: roar, n: 2, sr: SR, peak: 0.95, bus: "world", max: 1, pri: 9, ref: 16, roll: 0.7 },
-  hunt_wake: { gen: shriek, n: 4, sr: SR, peak: 0.8, bus: "world", max: 4, pri: 9, ref: 15, roll: 0.75 },
+  // the one thing here that has to cut through a firefight: `over` goes round the compressor (audio.js)
+  hunt_wake: { gen: shriek, n: 4, sr: SR, peak: 0.95, bus: "world", max: 4, pri: 10, ref: 24, roll: 0.7, over: 0.55 },
   hunt_drop: { gen: drop, n: 3, sr: SR, peak: 0.85, bus: "world", max: 4, pri: 6, ref: 8, roll: 1 },
   hunt_lamp: { gen: lamp, n: 1, sr: SR, peak: 0.5, bus: "world", max: 3, pri: 4, ref: 6, roll: 0.8 },
   hunt_take: { gen: take, n: 1, sr: SR, peak: 0.5, bus: "world", max: 2, pri: 6, ref: 4, roll: 1 },

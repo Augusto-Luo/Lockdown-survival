@@ -649,3 +649,36 @@ test("a replacement Hound drum retains live rounds and takes a short reserve onl
   tick(60);
   assert.deepEqual([w.ammo, w.reserve], [5, 0]);
 });
+
+test("The revolver's dot is thrown up with the gun and is back on the shot ray before the next round", async () => {
+  const { context } = setup();
+  const weapon = await createWeapon(context);
+  await weapon.setPrimary("revolver");
+  weapon.reset();
+  const dot = context.camera.getObjectByName("aim-reticle").position;
+  context.input.ads = true;
+  for (let frame = 0; frame < 60; frame++) weapon.update(1 / 60);
+  assert.ok(Math.hypot(dot.x, dot.y) < 1e-4, "at rest it is on the shot ray");
+  Object.assign(context.input, { fire: true, firePressed: true });
+  weapon.update(1 / 120);
+  Object.assign(context.input, { fire: false, firePressed: false });
+  let top = 0, seconds = 1 / 120;
+  for (; seconds < 60 / 140 - 0.02; seconds += 1 / 120) {
+    weapon.update(1 / 120);
+    top = Math.max(top, dot.y);
+  }
+  assert.ok(top > 0.01, `it rides the kick: ${top}`);
+  assert.ok(Math.hypot(dot.x, dot.y) < 4e-4, `settled before the next round: ${dot.x} ${dot.y}`);
+});
+
+test("Running with the revolver lifts the muzzle instead of laying the gun over", async () => {
+  const { context } = setup();
+  const weapon = await createWeapon(context);
+  await weapon.setPrimary("revolver");
+  weapon.reset();
+  context.player.sprinting = true;
+  for (let frame = 0; frame < 90; frame++) weapon.update(1 / 60);
+  const { x: pitch, z: roll } = weapon.root.rotation;
+  assert.ok(pitch > 0.7, `muzzle up: ${pitch}`);
+  assert.ok(Math.abs(roll) < 0.2, `upright: ${roll}`);
+});

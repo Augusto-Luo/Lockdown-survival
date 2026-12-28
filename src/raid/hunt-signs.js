@@ -1,8 +1,9 @@
 // What a hunt tells the player, told in light and sound: nothing here has a word in it, on screen or
 // anywhere. The rules announce, this decides who in the match may see or hear it, and plays it.
-//   a Mini-Boss    a low pulse every now and then, from near where it is: its voice, its beats, its colour
+//   a Mini-Boss    nothing, until somebody finds it; its voice, its beats and its colour as it falls
 //   an echo post   a slice of light towards the answer, and the answer's voice: closer together means nearer
-//   a time core    in at a post, a bell for the whole map; the squad that did it gets one more echo
+//   a time core    in at a post, a bell for the whole map; the squad that did it gets one more echo;
+//                  with enough of them in, the terminals at the gates come on with a clack
 //   what hangs     a shriek as it comes awake (src/enemies/hanging.js), and the thud of it landing
 //   our way out    a tick from its direction, faster and higher the closer we are; only for a squad that may leave
 // Everything timed runs on the match's own clock, so every page of a networked match agrees.
@@ -19,25 +20,6 @@ const mix = (a, b, k) => a + (b - a) * k;
 // (hunt_wake: 0 long, 1 bark + long, 2 and 3 the same, higher).
 const SHRIEK = { boss: [0.6, [0, 1, 0]], elite: [0.76, [1, 0, 3]], guard: [0.92, [0, 3, 2]], heavy: [0.8, [0, 1, 2]], raider: [1, [2, 1, 0]], scav: [1.08, [3, 2, 1]] };
 const CHORUS = 1.4; // seconds: whoever joins in within this of the last one stays under it
-
-// A number in 0..1 out of a word and a count, the same on every page.
-function chance(word, count) {
-  let hash = 2166136261 ^ count;
-  for (let i = 0; i < word.length; i++) hash = Math.imul(hash ^ word.charCodeAt(i), 16777619);
-  hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
-  return ((hash ^ (hash >>> 13)) >>> 0) / 4294967296;
-}
-
-/** When a Mini-Boss gives itself away for the `count`-th time (seconds of match time), and how far beside itself. */
-export function pulseAt(id, count, tune = BOUNTY.pulse) {
-  const [least, most] = tune.every, middle = (least + most) / 2;
-  const angle = chance(id + "a", count) * Math.PI * 2, off = Math.sqrt(chance(id + "r", count)) * tune.jitter;
-  return {
-    time: middle * (count + chance(id, 0)) + (chance(id + "t", count) - 0.5) * (most - least),
-    x: Math.cos(angle) * off,
-    z: Math.sin(angle) * off,
-  };
-}
 
 /** Seconds of the strokes of an echo: `beats` of them, again and again for `show` seconds, denser when nearer. */
 export function echoBeats(beats, band, show = BOUNTY.echo.showSeconds) {
@@ -67,7 +49,7 @@ export function wayOut(from, exit) {
 }
 
 export function createHuntSigns(context, props) {
-  let match = null, counts = new Map(), later = [], tick = 0, lamps = 0, shrieks = 0, lastShriek = -9;
+  let match = null, later = [], tick = 0, lamps = 0, shrieks = 0, lastShriek = -9;
   const play = (name, options) => context.audio?.play?.(name, options);
   const colourOf = (title) => titleDef(title)?.colour ?? BONE;
   const voiceOf = (title) => {
@@ -80,7 +62,6 @@ export function createHuntSigns(context, props) {
 
   function reset() {
     match = null;
-    counts = new Map();
     later = [];
     tick = lamps = shrieks = 0;
     lastShriek = -9;
@@ -91,7 +72,7 @@ export function createHuntSigns(context, props) {
     const now = match.rules.state.time, [pitch, takes] = SHRIEK[enemy.archetype] || SHRIEK.scav;
     shrieks = now - lastShriek < CHORUS ? shrieks + 1 : 0;
     lastShriek = now;
-    play("hunt_wake", { pos: { x: pos.x, y: pos.y, z: pos.z }, variant: takes[shrieks % 3], pitch, jitter: 0.05, gain: shrieks ? 0.62 : 1 });
+    play("hunt_wake", { pos: { x: pos.x, y: pos.y, z: pos.z }, variant: takes[shrieks % 3], pitch, jitter: 0.05, gain: shrieks ? 0.75 : 1 });
   });
   context.events.on("enemy:drop", ({ enemy, pos, dead }) => {
     if (match) play("hunt_drop", { pos: above(pos, 0.3), pitch: enemy.archetype === "boss" ? 0.7 : enemy.archetype === "elite" ? 0.84 : 1, gain: dead ? 0.8 : 1 });
@@ -121,6 +102,10 @@ export function createHuntSigns(context, props) {
       props.answer(payload.post, colour);
       for (let i = 0; i < 3; i++) props.wave(pos, colour, { to: 26, seconds: 1.8, height: 3.4, after: i * 0.28 });
       context.events.emit("hunt:clock", { colour });
+      if (payload.count === BOUNTY.gate.needs) after(1.5, () => {
+        const gate = nearestGate();
+        if (gate) play("hunt_lamp", { pos: above(gate.pos), pitch: 0.62, gain: 1.4, jitter: 0 });
+      });
     } else if (type === "echo:sent") after(2.4, () => echo(payload)); // once the bell has died down
     else if (type === "echo:read") echo(payload);
     else if (type === "core:picked" || type === "core:dropped") play("hunt_take", { pos: above(pos, 0.6), pitch: type === "core:picked" ? 1 : 0.72 });
@@ -154,27 +139,6 @@ export function createHuntSigns(context, props) {
     return (match.sites.gates || []).reduce((best, gate) => (!best || flat(gate.pos, from) < flat(best.pos, from) ? gate : best), null);
   }
 
-  function pulses() {
-    const { state } = match.rules;
-    for (const elite of state.elites) {
-      if (!elite.alive) continue;
-      if (!counts.has(elite.id)) {
-        let first = 0;
-        while (pulseAt(elite.id, first).time < state.time) first++; // a page that comes in late does not catch up
-        counts.set(elite.id, first);
-      }
-      const due = pulseAt(elite.id, counts.get(elite.id));
-      if (state.time < due.time) continue;
-      counts.set(elite.id, counts.get(elite.id) + 1);
-      const body = match.roster.get(`${elite.id}-0`)?.body;
-      const at = body?.pos || elite.pos, pos = { x: at.x + due.x, y: at.y, z: at.z + due.z };
-      const title = titleDef(elite.title), away = flat(pos, ears());
-      const { range } = BOUNTY.pulse, fade = Math.min(1, Math.max(0, (range + 15 - away) / 30));
-      if (fade > 0) play("hunt_pulse", { pos: above(pos), variant: voiceOf(elite.title), gain: fade, jitter: 0 });
-      for (let beat = 0; beat < (title?.beats || 1); beat++) props.wave(pos, title?.colour ?? BONE, { to: 16, seconds: 1.3, height: 3, strength: 0.55, after: beat * 0.46 });
-    }
-  }
-
   // The tick of our way out, from a point close by in its direction.
   function beacon(dt, view) {
     const exit = view.extraction;
@@ -203,7 +167,6 @@ export function createHuntSigns(context, props) {
         if (near) play("hunt_lamp", { pos: above(near.pos), pitch: 0.9 + 0.12 * step });
       }
     }
-    pulses();
     if (heard) beacon(dt, view || match.rules.view(match.team));
   }
 

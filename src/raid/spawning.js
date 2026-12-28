@@ -11,47 +11,41 @@ export function isSafeGroundPoint(physics, pos) {
   return !physics?.nav?.isWalkable || physics.nav.isWalkable(pos.x, pos.z, pos.y);
 }
 
-// Raised floors a squad can hold: of every level `minY` metres up or more, one spot per `cell`
-// metres that is joined to `anchor` and has `size` separate places to stand on that same level
-// within `reach` (a gantry is too narrow for a formation, so the squad strings out along it;
-// `level` keeps stairs and ramps out).
-// Read off the nav graph, since the ground field only samples the street.
-export function upperSquadPoints(physics, anchor, { minY = 2.5, cell = 3, size = 3, reach = 5, level = 0.45, apart = 1.7 } = {}) {
-  const nav = physics?.nav;
-  if (!nav?.nodes?.length) return [];
-  const bins = new Map(), binOf = (x, z) => `${Math.floor(x / reach)},${Math.floor(z / reach)}`;
-  const high = [];
-  for (const node of nav.nodes) {
-    if (node.y < minY) continue;
-    high.push(node);
-    const key = binOf(node.x, node.z);
-    if (!bins.has(key)) bins.set(key, []);
-    bins.get(key).push(node);
-  }
-  const seen = new Set(), points = [], spot = new Vector3();
-  for (const node of high) {
-    const key = `${Math.floor(node.x / cell)},${Math.floor(node.z / cell)},${Math.round(node.y)}`;
-    if (seen.has(key)) continue;
-    const pos = new Vector3(node.x, node.y, node.z);
-    if ((anchor && nav.canReach && !nav.canReach(anchor, pos)) || !isSafeGroundPoint(physics, pos)) continue;
-    const near = [];
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
-      for (const other of bins.get(binOf(node.x + dx * reach, node.z + dz * reach)) || [])
-        if (Math.abs(other.y - node.y) <= level && Math.hypot(other.x - node.x, other.z - node.z) <= reach) near.push(other);
-    near.sort((a, b) => Math.hypot(a.x - node.x, a.z - node.z) - Math.hypot(b.x - node.x, b.z - node.z));
-    const taken = [pos];
-    for (const other of near) {
-      if (taken.length === size) break;
-      spot.set(other.x, other.y, other.z);
-      if (taken.some((held) => held.distanceToSquared(spot) < apart ** 2) || !isSafeGroundPoint(physics, spot) ||
-          (nav.canReach && !nav.canReach(pos, spot))) continue;
-      taken.push(spot.clone());
+// A squad that keeps its distance: the first on `center`, the others `apart` metres (least, most) from
+// it and at least the least from each other, on the same floor, in plain sight of the middle and
+// joined to it on foot. Drawn by `rng`; each one after the first goes where the squad is thinnest.
+// Where the place is too tight they move closer, half the distance at the least; [] if that fails too.
+export function spreadSquad(center, count, rng, physics, { apart: [least, most], level = 1.2 }) {
+  const nav = physics?.nav, eye = new Vector3(center.x, center.y + 1.6, center.z), spot = new Vector3();
+  const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const around = (nav?.nodes || []).filter((node) => Math.abs(node.y - center.y) <= level && flat(node, center) <= most && flat(node, center) >= least * 0.5);
+  const fit = new Map();
+  const stands = (node) => {
+    if (!fit.has(node)) {
+      const pos = new Vector3(node.x, node.y, node.z);
+      fit.set(node, isSafeGroundPoint(physics, pos) && (!nav.canReach || nav.canReach(center, pos)) &&
+        physics.lineOfSight(eye, spot.set(pos.x, pos.y + 1.6, pos.z)));
     }
-    if (taken.length < size) continue;
-    seen.add(key);
-    points.push({ pos });
+    return fit.get(node);
+  };
+  for (const gap of [least, least * 0.75, least * 0.5]) {
+    const squad = [center.clone()], open = around.filter((node) => flat(node, center) >= gap);
+    while (squad.length < count) {
+      let best = null, score = 0;
+      for (let tries = 0; tries < 48 && open.length; tries++) {
+        const node = open[Math.min(open.length - 1, Math.floor(rng() * open.length))];
+        const room = Math.min(...squad.map((other) => flat(other, node)));
+        if (room < gap || room <= score || !stands(node)) continue;
+        best = node;
+        score = room;
+        if (squad.length === 1) break; // the second anywhere, whoever comes after opposite
+      }
+      if (!best) break;
+      squad.push(new Vector3(best.x, best.y, best.z));
+    }
+    if (squad.length === count) return squad;
   }
-  return points;
+  return [];
 }
 
 export function chooseSpawnPoint(points, rng, physics) {

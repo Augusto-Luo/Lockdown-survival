@@ -23,7 +23,8 @@ import {
 import { houndDisplayGun } from "../weapons/hound-guns.js";
 import { createGripSolver } from "./human-pose.js";
 import { SWAP_HIDE, THROW_SECONDS, createTactics, placeFoot, propInHand, resetTactics, springTo, stepTactics, supportHand } from "./tactical-motion.js";
-import { operatorRole } from "./bodies/operator-palette.js";
+import { SQUAD_ROLES, TEAM_COLORS, operatorRole } from "./bodies/operator-palette.js";
+import { ROBOT_SPECS } from "./bodies/robot-body.js";
 import { squadBody, loadSquadMesh } from "./bodies/squad-models.js";
 import {
   FOREARM,
@@ -39,7 +40,9 @@ import {
   operatorDepthMaterial,
   operatorMaterial,
   prewarmRobots,
+  teamColor,
 } from "./operator-mesh.js";
+import { BOUNTY } from "../match/bounty-config.js";
 
 const LOADOUTS = ["m77", "bully", "wstr", "magnum"];
 const ARM_REACH = (UPPER_ARM + FOREARM) * 0.985;
@@ -487,10 +490,33 @@ export function resetHumanMotion(human, enemy) {
   human.velF = human.velR = human.moveW = human.run = 0;
   human.stagger = human.staggerV = 0;
   human.lastHp = enemy.hp ?? null;
+  // Its last death took it apart (src/effects/dissolve.js): its own look again, all of it there.
+  human.skin.material = human.suit?.material || operatorMaterial();
+  human.skin.visible = human.skin.castShadow = true;
   human.rifle.visible = true;
   human.bones.pelvis.position.x = 0;
   human.bones.pelvis.position.z = 0;
   human.bones.spine.rotation.set(0, 0, 0);
+}
+
+// Every look a body can have in a match, for what has to be ready before the first of them dies:
+// [{ geometry, material }]. The suits are loaded by then (squad-models.js preloadSquadBodies).
+export async function bodyLooks() {
+  const looks = Object.keys(ROBOT_SPECS).map((id) => ({ geometry: buildRobotGeometry(id), material: operatorMaterial() }));
+  for (const grade of ["elite", "guard"]) {
+    for (const { colour } of BOUNTY.elites.titles) looks.push({ geometry: buildRobotGeometry(grade, colour), material: operatorMaterial() });
+  }
+  if (typeof document === "undefined") return looks;
+  const suits = await Promise.allSettled(["wolves", "hounds"].flatMap((squad) => SQUAD_ROLES.map((role) => loadSquadMesh(squad, role))));
+  for (const { value } of suits) if (value) looks.push({ geometry: value.geometry, material: value.material });
+  return looks;
+}
+
+// The colour a body is known by: its squad's, or that of its lamps.
+export function bodyColour(human) {
+  const spec = ROBOT_SPECS[human.style];
+  if (spec) return typeof human.team === "number" ? human.team : spec.palette.light;
+  return teamColor(human.team) ?? TEAM_COLORS.alpha;
 }
 
 export function syncHumanLook(human, enemy) {

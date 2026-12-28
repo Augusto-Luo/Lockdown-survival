@@ -155,6 +155,7 @@ test("a mirror restored from the referee's snapshot answers as the referee does"
   host.run(3, { "alpha-1": { interact: true } });
   host.move("alpha-2", 0, 50);
   host.move("alpha-3", 50, 0);
+  host.rules.state.injected = BOUNTY.gate.needs; // the terminals answer
   host.run(3, { "alpha-2": { interact: true }, "alpha-3": { interact: true } });
   host.rules.bossBroken({ pos: { x: 100, y: 0, z: 0 } });
   host.run(BOUNTY.boss.chargeSeconds + 1);

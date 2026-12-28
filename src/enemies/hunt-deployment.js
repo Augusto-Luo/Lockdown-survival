@@ -1,11 +1,12 @@
 import { Vector3 } from "../vendor/three-r180.js";
-import { placeSquad, isSafeGroundPoint } from "../raid/spawning.js";
+import { placeSquad, spreadSquad, isSafeGroundPoint } from "../raid/spawning.js";
 import { kitDef } from "../raid/kits.js";
 import { itemDef } from "../raid/items.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { GARRISON } from "../match/teams.js";
 import { zoneAt } from "../world/region-query.js";
 import { titleDef } from "../match/bounty-config.js";
+import { createRandom } from "../core/random.js";
 import { applyEnemyDifficulty } from "./difficulty.js";
 import { fitShield } from "./shield.js";
 import { hangUp } from "./hanging.js";
@@ -114,7 +115,7 @@ export function deployHunter(context, match, team, member, pos, yaw) {
 
 export function deployHunt(context, match, teams, register) {
   const { physics, level, enemies } = context;
-  const { config, sites, rng, roster } = match;
+  const { config, sites, rng, roster, rules } = match;
   function spawn(pos, options) {
     const enemy = enemies.spawn("hound", pos, options);
     if (!enemy) throw new Error("Hound pool exhausted during deployment");
@@ -152,7 +153,7 @@ export function deployHunt(context, match, teams, register) {
     }
     if (options.squadId?.startsWith("elite-")) {
       // Everything about one Mini-Boss speaks one colour: its own lamps and its guards' (human-shells.js).
-      const title = titleDef(sites.elites.find(site => site.id === options.squadId)?.title, config);
+      const title = titleDef(rules.state.elites.find(site => site.id === options.squadId)?.title, config);
       enemy.lamp = title?.colour ?? null;
       if (options.squadRole === "leader") {
         const { health, shield } = config.elites.leader;
@@ -171,9 +172,18 @@ export function deployHunt(context, match, teams, register) {
     if (config.hanging) hangUp(enemy, id, physics, config.hanging);
   }
 
-  // `level`: the squad keeps within that many metres of the centre's height (a raised stronghold).
-  function deploySquad(id, profiles, center, level = Infinity) {
+  // `apart`: the squad hangs that far (least, most) from its leader where the place allows. dice: a
+  // squad that comes later brings its own, the same on every page.
+  function deploySquad(id, profiles, center, { apart = null, dice = rng } = {}) {
     if (!profiles.length) return;
+    const wide = apart ? spreadSquad(center, profiles.length, dice, physics, { apart }) : [];
+    const formation = wide.length ? wide : huddle(id, profiles, center, dice);
+    profiles.forEach((profile, i) => garrison(`${id}-${i}`, profile, formation[i], {
+      squadId: id, squadRole: i ? "guard" : "leader", squadSlot: [0, -1, 1, 2][i],
+    }, center, 30));
+  }
+  // Shoulder to shoulder, bent round whatever stands there.
+  function huddle(id, profiles, center, dice) {
     const nearby = field.filter(p => p.distanceToSquared(center) < 16 ** 2 && Math.abs(p.y - center.y) < 2);
     for (let turn = 0; turn < 12; turn++) {
       const raw = center.clone().add(new Vector3(Math.cos(turn), 0, Math.sin(turn)).multiplyScalar(3 + turn / 2));
@@ -181,16 +191,22 @@ export function deployHunt(context, match, teams, register) {
       if (Math.abs(point.y - center.y) < 2 && (!physics.nav.canReach || physics.nav.canReach(center, point))) nearby.push(point);
     }
     const options = { size: profiles.length, minPlayerDistance: 0 };
-    const exact = placeSquad([center], center, rng, physics, options);
-    const held = exact.length && exact.every(p => Math.abs(p.y - center.y) <= level);
-    const formation = held ? exact : placeSquad(level < Infinity ? [] : nearby, center, rng, physics, { ...options, gatherAt: center, gatherLevel: level });
+    const exact = placeSquad([center], center, dice, physics, options);
+    const formation = exact.length ? exact : placeSquad(nearby, center, dice, physics, { ...options, gatherAt: center });
     if (formation.length !== profiles.length) throw new Error(`No reachable formation around ${id}`);
-    profiles.forEach((profile, i) => garrison(`${id}-${i}`, profile, formation[i], {
-      squadId: id, squadRole: i ? "guard" : "leader", squadSlot: [0, -1, 1, 2][i],
-    }, center, 30));
+    return formation;
   }
+  // A Mini-Boss squad the rules have but the ground has not: those there from the start, and the one
+  // that comes later (src/match/bounty-rules.js `reinforce`).
+  match.muster = () => {
+    for (const site of rules.state.elites) {
+      if (roster.get(`${site.id}-0`)) continue;
+      const dice = rules.state.late == null ? rng : createRandom(1 + rules.state.late * 7919);
+      deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos), { apart: config.garrison.eliteApart, dice });
+    }
+  };
   deploySquad("lair", config.garrison.bossSquad, lair);
-  for (const site of sites.elites) deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos), site.upper ? 1.2 : Infinity);
+  match.muster();
   const stations = field.filter(p => p.y > -2 && zoneAt(p.x, p.z, p.y)?.code !== "UG" &&
     sites.elites.every(site => horizontal(p, site.pos) >= 25) &&
     teams.every(t => horizontal(p, t.start.pos) >= config.garrison.patrolClearOfStart));

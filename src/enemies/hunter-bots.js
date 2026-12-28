@@ -38,6 +38,7 @@ export function createHunterBots(context) {
   const { enemies, events } = context;
   let match = null;
   const teamsById = new Map(), units = [];
+  const bossUnit = () => units.find(({ id }) => id === "lair-0")?.body;
 
   function reset() {
     for (const { id, body } of units) {
@@ -60,7 +61,7 @@ export function createHunterBots(context) {
     // arena: 3v3 对抗 only (src/raid/skirmish-arena.js); the squads then fight each other inside
     // it and nothing else is deployed. A bounty match has none.
     match = { roster, rules, sites, rng, config, physics: context.physics, level: context.level,
-      arena: sites.arena || null, teams,
+      arena: sites.arena || null, teams, net,
       player: playerTeam ? player.body : null, downAt: new Map(), // combatant id -> when they last went down
       shared: Boolean(net), remote: Boolean(net && !net.host),
       // the bodies of humans playing from other pages: the host fights in detail around them too
@@ -93,7 +94,7 @@ export function createHunterBots(context) {
   }
 
   // 3v3 对抗: one seat's body again, at `pos`, in its kit and with the squad's gun. The body that
-  // fell stays where it is, a wreck and nobody's; the roster entry keeps its id and its place, so
+  // fell comes apart where it is and is nobody's; the roster entry keeps its id and its place, so
   // the rules, the link and the HUD go on as they were. Every page does this for the bodies it shows.
   function respawn(id, pos, yaw = 0) {
     const entry = match && units.find(unit => unit.id === id && unit.kind !== GARRISON);
@@ -452,6 +453,10 @@ export function createHunterBots(context) {
     const entry = by && match.roster.get(combatantId(match, by));
     if (entry && entry.kind !== GARRISON) match.rules.eliteHit({ site: enemy.squadId, team: entry.team, amount });
   };
+  // The Boss, hit while it was still keeping quiet in the dark.
+  events.on("enemy:hit", ({ enemy, remote }) => {
+    if (match && !match.remote && !remote && enemy === bossUnit()) match.rules.bossFound?.();
+  });
   events.on("enemy:hit", ({ enemy, by, damage, absorbed, remote }) => { if (!remote) tallied(enemy, by, damage + (absorbed || 0)); });
   events.on("enemy:shield", ({ enemy, by, blocked, remote }) => { if (!remote && blocked > 0) tallied(enemy, by, blocked); });
   // A frag in the air: the squad bots it will land on think again at once instead of on their beat.
@@ -472,7 +477,7 @@ export function createHunterBots(context) {
       const killer = match.roster.get(killerId);
       const by = killer && killer.kind !== GARRISON ? killer.id : null;
       if (enemy.squadId === "lair") match.rules.bossKilled({ by, pos });
-      else if (match.sites.elites?.some(site => site.id === enemy.squadId))
+      else if (match.rules.state.elites?.some(site => site.id === enemy.squadId))
         match.rules.eliteKilled({ site: enemy.squadId, by, pos });
     }
   });
@@ -486,6 +491,7 @@ export function createHunterBots(context) {
         if (body !== victim?.body && (team === victim?.team || body.hunt?.target === victim?.body)) wake(body, now, BOT_PACE.hear);
       }
     }
+    if (event.type === "elite:arrived") muster();
     if (event.type === "hunter:downed") {
       if (unit?.hunter) unit.setDowned(true);
       match.downAt.set(event.id, match.rules.state.time);
@@ -520,7 +526,6 @@ export function createHunterBots(context) {
     }
   });
 
-  const bossUnit = () => units.find(({ id }) => id === "lair-0")?.body;
   // The Boss is somewhere else now: whoever was fighting it has lost it, and it starts over with
   // less health, no shield and quicker feet.
   function bossShifted(pos) {
@@ -546,11 +551,28 @@ export function createHunterBots(context) {
   }
   // In the dark it does not stay put: the referee names the next spot, the Boss goes there, shooting.
   function bossMoves() {
-    const goal = match.rules.state.boss?.goal, body = goal && bossUnit();
+    const { boss } = match.rules.state;
+    if (boss?.stage === "dark" && boss.left > 0) return quietBoss(boss);
+    const goal = boss?.goal, body = goal && bossUnit();
     if (!body?.alive || body.remote || body.hunt.goal === goal) return;
     const to = new Vector3().copy(goal);
     Object.assign(body.hunt, { goal, anchor: to, shiftTo: to.clone(), thinkAt: 0 });
     body.issueMoveOrder(to, body.lastKnown);
+  }
+
+  // Fresh into the dark it lets everybody be (hunt-perception.js), until somebody is right beside it.
+  function quietBoss(boss) {
+    const body = bossUnit(), { touch } = match.config.boss;
+    if (body?.alive && match.roster.list.some(entry => entry.kind !== GARRISON && match.rules.isUp(entry.id) &&
+      entry.body.pos.distanceToSquared(body.pos) < touch ** 2)) match.rules.bossFound();
+  }
+
+  // The squads the rules have by now and the ground has not. Every page puts them there: the body of
+  // a late one is a puppet on all but the host's, like the rest of the garrison.
+  function muster() {
+    const count = units.length;
+    match?.muster?.();
+    if (match && units.length > count) match.net?.reinforced();
   }
 
   function status() {
@@ -559,5 +581,5 @@ export function createHunterBots(context) {
       state: match.rules.statusOf(id), plan: body.hunt.plan,
     }));
   }
-  return { begin, update, status, reset, respawn, arm };
+  return { begin, update, status, reset, respawn, arm, muster };
 }

@@ -1,6 +1,5 @@
 import {
   Box3,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -8,7 +7,6 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   Vector3,
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
@@ -17,6 +15,8 @@ import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import { castsNoShadowName, isGroundName } from "../campus-weather/material-kinds.js";
 import { sunReach } from "./sun-reach.js";
 import { carveGeometry } from "./map-cuts.js";
+import { LOOT_SPOTS, standAt } from "./loot-spots.js";
+import { createLootCuts } from "./loot-cuts.js";
 import { decodeBallistic } from "./ballistic-data.js";
 import { decodeCampusNav, hashText } from "./campus-nav.js";
 import { BUNKER_ROOMS, HALL, bunkerRoomAt, hallPoint } from "./bunker-rooms.js";
@@ -251,15 +251,13 @@ const WEST_DOORS = [
 ];
 
 export function createCampusRaidPoints(query) {
-  function chooseOpen(x, z, maxY = 1, occupied = [], clearance = 0) {
+  function chooseOpen(x, z, maxY = 1) {
     for (let ring = 0; ring <= 6; ring += 0.75) {
       const steps = ring === 0 ? 1 : 16;
       for (let step = 0; step < steps; step++) {
         const angle = step * Math.PI / 8;
         const pos = query.supported(x + Math.cos(angle) * ring, z + Math.sin(angle) * ring, maxY, 0.45);
-        // Spacing counts on one level only: a gate terminal on a -1 landing does not crowd the
-        // street above it.
-        if (pos && occupied.every((other) => Math.abs(other.y - pos.y) > 2.5 || other.distanceToSquared(pos) >= clearance ** 2)) return pos;
+        if (pos) return pos;
       }
     }
     return null;
@@ -280,7 +278,7 @@ export function createCampusRaidPoints(query) {
     { id: "gardens", label: "南门花园", short: "L", x: 60, z: 112 },
     // Picked off the 18 m ground field by farthest-point sampling over the twelve above: every one
     // is walkable nav joined to the main graph, has room for a squad (3 m disc), stays 30 m from
-    // all the bunker doors and outside the elite zones (N1, W1, E2). The old research-station start sat in
+    // all the bunker doors and outside the zones a squad may stand outdoors in (N1, W1, E2). The old research-station start sat in
     // the middle of N1, where no stronghold could keep 60 m from it, so it moved to N1's east tip. tests/match-sites.test.mjs holds
     // them to that.
     { id: "antenna-east", label: "天线场东端", short: "M", x: 97, z: -70 },
@@ -386,63 +384,19 @@ export function createCampusRaidPoints(query) {
       }
     }
   }
+  // What can be searched is part of the place (loot-spots.js); all that is worked out here is where
+  // one stands for it. A spot nobody can stand at is a fault in the map or in the list: say which.
   const lootPoints = [];
-  const containerModel = { supply: "military", military: "military", salvage: "recycling", medical: "health", ammo: "ammo" };
-  const occupied = [...playerStarts, ...gates].map((point) => point.pos);
-  for (const [id, label, tier, x, z, maxY = 1] of [
-    // N1 freight yard, on the research station's old site.
-    ["north-medical", "北场医疗箱", "medical", 10, -138],
-    ["station-ammo", "北场弹药箱", "ammo", 34, -127],
-    ["station-yard", "南广场回收箱", "salvage", -8, -116],
-    ["station-east", "北场东侧军规箱", "military", 51, -109],
-    // N2 research station and courts, C1 central spine.
-    ["court-supply", "研究站补给箱", "supply", 23, -88],
-    ["pine-medical", "松林医疗箱", "medical", 59, -74],
-    ["boulevard-ammo", "教学步道弹药箱", "ammo", 35, -55],
-    ["ctrl-military", "CTRL 地标军规箱", "military", -33, -99],
-    ["relay-supply", "中继塔补给箱", "supply", -20, -43],
-    ["link-salvage", "连廊回收箱", "salvage", 2, 54],
-    // W1 array yard and the elevated ring. W2 and W3 supply their outer approaches.
-    ["upper-military", "R05 环廊军规箱", "military", -82, -33.5, 10],
-    ["yard-salvage", "回收分选箱", "salvage", -74, -67],
-    ["yard-medical", "阵列场医疗箱", "medical", -62, -4],
-    ["gate-military", "主控舱军规箱", "military", -45, -77],
-    ["terrace-ammo", "台地弹药箱", "ammo", -104, -40],
-    ["terrace-supply", "机房补给箱", "supply", -104, 13],
-    ["grove-supply", "林地方庭补给箱", "supply", -70, -114],
-    // E1 planetarium, E2 relay works, E3 deck and E4 tree line.
-    ["west-wing-ammo", "三教西翼弹药箱", "ammo", 7, -43],
-    ["dome-medical", "天文馆医疗箱", "medical", 28, -3],
-    ["east-wing-military", "三教东翼军规箱", "military", 68, -13],
-    ["works-military", "塔基军规箱", "military", 59, 32],
-    ["works-salvage", "工地回收箱", "salvage", 14, 18],
-    ["south-block-ammo", "二教南楼弹药箱", "ammo", 41, 72],
-    ["east-supply", "二教东翼补给箱", "supply", 79, 31],
-    ["deck-ammo", "停车楼弹药箱", "ammo", 105, -43],
-    ["deck-salvage", "停车楼回收箱", "salvage", 91, -20],
-    ["deck-supply", "停车楼出口补给箱", "supply", 107, 3],
-    ["east-road", "东部道路补给箱", "supply", 124, 44],
-    ["east-medical", "林带医疗箱", "medical", 115, 95],
-    // S1 hall complex and S2 gardens.
-    ["hall-supply", "综合楼西路补给箱", "supply", -92, 72],
-    ["hall-ammo", "一教北翼弹药箱", "ammo", -42, 70],
-    ["hall-medical", "一教南路医疗箱", "medical", -22, 92],
-    ["garden-salvage", "西花园回收箱", "salvage", -41, 114],
-    ["garden-supply", "东花园补给箱", "supply", 73, 95],
-    // UG, the bunker: one crate in each of six rooms, spread from the cold store to the dock deck
-    // (src/world/bunker-rooms.js). Spots checked against the game's physics by the map side. Cap the
-    // floor search below street level so the roof cannot capture a bunker crate.
-    ["bunker-military", "核心库军规箱", "military", -76.39, -20.31, -7],
-    ["bunker-medical", "实验室医疗箱", "medical", -61.17, -63.59, -7],
-    ["bunker-ammo", "配电室弹药箱", "ammo", -61.67, -5.1, -7],
-    ["bunker-supply", "北库补给箱", "supply", -65.98, -83.01, -7],
-    ["dock-military", "装卸平台军规箱", "military", -58.95, 14.2, -7],
-    ["barracks-medical", "营房医疗箱", "medical", -79.07, -15.15, -7],
-  ]) {
-    const pos = chooseOpen(x, z, maxY, occupied, 8);
-    if (!pos) continue;
-    lootPoints.push({ id, label, tier, x, z, maxY, container: containerModel[tier], pos, radius: 1.4 });
-    occupied.push(pos);
+  for (const spot of LOOT_SPOTS) {
+    const pos = standAt(query, spot);
+    if (!pos) {
+      console.warn(`[campus] loot spot ${spot.id}: nowhere to stand in front of it`);
+      continue;
+    }
+    lootPoints.push({
+      id: spot.id, label: spot.label, tier: spot.tier, kind: spot.tier === "medical" ? "health" : "ammo",
+      pos, mark: new Vector3(...spot.at), out: spot.out, stash: spot.stash, size: spot.size, radius: 1.4, spot,
+    });
   }
   return { playerStarts, gates, shafts, hall, lootPoints };
 }
@@ -879,11 +833,14 @@ export async function createCampusLevel(context) {
   const shadowProxies = buildShadowProxies(root);
   context.scene.add(shadowProxies);
   stats.shadowProxies = shadowProxies.children.length;
+  const cutMeshes = [];
+  root.traverse((object) => { if (object.isMesh) cutMeshes.push(object); });
+  const lootCuts = createLootCuts(cutMeshes, LOOT_SPOTS);
   // The hall without power (a hunt after the Boss's first death, src/raid/raid.js): its probe, its
-  // walls' share of it and its lamps go down to `power`, and the lamps turn to embers. The lamps'
+  // walls' share of it and its lamps go down to `power`, reddening as they die. The lamps'
   // materials are shared with the surface, so this holds only while the camera is down there.
   let power = 1, applied = 1, poweredOf = null;
-  const EMBER = new Color(0xff2412), LAMP_LEFT = 0.13;
+  const EMBER = new Color(0xff2412);
   function applyPower(level) {
     if (level === applied) return;
     applied = level;
@@ -908,7 +865,7 @@ export async function createCampusLevel(context) {
       if (!was.lamp) continue;
       const out = 1 - level;
       material.emissive.copy(was.emissive).lerp(EMBER, out);
-      material.emissiveIntensity = was.glow * level ** 2 + Math.min(LAMP_LEFT, was.glow) * out;
+      material.emissiveIntensity = was.glow * level ** 2;
     }
     if (context.render?.power) context.render.power.hall = level;
   }
@@ -1060,60 +1017,12 @@ export async function createCampusLevel(context) {
     const pos = choose(x, z, 1, 2);
     if (pos) coverPoints.push(pos);
   }
-  const supplyRoot = new Group();
-  supplyRoot.name = "campus-supplies";
-  context.scene.add(supplyRoot);
-  const supplyGeometry = new BoxGeometry(0.86, 0.48, 0.58);
-  const markGeometry = new BoxGeometry(0.12, 0.018, 0.42);
-  const supplyMaterials = [],
-    supplyPoints = [];
-  for (const [i, x, z, kind, label, color] of [
-    [0, -89, -14, "health", "医疗补给", 0x79dbc1],
-    [1, -56, 15, "ammo", "弹药补给", 0xffbc60],
-  ]) {
-    const pos = choose(x, z, 1, 3);
-    if (!pos) continue;
-    const object = new Group();
-    object.name = `supply-${kind}`;
-    object.position.copy(pos);
-    const material = new MeshStandardMaterial({
-      color: 0x283d3b,
-      metalness: 0.35,
-      roughness: 0.34,
-    });
-    const markMaterial = new MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 0.6,
-      roughness: 0.4,
-    });
-    supplyMaterials.push(material, markMaterial);
-    const crate = new Mesh(supplyGeometry, material);
-    crate.position.y = 0.24;
-    crate.castShadow = crate.receiveShadow = true;
-    object.add(crate);
-    for (const angle of kind === "health" ? [0, Math.PI / 2] : [Math.PI / 2]) {
-      const mark = new Mesh(markGeometry, markMaterial);
-      mark.position.y = 0.49;
-      mark.rotation.y = angle;
-      object.add(mark);
-    }
-    object.userData.supply = kind;
-    supplyRoot.add(object);
-    // Supply cases are pickup markers, not movement obstacles.
-    supplyPoints.push({
-      id: `campus-${kind}-${i}`,
-      label,
-      kind,
-      pos: pos.clone(),
-      radius: 2.1,
-      object,
-    });
-  }
   const groundField = createCampusGroundField(query, worldBounds);
   enemySpawns.push(...groundField);
   const { playerStarts, gates, shafts, hall, lootPoints } = createCampusRaidPoints(query);
-  supplyPoints.push(...lootPoints);
+  // Each carries the opening behind it, for whoever mounts it (src/raid/stash-models.js).
+  const supplyPoints = lootPoints;
+  for (const point of supplyPoints) point.cut = lootCuts.get(point.id);
   stats.loadedMs = performance.now() - started;
   stats.enemySpawns = enemySpawns.length;
   stats.groundField = groundField.length;
@@ -1124,7 +1033,7 @@ export async function createCampusLevel(context) {
   return {
     root,
     // 0..1: how much of its light the bunker hall has. 1 is as built.
-    setHallPower(level) { power = Math.max(0.01, Math.min(1, level)); },
+    setHallPower(level) { power = Math.max(0.001, Math.min(1, level)); },
     mapConfig,
     ballisticData,
     arena: worldBounds,
@@ -1179,7 +1088,7 @@ export async function createCampusLevel(context) {
     cullArena,
     update() {},
     dispose() {
-      context.scene.remove(root, supplyRoot, shadowProxies);
+      context.scene.remove(root, shadowProxies);
       for (const proxy of shadowProxies.children) {
         proxy.geometry.dispose();
         proxy.material.dispose();
@@ -1187,9 +1096,6 @@ export async function createCampusLevel(context) {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const texture of textures) texture.dispose();
-      supplyGeometry.dispose();
-      markGeometry.dispose();
-      for (const material of supplyMaterials) material.dispose();
     },
   };
 }

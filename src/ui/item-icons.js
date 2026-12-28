@@ -1,10 +1,29 @@
 // Shared stencil silhouettes. Small enough for the combat HUD, with negative
 // space for details so the same artwork works on light and dark selections.
 import { weaponIcon, WEAPON_ICON_IDS } from "./weapon-icons.js";
+import { coreTitle, ITEMS } from "../raid/items.js";
 
 function vest(grade) {
   const bars = Array.from({ length: grade }, (_, i) => `M${21 - grade * 3 + i * 6} 17h4v9h-4z`).join("");
   return `<path d="M5 5l8-3v4l4 4h6l4-4V2l8 3v8l3 5v11l-4 6H6l-4-6V18l3-5z M8 14h24v15H8z"/><path d="M10 16h20v12H10z ${bars}"/>`;
+}
+
+// A time core: a cut crystal in a ring that is broken once for every beat of its title, with a solid
+// mark standing in each break. The only glyph with a colour of its own: the colour is whose it is.
+function core({ colour, beats }) {
+  const spot = (radius, turn) => {
+    const a = turn * Math.PI * 2;
+    return `${(20 + radius * Math.sin(a)).toFixed(2)} ${(20 - radius * Math.cos(a)).toFixed(2)}`;
+  };
+  const gap = 0.058;
+  let ring = "", marks = "";
+  for (let i = 0; i < beats; i++) {
+    const from = i / beats + gap, to = (i + 1) / beats - gap, wide = to - from > 0.5 ? 1 : 0;
+    ring += `M${spot(18, from)}A18 18 0 ${wide} 1 ${spot(18, to)}L${spot(15, to)}A15 15 0 ${wide} 0 ${spot(15, from)}z`;
+    marks += `M${spot(20, i / beats - 0.024)}L${spot(20, i / beats + 0.024)}L${spot(12.6, i / beats + 0.03)}L${spot(12.6, i / beats - 0.03)}z`;
+  }
+  return `<g fill="#${colour.toString(16).padStart(6, "0")}"><path opacity=".62" d="${ring}"/><path d="${marks}"/>
+    <path d="M20 9l6.5 8v6L20 31l-6.5-8v-6z M20 12.6l-3.6 4.7 3.6 1.7z M21.4 20.6v6.2l2.8-3.7v-3.7z"/></g>`;
 }
 
 const artwork = {
@@ -27,6 +46,6 @@ const artwork = {
 
 export function itemIcon(id) {
   if (WEAPON_ICON_IDS.includes(id)) return weaponIcon(id);
-  const glyph = Object.hasOwn(artwork, id) ? artwork[id] : '<path d="M20 2l18 18-18 18L2 20z M20 12l8 8-8 8-8-8z"/>';
+  const glyph = Object.hasOwn(artwork, id) ? artwork[id] : coreTitle(id) ? core(ITEMS[id]) : '<path d="M20 2l18 18-18 18L2 20z M20 12l8 8-8 8-8-8z"/>';
   return `<svg class="item-glyph" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor" stroke="none" fill-rule="evenodd">${glyph}</g></svg>`;
 }

@@ -28,6 +28,12 @@ export function planRaidMove(state, source, target) {
   if (!Array.isArray(carry) || carry.length !== 2 || !Array.isArray(bag) || !source || !target || !validZone(source.type) || !validZone(target.type)) return { ok: false, reason: "战备状态无效" };
   if (source.type === "ground" || source.type === "container" && !Array.isArray(container) || target.type === "container" && !Array.isArray(container)) return { ok: false, reason: "拖放位置无效" };
   if (sameCell(source, target)) return { ok: false, reason: "" };
+  // A time core never enters the pack: whoever takes it out of the box has it on them, and the
+  // match's rules say who that is (`core`: nothing here has moved, src/raid/raid.js asks them).
+  const lying = source.type === "container" ? container[source.index] : null;
+  if (itemDef(lying?.id)?.kind === "core") return ["container", "ground"].includes(target.type) ? { ok: false, reason: target.type === "ground" ? "请先拾取容器物品" : "" }
+    : { ok: true, core: lying.id, carry: [...carry], bag: cloneItems(bag), container: cloneItems(container), armor, active: carry[0] ? 0 : 1, moved: { ...lying }, dropped: [] };
+  if (target.type === "container" && itemDef(container[target.index]?.id)?.kind === "core") target = { type: "container" };
   let partial = source.qty != null && ["bag", "container"].includes(source.type) ? Math.floor(source.qty) : null;
   const stack = source.type === "bag" ? bag[source.index] : source.type === "container" ? container?.[source.index] : null;
   if (partial != null && (!stack || !Number.isInteger(partial) || partial < 1 || partial > stack.qty)) return { ok: false, reason: "拆分数量无效" };
@@ -151,7 +157,7 @@ export async function moveEquipment(weapon, backpack, source, target) {
 export async function moveRaidItem({ weapon, backpack, armor, container = null }, source, target) {
   const containerItems = Array.isArray(container) ? container : container?.items || null;
   const plan = planRaidMove({ carry: weapon.slots, bag: backpack.items, container: containerItems, armor: armorEntry(armor) }, source, target);
-  if (!plan.ok) return plan;
+  if (!plan.ok || plan.core) return plan;
   const loadoutChanged = plan.carry.some((id, index) => id !== weapon.slots[index]);
   if (loadoutChanged && !(await weapon.setLoadout(plan.carry, plan.active))) return { ok: false, reason: "武器装配失败，物品未改变" };
   backpack.items = plan.bag;

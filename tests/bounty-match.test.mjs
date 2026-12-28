@@ -5,8 +5,8 @@ import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
 // The hunt from insertion to the end, played by bots over eight seeded raids: time cores go into the
 // posts, the bunker opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
-// Rates, since any one raid may end in a double wipe (over 24 seeds: 13 extractions, 4 double wipes,
-// 7 out of time; tests/bounty-pace.mjs prints a raid).
+// Rates, since any one raid may end in a double wipe (over 24 seeds: 11 extractions, 7 double wipes,
+// 6 out of time; tests/bounty-pace.mjs prints a raid).
 test("eight seeded hunts run the whole chain and end inside the shared clock", async t => {
   const results = [];
   for (let seed = 1; seed <= 8; seed++) {
@@ -18,10 +18,11 @@ test("eight seeded hunts run the whole chain and end inside the shared clock", a
   t.diagnostic(JSON.stringify(results));
   for (const r of results) {
     assert.ok(r.seconds >= 240 && r.seconds <= BOUNTY.clock.maxSeconds + 1, "length of seed " + r.seed);
-    assert.ok(r.injected && r.injected <= BOUNTY.clock.startSeconds, "a first core before the clock runs out at seed " + r.seed);
+    if (r.seconds > BOUNTY.clock.startSeconds + 1) assert.ok(r.injected && r.injected <= BOUNTY.clock.startSeconds, "a first core before the clock runs out at seed " + r.seed);
     if (r.reason === "extract") assert.ok(r.gate && r.dark > r.gate && r.boss > r.dark && r.leave && r.seconds > r.boss, "the chain at seed " + r.seed);
     else assert.equal(r.winner, null);
   }
+  assert.ok(results.filter(r => r.injected).length >= 6, "the first core goes in, but for the odd match in which the squads wear each other out");
   assert.ok(results.filter(r => r.reason === "extract").length >= 3, "extractions");
 });
 
@@ -35,7 +36,17 @@ test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 
   ctx.camera.lookAt(setup.sites.lair.pos);
   ctx.camera.updateMatrixWorld();
   const match = startMatch(ctx, setup);
-  assert.deepEqual(match.counts, { hunters: 5, garrison: 19 });
+  assert.deepEqual(match.counts, { hunters: 5, garrison: 16 });
+  // two cores in: the last Mini-Boss squad comes on top of all that
+  const { state } = match.rules, bot = match.roster.members("alpha").find(entry => entry.id !== "player");
+  const stood = bot.body.pos.clone();
+  bot.body.pos.copy(state.injectors[0].pos);
+  for (const core of state.cores.slice(0, 2)) {
+    Object.assign(core, { state: "carried", carrier: bot.id, team: "alpha" });
+    for (let i = 0; i < 45; i++) match.rules.update(0.1, { [bot.id]: { interact: true } });
+  }
+  bot.body.pos.copy(stood);
+  assert.equal(match.roster.members("garrison").length, 19);
   for (const [label, pos] of [["insertion", ctx.player.pos], ["lair", setup.sites.lair.pos]]) {
     ctx.player.pos.copy(pos);
     ctx.player.eye.copy(ctx.player.pos).y += 1.68;

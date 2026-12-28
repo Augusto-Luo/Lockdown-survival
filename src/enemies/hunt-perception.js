@@ -41,6 +41,8 @@ const HEARD = 70, FELT = 110; // metres: gunfire a squad bot hears, and how far 
 export function chooseTarget(enemy, context, order) {
   if ((context.time?.t ?? enemy.hunt.match.rules.state.time) < (enemy.blindUntil || 0)) return null;
   const { match, id, target } = enemy.hunt;
+  const { boss } = match.rules.state;
+  if (enemy.squadId === "lair" && enemy.squadRole === "leader" && boss.stage === "dark" && boss.left > 0) return null; // it starts nothing yet
   const leader = enemy.hunter ? enemy.hunt.leader : null; // the human it looks after, if any
   // The far watch a hit switched on (enemies.js `alarm`) lasts while the shooter stays in sight,
   // then the squad goes back to its short one.

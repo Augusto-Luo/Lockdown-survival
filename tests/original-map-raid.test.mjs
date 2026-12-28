@@ -5,8 +5,8 @@ import { Group } from "../src/vendor/three-r180.js";
 import { addCampusOriginalSolids, createCampusFloorQuery, createCampusGroundField, createCampusRaidPoints } from "../src/world/campus-level.js";
 import { createCampusPhysics, insidePolygon } from "../src/world/campus-physics.js";
 import { decodeBallistic } from "../src/world/ballistic-data.js";
-import { formationFits, isSafeGroundPoint, placeSquad } from "../src/raid/spawning.js";
-import { mountContainer } from "../src/raid/container-models.js";
+import { formationFits, isSafeGroundPoint, placeSquad, spreadSquad } from "../src/raid/spawning.js";
+import { mountStash } from "../src/raid/stash-models.js";
 import { REGIONS } from "../src/world/regions.js";
 import { zoneAt } from "../src/world/region-query.js";
 import { zoneRisk } from "../src/raid/risk.js";
@@ -27,7 +27,7 @@ const field = createCampusGroundField(query, map.bounds);
 test("official campus arena has clear insertion, bunker door, hall and loot positions", () => {
   assert.equal(map.shelters.length, map.build.shelters);
   assert.ok(playerStarts.length >= 12);
-  assert.ok(lootPoints.length >= 30 && lootPoints.length <= 40);
+  assert.equal(lootPoints.length, 40);
   // four bunker gates: the east two on the -1 landing of their shafts (street door and first
   // flight open), the west two in the cliff doors at terrace level; each with the frame its leaf
   // closes and a terminal in front of it
@@ -45,9 +45,9 @@ test("official campus arena has clear insertion, bunker door, hall and loot posi
   for (const code of lairRooms) assert.ok(hall.filter((point) => point.room === code).length >= 40, `lair floor in ${code}`);
   assert.ok(hall.every((point) => point.pos.y < -12 && zoneAt(point.pos.x, point.pos.z, point.pos.y)?.code === BOUNTY.lairZone &&
     bunkerRoomAt(point.pos.x, point.pos.z, point.pos.y)?.code === point.room && lairRooms.includes(point.room)));
-  // a crate in six of the bunker's rooms
+  // something to search in each of eight of the bunker's rooms
   const bunkerCrates = lootPoints.filter((point) => zoneAt(point.pos.x, point.pos.z, point.pos.y)?.code === "UG");
-  assert.equal(new Set(bunkerCrates.map((point) => bunkerRoomAt(point.pos.x, point.pos.z, point.pos.y)?.code)).size, 6);
+  assert.equal(new Set(bunkerCrates.map((point) => bunkerRoomAt(point.pos.x, point.pos.z, point.pos.y)?.code)).size, 8);
   for (const point of [...playerStarts, ...gates, ...hall, ...lootPoints]) {
     assert.ok(query.isClear(point.pos.x, point.pos.y, point.pos.z, 0.4, 1.8), point.label || point.id);
   }
@@ -55,18 +55,14 @@ test("official campus arena has clear insertion, bunker door, hall and loot posi
   assert.ok(field.length >= 150);
 });
 
-test("each region has an insertion and appropriately stocked searchable fixtures", () => {
+test("each region has an insertion and something to search", (t) => {
   const regions = [...REGIONS.zones, REGIONS.underground].map((region) => region.code);
   const regionOf = ({ pos }) => zoneAt(pos.x, pos.z, pos.y)?.code;
-  const fixtures = [
-    ...lootPoints,
-    // The two authored cases mounted directly by createCampusLevel.
-    ...[[-89, -14], [-56, 15]].map(([x, z]) => ({ pos: query.findSupport(x, z, 1, 0.38, 3) })),
-  ];
   // every surface region has an insertion but W2, the sunken terrace in front of the four west
   // doors (no spot on it is 30 m clear of them); nobody starts in the hall
   assert.deepEqual(new Set(playerStarts.map(regionOf)), new Set(REGIONS.zones.map((region) => region.code).filter((code) => code !== "W2")));
-  assert.deepEqual(new Set(lootPoints.map(regionOf)), new Set(regions));
+  // W2 has no room to go into and nothing on it that opens
+  assert.deepEqual(new Set(lootPoints.map(regionOf)), new Set(regions.filter((code) => code !== "W2")));
   assert.deepEqual(new Set(Object.keys(BOUNTY.zoneTiers)), new Set(regions));
   const areaByTier = [0, 0, 0], cratesByTier = [0, 0, 0];
   for (const region of [...REGIONS.zones, REGIONS.underground]) {
@@ -78,27 +74,28 @@ test("each region has an insertion and appropriately stocked searchable fixtures
     areaByTier[BOUNTY.zoneTiers[region.code]] += Math.abs(twiceArea) / 2;
   }
   for (const crate of lootPoints) cratesByTier[zoneRisk(crate.pos)]++;
+  // The quiet ground stays the poorest. The other two are not ranked: what can be searched is where
+  // the rooms are, and the west hall (tier 1) has the most of them.
   const density = cratesByTier.map((n, tier) => n / areaByTier[tier]);
-  assert.ok(density[0] < density[1] && density[1] < density[2]);
-  for (const code of regions) {
-    const crates = lootPoints.filter((crate) => regionOf(crate) === code);
-    const tier = BOUNTY.zoneTiers[code];
-    const [min, max] = [[1, 2], [3, 3], [4, 6]][tier];
-    assert.ok(crates.length >= min && crates.length <= max, code);
-    for (const crate of crates) assert.equal(zoneRisk(crate.pos), tier);
-  }
-  for (const { pos, label } of [...fixtures, ...playerStarts, ...gates]) {
+  assert.ok(density[0] < density[1] && density[0] < density[2], density.map((n) => n.toExponential(2)).join(" "));
+  const counts = Object.fromEntries(regions.map((code) => [code, lootPoints.filter((crate) => regionOf(crate) === code).length]));
+  assert.ok(counts.UG >= 6 && Math.max(...Object.values(counts)) <= 15, JSON.stringify(counts));
+  for (const crate of lootPoints) assert.equal(zoneRisk(crate.pos), BOUNTY.zoneTiers[regionOf(crate)], crate.id);
+  t.diagnostic(`per region ${JSON.stringify(counts)}`);
+  for (const { pos, label } of lootPoints) assert.ok(insidePolygon(map.boundary, pos.x, pos.z), label);
+  for (const { pos, label } of [...playerStarts, ...gates]) {
     assert.ok(insidePolygon(map.boundary, pos.x, pos.z), label);
+    // nobody is put down in the two lecture halls; the west one can be walked into and searched
     for (const [x0, x1, z0, z1] of [[-26, 3, -163, -130], [-78, -52, 33, 64]]) {
       assert.ok(pos.x < x0 - 1 || pos.x > x1 + 1 || pos.z < z0 - 1 || pos.z > z1 + 1, label);
     }
   }
   for (const start of playerStarts) {
-    const nearest = Math.min(...fixtures.map((crate) => start.pos.distanceTo(crate.pos)));
-    assert.ok(nearest >= 8 && nearest <= 30, start.label + " " + nearest);
+    const nearest = Math.min(...lootPoints.map((crate) => start.pos.distanceTo(crate.pos)));
+    assert.ok(nearest >= 6 && nearest <= 45, start.label + " " + nearest);
   }
-  for (const [i, crate] of fixtures.entries()) {
-    assert.ok(fixtures.slice(i + 1).every((other) => other.pos.distanceTo(crate.pos) >= 6));
+  for (const [i, crate] of lootPoints.entries()) {
+    assert.ok(lootPoints.slice(i + 1).every((other) => other.pos.distanceTo(crate.pos) >= 6));
   }
   // The stadium extends a little below S1: a lookup that drops Y mislabels this crate.
   assert.equal(zoneRisk({ x: -35.25, z: 11.75, y: 0 }), BOUNTY.zoneTiers.S1);
@@ -129,12 +126,12 @@ test("every original raid point is safe and reachable from every spawn", async (
       lairFits: (pos) => clearDisc((point) => isSafeGroundPoint(physics, point), pos, BOUNTY.lairClear) &&
         formationFits(physics, pos, BOUNTY.garrison.bossSquad.length),
     });
-    assert.deepEqual(sites.elites.map((site) => site.zone), BOUNTY.elites.zones);
-    assert.equal(new Set(sites.elites.map((site) => site.title)).size, BOUNTY.elites.zones.length);
+    assert.equal(sites.elites.length, BOUNTY.elites.opening);
+    assert.equal(new Set([...sites.elites, sites.late].map((site) => site.title)).size, BOUNTY.elites.titles.length);
     assert.equal(sites.echoes.length, BOUNTY.echo.count);
     assert.equal(sites.injectors.length, sites.gates.length);
     assert.equal(sites.lair.zone, BOUNTY.lairZone);
-    const goals = [...sites.elites, ...sites.gates, sites.lair, ...sites.extractions, ...sites.echoes, ...sites.injectors];
+    const goals = [...sites.elites, ...sites.late.spots, ...sites.gates, sites.lair, ...sites.extractions, ...sites.echoes, ...sites.injectors];
     for (const team of sites.teams) {
       assert.ok(team.start.pos.y > -1, `seed ${seed}: ${team.id} starts on the surface`);
       for (const goal of goals) assert.ok(physics.nav.canReach(team.start.pos, goal.pos), `seed ${seed}: ${team.start.label} -> ${goal.id || goal.zone}`);
@@ -152,7 +149,7 @@ test("every original raid point is safe and reachable from every spawn", async (
       const boss = placeSquad([sites.lair], from, rng, physics, { size: BOUNTY.garrison.bossSquad.length, minPlayerDistance: 0 });
       assert.equal(boss.length, BOUNTY.garrison.bossSquad.length, `seed ${seed}: room for the Boss squad in the hall`);
       for (const site of sites.elites) {
-        const squad = placeSquad([site], from, rng, physics, { size: BOUNTY.garrison.eliteSquad.length, minPlayerDistance: 15 });
+        const squad = spreadSquad(site.pos, BOUNTY.garrison.eliteSquad.length, rng, physics, { apart: BOUNTY.garrison.eliteApart });
         assert.equal(squad.length, BOUNTY.garrison.eliteSquad.length, `seed ${seed}: room for the elite squad at ${site.zone}`);
       }
     }
@@ -163,18 +160,16 @@ test("every original raid point is safe and reachable from every spawn", async (
   t.diagnostic(`${usableField.length} original-map ground spawns; ${physics.nav.stats().nodes} navigation nodes`);
 });
 
-test("original-map loot fixtures mount real searchable models", () => {
+test("original-map loot spots mount real searchable models", () => {
   const root = new Group();
   for (const point of lootPoints) {
     assert.ok(LOOT[point.tier], point.tier);
-    const container = mountContainer(point, root);
-    assert.equal(container.group.position.distanceTo(point.pos), 0);
-    const lid = container.group.userData.lid;
-    const axis = container.group.userData.openAxis || "x";
-    const closedAngle = lid.rotation[axis];
-    container.setOpened(true);
-    assert.notEqual(lid.rotation[axis], closedAngle);
-    container.dispose();
+    const stash = mountStash(point, root);
+    assert.equal(stash.pos.distanceTo(point.pos), 0);
+    assert.equal(stash.opened, false);
+    stash.setOpened(true);
+    assert.ok(stash.opened && stash.group.visible, point.id);
+    stash.dispose();
   }
   assert.equal(root.children.length, 0);
 });

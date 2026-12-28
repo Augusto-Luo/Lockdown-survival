@@ -176,12 +176,26 @@ function coverAdvance(enemy, lead, focus, plan) {
 // rounds still land.
 const ELITE_ENGAGE = { vanguard: [10, 20], sentinel: [20, 34], vulture: [10, 22] };
 
+// Indoors the distance that suits a gun can have a parapet in the middle of it. A squad on its own
+// that has shot at the same one for `patience` seconds and got nowhere goes in closer, and closer
+// again after as long.
+const SIEGE = { patience: 8, dent: 0.12, step: 0.55 };
+function siege(enemy, target) {
+  const { hunt } = enemy, now = hunt.match.rules.state.time, left = target.hp + (target.shield?.hp || 0);
+  if (hunt.siege?.target !== target || left < hunt.siege.left - target.maxHp * SIEGE.dent) hunt.siege = { target, left, since: now };
+  return SIEGE.step ** Math.min(3, Math.floor((now - hunt.siege.since) / SIEGE.patience));
+}
+
 function combatMove(enemy, objective) {
   const { target, match } = enemy.hunt;
   if (!target) return objective;
   const role = match.config.archetypes[enemy.hunter.archetype], d = enemy.pos.distanceTo(target.pos);
   const elite = eliteBody(target);
-  const engage = elite ? ELITE_ENGAGE[enemy.hunter.archetype] || role.engage : role.engage;
+  let engage = elite ? ELITE_ENGAGE[enemy.hunter.archetype] || role.engage : role.engage;
+  if (elite && !enemy.hunt.leader) {
+    const closer = siege(enemy, target);
+    if (closer < 1) engage = engage.map(metres => metres * closer);
+  }
   // Keep the muzzle on the threat while stepping across its aim. Under fire the
   // shotgun closes diagonally and the marksman opens the gap instead.
   if (!enemy.hunt.distant && !target.downed && (target.hunt?.target === enemy ||
@@ -314,7 +328,9 @@ const POINT = { vanguard: 0, vulture: 1, sentinel: 2 };
 // What the squad as a whole is after right now. Getting a mate back on their feet comes first; then
 // what is already in hand (the Boss's core out, a time core into a post), then what is lying about,
 // then the next thing that has to die: Mini-Bosses until the squad has earned its leave or there are
-// none left, then the bunker. Whoever has the Boss's core without a leave goes and earns it.
+// none left, then the bunker. While its terminals are dead for want of time cores (`locked`) a squad
+// goes on after those: the Mini-Boss that has one, else where the others will have to bring theirs.
+// Whoever has the Boss's core without a leave goes and earns it.
 export function squadState(team, match) {
   const { rules, config } = match, view = rules.view(team.id);
   const members = match.roster.members(team.id);
@@ -340,17 +356,24 @@ export function squadState(team, match) {
   const lying = view.bounties.find(b => b.state === "ground");
   if (team.prize && !lying && standing.some(m => point(team.prize).distanceToSquared(m.body.pos) < 12 ** 2)) team.prize = null;
   const prize = team.prize ? { pos: team.prize } : null;
-  const missing = Math.max(0, Math.ceil((config.permit.halves - halves) / config.permit.echo));
+  const { locked } = view.gate, missing = Math.max(0, Math.ceil((config.permit.halves - halves) / config.permit.echo));
   // With no Mini-Boss left to share in, the posts make up the rest: before going down when it is not
   // much and there is time, else afterwards.
-  const top = !unlocked && !living.length && unread.length >= missing && missing <= 4 && left > CLOCK.low;
+  // The last Mini-Boss turns up far off: posts that make up what is missing are the shorter way.
+  const spare = !living.length || !locked && missing <= 2 && living.every(elite => at && flat(elite.pos, at) > 60);
+  const top = !unlocked && spare && unread.length >= missing && missing <= 4 && left > CLOCK.low;
   if (!view.boss.alive) team.lost ??= now;
+  // Dead terminals, nobody left to take a core from and none in sight: after a while of waiting for
+  // the others at an entrance the squad goes through the places again and finds what lies about.
+  const dry = locked && !living.length && !courier && !item;
+  team.dry = dry ? team.dry ?? now : null;
+  const stray = dry && at && now - team.dry > 25 ? closest(at, rules.state.cores.filter(core => core.state === "ground")) : null;
   let plan = rescue ? "revive" :
     courier && (left < CLOCK.short || !carrier || !unlocked) ? "inject" :
     carrier ? (unlocked ? "extract" : "permit") :
-    prize ? "pickup" : item ? "collect" :
+    prize ? "pickup" : item || stray ? "collect" :
     !view.boss.alive ? (!unlocked && now - team.lost > 60 && unread.length ? "permit" : "intercept") :
-    living.length && (!unlocked || left < CLOCK.low) && !below ? "elite" : top && !below ? "permit" :
+    top && !below ? "permit" : living.length && (!unlocked || locked || left < CLOCK.low) && !below ? "elite" :
     view.gate.state !== "open" ? "gate" : !team.rallied && standing.length > 1 && !below ? "rally" : "boss";
   // Nobody walks into a stronghold hurt or with a broken vest while the kit can still fix it: the
   // squad pulls back from the next Mini-Boss, heals and patches up, then goes in together. Not when
@@ -363,7 +386,7 @@ export function squadState(team, match) {
       regroup = point(next.pos);
     }
   }
-  return { plan, down, reviver, rescue, carrier, courier, runner, view, item, prize, living, unread, regroup };
+  return { plan, down, reviver, rescue, carrier, courier, runner, view, item: item || stray, prize, living, unread, regroup };
 }
 
 // Around a squadmate being picked up: a few metres off, facing outward, free to fight.
@@ -524,7 +547,7 @@ export function hunterPlan(enemy, team, state) {
   }
   if (plan === "gate") {
     const gate = closest(runner.body.pos, view.gate.points);
-    return lead && view.gate.state === "sealed" ? go(plan, gate.pos, 3.6, { interact: "gate" }) : holdPost(enemy, plan, gate.pos, 12, 3);
+    return lead && view.gate.state === "sealed" && !view.gate.locked ? go(plan, gate.pos, 3.6, { interact: "gate" }) : holdPost(enemy, plan, gate.pos, 12, 3);
   }
   if (plan === "collect") return lead ? go(plan, item.pos, 4, { interact: "take" }) : formation(enemy, plan, runner.body.pos, [4, 10]);
   if (plan === "pickup") return lead ? go(plan, prize.pos, 3.4, { interact: "pickup" }) : holdPost(enemy, plan, prize.pos, 15, 3);

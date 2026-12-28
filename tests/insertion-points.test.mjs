@@ -82,5 +82,5 @@ test("three bots and a full squad fit at every candidate, however the draw turns
 test("the arena harness still builds a full match on the new insertions", () => {
   const { teams, sites } = campusSetup(ctx);
   assert.deepEqual(teams.map((team) => team.members.length), [3, 3]);
-  assert.equal(sites.elites.length, BOUNTY.elites.zones.length);
+  assert.equal(sites.elites.length, BOUNTY.elites.opening);
 });

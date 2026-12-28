@@ -12,6 +12,10 @@ const kitLoad = (kit) => loadEffects({ carry: [kit.primary, null], armor: kit.ar
 
 test("every item has a weight; guns and vests are heavy, supplies are light", () => {
   for (const [id, def] of Object.entries(ITEMS)) {
+    if (def.kind === "core") { // carried on the body, not in the pack
+      assert.equal(def.weight, 0, id);
+      continue;
+    }
     assert.ok(def.weight > 0, id);
     if (["weapon", "armor"].includes(def.kind)) assert.ok(def.weight >= 1.3, id);
     else assert.ok(def.weight <= 0.35, id);

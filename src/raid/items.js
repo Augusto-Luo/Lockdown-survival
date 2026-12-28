@@ -1,6 +1,7 @@
 // Item, weapon and armour definitions plus loot tables. Nothing here has a price: gear only
 // matters inside the match it is found in.
 // Pure data: safe to import from Node unit tests.
+import { BOUNTY } from "../match/bounty-config.js";
 
 export const RARITY = {
   common: { name: "制式", color: "#b8c4c9" },
@@ -43,9 +44,21 @@ export const ITEMS = {
   frag: { kind: "throwable", name: "破片手雷", rarity: "rare", stack: 2, weight: 0.35 },
 };
 
+// Time cores, one per Mini-Boss title. They come off that body and out of nothing else, so they are
+// in no table below. `colour` and `beats` (BOUNTY.elites.titles) say whose it was, here as
+// everywhere else.
+const CORE = "core_";
+export const coreItemId = (title) => CORE + title;
+for (const { id, name, colour, beats } of BOUNTY.elites.titles) {
+  ITEMS[coreItemId(id)] = { kind: "core", name: `${name}之核`, rarity: "epic", title: id, colour, beats, stack: 1, weight: 0 };
+}
+
 export function itemDef(id) {
   return ITEMS[id] || null;
 }
+
+/** The title of the Mini-Boss a time core came off, or null for anything that is not one. */
+export const coreTitle = (id) => itemDef(id)?.title ?? null;
 
 export const ammoFor = (weaponId) => itemDef(weaponId)?.ammo ?? null;
 

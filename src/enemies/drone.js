@@ -1,7 +1,8 @@
 import { Mesh, OctahedronGeometry, PlaneGeometry, Quaternion, Vector3 } from "../vendor/three-r180.js";
 import { $v, pm, q_ } from "./models.js";
 import { canMeleePlayer, enemyShotSpread, visibleAimPoint } from "../combat/targeting.js";
-import { attachHumanShell, landHuman, resetHumanMotion, updateHumanShell } from "./human-shells.js";
+import { attachHumanShell, bodyColour, landHuman, resetHumanMotion, updateHumanShell } from "./human-shells.js";
+import { DISSOLVE } from "../effects/dissolve.js";
 import { operatorTurretLimit, recenterOperatorYaw } from "./human-pose.js";
 import { advanceTravel } from "./hunt-navigation.js";
 import { ropeStep } from "../world/ropes.js";
@@ -360,8 +361,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       vy: 0,
       dieRoll: 0,
       diePitch: 0,
-      wreck: !1,
-      sink: 0,
+      apart: false, // enemy:dissolve has been told
+      goneAt: 0, // dieT at which nothing of it is left
+      cut: false, // too many dead at once: it goes at its next update (enemies.js addWreck)
+      wound: new Vector3(), // where the shot that killed it went in, on its bind pose (dissolve.js)
+      struck: { at: new Vector3(), dir: new Vector3(), t: -Infinity }, // the last shot that hit it
       loop: null,
       prevSpeed: 0,
       maxSpeed: Gt.patrolSpeed,
@@ -413,6 +417,11 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         // Somebody else's body (src/net/match-link.js): whoever owns it settles the hit. Here it
         // flinches and the hit is sent on; a kill comes back as an event.
         m.hitYaw = C ? Math.atan2(C.x, C.z) : null; // which way the shot was going (tactical-motion.js)
+        if (C && D) {
+          m.struck.at.copy(D);
+          m.struck.dir.copy(C).normalize();
+          m.struck.t = i.t;
+        }
         if (m.remote) {
           const amount = typeof T === "object" ? T.amount : T;
           // its owner settles what the shield takes; here it only lights up
@@ -496,7 +505,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       _activate(T, D = {}) {
         ((m.active = !0),
           (m.alive = !0),
-          (m.wreck = !1),
+          (m.apart = m.cut = false),
           (m.maxHp = Gt.hp),
           (m.hp = Gt.hp),
           (m.archetype = null),
@@ -547,7 +556,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.peekCount = 0),
           a.group.scale.setScalar(1),
           (m.passive = !!D.passive),
-          (m.sink = 0),
+          (m.struck.t = -Infinity),
           m.pos.copy(T),
           (m.pos.y = s.physics.groundHeight(T.x, T.z, T.y + 1)),
           !Number.isFinite(m.pos.y) && (m.pos.y = T.y),
@@ -615,12 +624,16 @@ function createDrone(i, e, t, n, humanTemplate = null) {
             m.loop = null;
           }
       },
+      // The pool takes the body away (enemies.js retire), before its time or at the end of it.
+      _retired() {
+        if (!m.alive) tellApart();
+      },
       _deactivate() {
+        if (human) i.dissolve.detach(human);
         Object.assign(m.anim, idleAnimation());
         if (
           ((m.active = !1),
           (m.alive = !1),
-          (m.wreck = !1),
           (a.group.visible = !1),
           i.releaseToken(m),
           m.loop)
@@ -679,7 +692,8 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         if (m.lamp && bossMark.visible) r.color.setHex(m.lamp).multiplyScalar(2.2);
         bossMark.rotation.y += T * 2.4;
         updateShield(T);
-        if (!m.alive) dropDead(T) || U(T);
+        if (m.cut) i.retire(m);
+        else if (!m.alive) dropDead(T) || (human ? updateFallen(T) : U(T));
         else if (m.remote) updateRemote(T);
         else if (m.hang) updateHanging(T);
         else if (m.downed) {
@@ -1672,6 +1686,12 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         -j * Math.sin(G) + N * Math.cos(G),
       );
     }
+    if (human) {
+      // On another page's body the word of its death comes a moment after the shot.
+      const shot = cause !== "bleed" && i.t - m.struck.t < 1;
+      if (!shot) m.struck.t = -Infinity;
+      i.dissolve.locate(human, shot ? m.struck.at : null, m.wound);
+    }
     ((m.sw = -1),
       (m.speed *= 0.3),
       ps.copy(m.headPos),
@@ -1688,11 +1708,49 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         type: "hound",
       }));
   }
-  function U(T) {
-    if (m.sink > 0) {
-      ((m.sink += T), (m.pos.y -= 0.22 * T), m.sink > 3.2 && i.retire(m));
+  // The fall slows down on the way and has all but stopped by DISSOLVE.delay: the body sags, hangs
+  // there for a moment, and it is that shape that comes apart. Seconds of the fall after `t`.
+  const SAG = 0.36, KNEES = 0.2;
+  const sagged = (t) => SAG * (1 - (1 - Math.min(1, t / DISSOLVE.delay)) ** 2);
+  function updateFallen(dt) {
+    const before = m.dieT;
+    m.dieT += dt;
+    if (m.apart) {
+      if (m.dieT >= m.goneAt) i.retire(m);
       return;
     }
+    const step = sagged(m.dieT) - sagged(before);
+    m.pos.x += Math.sin(m.yaw) * m.speed * step;
+    m.pos.z += Math.cos(m.yaw) * m.speed * step;
+    m.speed *= Math.exp(-5 * step);
+    a.group.rotation.y = m.yaw;
+    updateHumanShell(human, step, m);
+    a.group.updateMatrixWorld(true);
+    m.headPos.set(m.pos.x, m.pos.y + human.headHeight, m.pos.z);
+    if (before < KNEES && m.dieT >= KNEES) {
+      s.events.emit("enemy:step", { pos: m.pos, type: "hound", enemy: m, speed: 5, crash: true });
+      s.fx.dust(m.pos, jv);
+    }
+    if (m.dieT >= DISSOLVE.delay) comeApart();
+  }
+  function comeApart() {
+    const blocks = i.dissolve.start(human, {
+      origin: m.wound,
+      dir: m.struck.t > -Infinity ? m.struck.dir : null,
+      yaw: m.yaw, y: m.pos.y, colour: bodyColour(human),
+    });
+    m.goneAt = m.dieT + (blocks ? DISSOLVE.length : DISSOLVE.spread);
+    tellApart();
+  }
+  // Once for every death, whatever became of the body: what it leaves behind waits for this.
+  function tellApart() {
+    if (m.apart) return;
+    m.apart = true;
+    s.events.emit("enemy:dissolve", { enemy: m, pos: m.pos });
+  }
+  // A machine without a human shell (the model showcase, matches played in Node) falls over, smokes,
+  // and is taken away when a human one would be.
+  function U(T) {
     m.dieT += T;
     let D = m.dieT;
     if (D < 2.2) {
@@ -1730,7 +1788,8 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       let j = D < 1.2 ? (Math.sin(D * 60) > 0.2 ? 1 - D / 1.2 : 0.05) : 0.02;
       (r.color.setRGB(6 * j + 0.05, 0.6 * j + 0.01, 0.2 * j), O(T));
     }
-    if (D < 6.5)
+    if (D >= DISSOLVE.delay) tellApart();
+    if (D < DISSOLVE.delay + DISSOLVE.length)
       ((m.smokeT -= T),
         m.smokeT <= 0 &&
           ((m.smokeT = D < 2 ? 0.09 : 0.2),
@@ -1757,12 +1816,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
               color: 16742946,
               rise: 1.6,
             })));
-    else if (!m.wreck && ((m.wreck = !0), m.loop)) {
-      try {
-        m.loop.stop();
-      } catch {}
-      m.loop = null;
-    }
+    else return void i.retire(m); // (its servo loop stops with it)
     m.loop && m.loop.setGain(Math.max(0, 0.4 - D * 0.3));
   }
   return m;

@@ -23,6 +23,7 @@ import { preloadSquadBodies } from "../enemies/bodies/squad-models.js";
 import { createEnemies } from "../enemies/enemies.js";
 import { createHUD } from "../ui/hud.js";
 import { createRaidFlow } from "../raid/raid.js";
+import { createDropWarmup, preloadGroundGuns } from "../raid/drop-models.js";
 import { mountCoords } from "../ui/coords.js";
 import { createFront } from "../raid/front.js";
 import { ARSENAL, hasWeaponSource, weaponUrl } from "../weapons/arsenal.js";
@@ -171,6 +172,10 @@ async function startGame() {
     ui.prepend(...[...ui.children].filter((node) => !before.has(node)));
     params.noweapon && context.weapon.setVisible && context.weapon.setVisible(!1);
     await report("等待首帧画面", 0.94);
+    // what the dead leave and what is put down, so the first of it does not wait for a shader
+    const drops = createDropWarmup();
+    context.scene.add(drops.group);
+    await drops.ready;
     try {
       await context.render.onLevelReady();
     } catch (h) {
@@ -178,10 +183,13 @@ async function startGame() {
         "[boot] render.onLevelReady failed: " + ((h && h.stack) || h),
       );
     }
+    drops.dispose();
     front.attach(flow);
     context.game = flow;
     await report("战区就绪", 1);
     // The other guns, one at a time and quietly: one picked up in the field is then there at once.
+    // And every gun as it lies on the floor (small files of their own).
+    preloadGroundGuns(ARSENAL.map((entry) => entry.id));
     holdInTurn(ARSENAL.filter((entry) => entry !== gun && !hasWeaponSource(entry)).map(weaponUrl));
     return flow;
   }
@@ -493,6 +501,7 @@ async function startGame() {
         updateSystem("mats", p)),
         updateSystem("audio", p),
         updateSystem("hud", p),
+        updateSystem("rings", p),
         cameraOverride &&
           (context.camera.position.copy(cameraOverride.pos),
           context.camera.lookAt(cameraOverride.look)),

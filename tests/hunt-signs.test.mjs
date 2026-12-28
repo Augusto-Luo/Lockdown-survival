@@ -1,25 +1,21 @@
-// What a hunt says without words: when a Mini-Boss gives itself away, how an echo and the way out
+// What a hunt says without words: that a Mini-Boss does not give itself away, how an echo and the way out
 // sound with distance, the torch's disturbances, and that no rule has slipped into the game's copy.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BOUNTY, HUNT_LINE } from "../src/match/bounty-config.js";
-import { beaconPace, createHuntSigns, echoBeats, pulseAt, wayOut } from "../src/raid/hunt-signs.js";
+import { beaconPace, createHuntSigns, echoBeats, wayOut } from "../src/raid/hunt-signs.js";
 import { createTorchState } from "../src/raid/torch-state.js";
 import { ROPES } from "../src/world/ropes.js";
 
-test("every page hears a Mini-Boss at the same moments, some twenty seconds apart, from near where it is", () => {
-  const { every, jitter } = BOUNTY.pulse;
-  for (const id of ["elite-N1", "elite-W1", "elite-E2"]) {
-    let last = null;
-    for (let count = 0; count < 40; count++) {
-      const pulse = pulseAt(id, count);
-      assert.deepEqual(pulse, pulseAt(id, count));
-      assert.ok(Math.hypot(pulse.x, pulse.z) <= jitter);
-      if (last) assert.ok(pulse.time - last > every[0] - 6 && pulse.time - last < every[1] + 6);
-      last = pulse.time;
-    }
-  }
+test("no bell from afar: a match in which nothing happens is silent, however long it lasts", () => {
+  const heard = [], at = { x: 0, y: 0, z: 0 };
+  const props = { sweep() {}, wave: () => heard.push("wave"), answer() {}, draw() {} };
+  const context = { audio: { play: (name) => heard.push(name) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
+  const signs = createHuntSigns(context, props), state = { time: 0, over: null, gate: { state: "sealed", left: 0 }, elites: [{ id: "elite-1", alive: true, pos: { x: 60, y: 0, z: 0 }, title: "matin" }], boss: { stage: "whole", alive: true } };
+  signs.begin({ team: "alpha", sites: { gates: [] }, roster: { get: () => null }, rules: { state, view: () => ({ extraction: null }) } });
+  for (; state.time < 120; state.time += 0.5) signs.update(0.5, { extraction: null });
+  assert.deepEqual(heard, []);
 });
 
 test("an echo beats who it is, and beats faster the nearer it is", () => {

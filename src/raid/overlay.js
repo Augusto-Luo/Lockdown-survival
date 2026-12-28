@@ -38,7 +38,7 @@ function packMarkup(prefix) {
   </section>
   <aside class="inv-inspect">
     <section class="inv-detail" aria-live="polite"></section>
-    <div class="inv-drop-ground" data-drop-ground><span>↓</span><b>丢弃到地面</b><small>拖到这里或拖出面板 · 可按 F 搜回</small></div>
+    <div class="inv-drop-ground" data-drop-ground><span>↓</span><b>丢弃到地面</b><small>拖到这里或拖出面板 · 可按 F 捡回</small></div>
   </aside>`;
 }
 
@@ -87,7 +87,7 @@ export function createRaidOverlay(context, {
       <div class="inv-panel-foot">${SEARCH_FOOT}<span>ESC 关闭</span></div>
     </div>
     <div class="inv-menu" role="menu" hidden></div>
-    <div class="inv-discard-hint" aria-hidden="true"><b>松开 · 丢弃到地面</b><small>可在原地按 F 搜回</small></div>
+    <div class="inv-discard-hint" aria-hidden="true"><b>松开 · 丢弃到地面</b><small>可在原地按 F 捡回</small></div>
     `;
   document.getElementById("ui").appendChild(root);
   const q = (sel) => root.querySelector(sel);
@@ -218,7 +218,7 @@ export function createRaidOverlay(context, {
     if (zone !== "bag") return null;
     if (USE_KINDS.has(def.kind)) return "use";
     if (def.kind === "throwable") return "ready";
-    return def.kind === "ammo" ? null : "equip";
+    return ["ammo", "core"].includes(def.kind) ? null : "equip";
   }
 
   // ---- stats for the inspect panel
@@ -230,6 +230,7 @@ export function createRaidOverlay(context, {
   function statRows(zone, entry) {
     const def = itemDef(entry.id);
     const rows = [];
+    if (def.kind === "core") return rows; // what it is good for is nobody's to tell
     if (def.kind === "weapon") {
       const gun = ARSENAL.find((item) => item.id === entry.id);
       rows.push(["等级", `${TIER_NAMES[def.tier]} · ${def.class}`]);
@@ -301,7 +302,7 @@ export function createRaidOverlay(context, {
     if (!searchState) return;
     const items = searchState.items;
     q(".r-search-count").textContent = items.length ? `${String(items.length).padStart(2, "0")} / 12` : "已取空";
-    const fits = items.filter((entry) => roomFor(lastBagItems, entry, 12) > 0);
+    const fits = items.filter((entry) => itemDef(entry.id).kind === "core" || roomFor(lastBagItems, entry, 12) > 0);
     q('[data-search-act="all"]').disabled = !fits.length;
     q('[data-search-act="supplies"]').disabled = !fits.some(({ id }) => SUPPLY_KINDS.has(itemDef(id).kind));
     q(".inv-container-note").textContent = !items.length ? "容器已空，可从背包拖入物品存放。"
@@ -369,7 +370,7 @@ export function createRaidOverlay(context, {
     renderDetail();
     if (!entry) return closeMenu();
     const def = itemDef(entry.id);
-    menu.innerHTML = `<div class="inv-menu-head"><b>${def.name}</b><span>×${entry.qty} · ${kg((def.weight ?? 0) * entry.qty)}</span></div>` +
+    menu.innerHTML = `<div class="inv-menu-head"><b>${def.name}</b><span>×${entry.qty}${def.weight ? ` · ${kg(def.weight * entry.qty)}` : ""}</span></div>` +
       actionButtons(entry, entry.qty, true);
     menu.hidden = false;
     const width = menu.offsetWidth || 180, height = menu.offsetHeight || 160;

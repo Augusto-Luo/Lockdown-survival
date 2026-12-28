@@ -379,6 +379,8 @@ function u_(i, e, t) {
   (H.world.connect(S), H.near.connect(S), H.amb.connect(S), H.dry.connect(A));
   let O = m(1);
   (H.music.connect(O), O.connect(A));
+  const over = m(1);
+  over.connect(E);
   let q = m(1),
     U = m(1),
     T = m(0),
@@ -445,7 +447,9 @@ function u_(i, e, t) {
       pri: 0,
     };
     (he
-      ? ((pe.pan = F(!1)), pe.g.connect(pe.pan), pe.pan.connect(H[te]))
+      ? ((pe.pan = F(!1)), pe.g.connect(pe.pan), pe.pan.connect(H[te]),
+        // past the compressor: what a sound with `over` adds where the others stop getting louder
+        (pe.over = m(0)), pe.pan.connect(pe.over), pe.over.connect(over))
       : pe.g.connect(H[te]),
       X[te].push(pe));
   }
@@ -572,6 +576,7 @@ function u_(i, e, t) {
           }
         : ke;
       (ie(De.pan, Ht.x || 0, Ht.y || 0, Ht.z || 0),
+        (De.over.gain.value = pe.over || 0),
         (De.pan.refDistance = he.ref || pe.ref || 3),
         (De.pan.rolloffFactor =
           he.roll != null ? he.roll : pe.roll != null ? pe.roll : 0.6));
@@ -1560,6 +1565,7 @@ function u_(i, e, t) {
       ye(1.2)),
       (oe += ((ue ? 0 : 1) - oe) * ye(12)),
       (z.gain.value = oe),
+      (over.gain.value = oe * Math.pow(0.3, pi(Z, 0, 1))),
       (Z += ((ee === "dead" ? 0.85 : scene === "downed" ? 0.6 : 0) - Z) * ye(ee === "dead" ? 3 : 0.9)),
       (S.frequency.value = 2e4 * Math.pow(0.03, pi(Z, 0, 1))),
       (w.gain.value = me),

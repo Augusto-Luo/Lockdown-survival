@@ -104,7 +104,8 @@ async function createWeapon(context) {
   e.name = "viewmodel-marathon";
   const armMatrix = new Matrix4(),
     armElbow = new Vector3(),
-    armRest = new Vector3().fromArray(eu.p);
+    armRest = new Vector3().fromArray(eu.p),
+    holoAt = new Vector3(), holoRest = new Vector3(), holoTurn = new Euler();
 
   // Lazily build models: only the active primary loads up front so GPU memory
   // and texture units stay bounded; other guns load when first equipped.
@@ -1228,6 +1229,7 @@ async function createWeapon(context) {
       ke = k.adsE,
       Ue = k.sprintT,
       ct = k.reloadW,
+      run = def.sprintPose || tu,
       rp = RELOAD_POSES[reloadStyle(def)] || nu,
       // Raising or lowering the sights follows a shallow arc: the weapon dips
       // and cants through the middle of the move instead of sliding on a rail.
@@ -1237,7 +1239,7 @@ async function createWeapon(context) {
       it =
         lerp(eu.p[0], optic ? -optic[0] : 0, ke) +
         (def.hipX || 0) * Le +
-        tu.p[0] * Ue +
+        run.p[0] * Ue +
         (rp.p[0] + s.reloadShift[0]) * ct +
         lu +
         Math.sin(he * 0.85 + 1) * 0.0012 * te -
@@ -1247,7 +1249,7 @@ async function createWeapon(context) {
       gt =
         lerp(eu.p[1], adsY, ke) +
         (def.hipY || 0) * Le +
-        tu.p[1] * Ue +
+        run.p[1] * Ue +
         (rp.p[1] + s.reloadShift[1]) * ct -
         0.014 * adsArc +
         de +
@@ -1260,13 +1262,13 @@ async function createWeapon(context) {
       Ot =
         lerp(eu.p[2], optic ? (def.adsZ ?? -0.2) - optic[2] : (def.adsZ ?? -0.2), ke) +
         (def.hipZ || 0) * Le +
-        tu.p[2] * Ue +
+        run.p[2] * Ue +
         (rp.p[2] + s.reloadShift[2]) * ct +
         k.kZ.x * 0.55 +
         ye * 0.004 * Le * (1 - Ue),
       xn =
         eu.r[0] * Le +
-        tu.r[0] * Ue +
+        run.r[0] * Ue +
         rp.r[0] * ct -
         0.1 * boltView +
         0.03 * adsArc +
@@ -1280,7 +1282,7 @@ async function createWeapon(context) {
         0.5 * switchW,
       $t =
         eu.r[1] * Le +
-        tu.r[1] * Ue +
+        run.r[1] * Ue +
         rp.r[1] * ct +
         0.1 * boltView +
         Math.sin(he * 0.6) * 0.002 * te +
@@ -1291,7 +1293,7 @@ async function createWeapon(context) {
         0.25 * zo,
       Ht =
         eu.r[2] * Le +
-        tu.r[2] * Ue +
+        run.r[2] * Ue +
         rp.r[2] * ct +
         0.5 * boltView -
         0.09 * adsArc +
@@ -1339,7 +1341,15 @@ async function createWeapon(context) {
       gt -= stroke * 0.056 * travel;
       Ot += stroke * 0.037 + kick * .021 * def.recoil * def.recoilKick * (1 - .4 * ke);
       Ht += stroke * 0.13 - kick * 0.046;
+      if (def.holoZ) {
+        // Recoil alone moves the dot: breathing and steps are left out, so once the gun has
+        // settled the dot is on the shot ray again, before the next round can be fired.
+        const back = (def.adsZ ?? -0.2) + k.kZ.x * 0.55 + kick * .021 * def.recoil * def.recoilKick * (1 - .4 * ke);
+        holoTurn.set(k.kP.x + kick * def.recoilPulse.muzzlePitch * (1 - 0.38 * ke) * travel, k.kY.x, k.kR.x - kick * 0.046, "YXZ");
+        reticle.place(holoAt.set(0, s.model.sightAboveGrip, def.holoZ).applyEuler(holoTurn).add(holoRest.set(0, adsY, back)));
+      }
     }
+    if (!def.holoZ) reticle.place();
     ((gt -= k.useT * 0.3),
       (Ot += k.useT * 0.08),
       (xn -= k.useT * 0.5),

@@ -1,18 +1,20 @@
 // What a hunt puts into the world: the four bunker gates and their terminals, the injection posts
-// outside them, the echo posts, time cores on the ground, our own way out, and the waves of light
-// that go out from a Mini-Boss, a post or the Boss. Nothing here is labelled and nothing reaches
+// outside them, the echo posts, the Boss's core on the ground, our own way out, and the waves of
+// light that go out from a dying Mini-Boss, a post or the Boss. (A time core lies in the box of whoever
+// dropped it: field-loot.js.) Nothing here is labelled and nothing reaches
 // into the sky: a thing is found by walking up to it. Colour says whose it is, beats say which one.
 // Driven by the rules (update) and by what is announced (hunt-signs.js calls wave, sweep, answer
 // and draw); owns no rules itself. The gates are the one thing here with a body: while they are
 // shut each is a row of collision boxes that also stop bullets and sight.
 import {
-  AdditiveBlending, BoxGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, RingGeometry, TorusGeometry,
+  AdditiveBlending, BoxGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RingGeometry, TorusGeometry,
 } from "../vendor/three-r180.js";
 import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { ROPES } from "../world/ropes.js";
+import { ECHO_MARK, createEchoBoxes } from "./echo-models.js";
 
-const LIME = 0xb4ff33, RED = 0xff3b2f, AMBER = 0xffbc3d, BONE = 0xfff1c2, EMBER = 0xff2a18;
+const LIME = 0xb4ff33, RED = 0xff3b2f, AMBER = 0xffbc3d, BONE = 0xfff1c2, EMBER = 0xff2a18, UNLIT = 0x15130f;
 const LAMPS = 4; // on every gate and terminal: they come on one by one as it opens
 const POST_SHOWN = 90; // metres: a post further off than this is not drawn
 const WAVES = 14; // waves of light in the air at once
@@ -50,7 +52,6 @@ export function createBountyProps(scene) {
   scene.add(root);
   const unitBox = new BoxGeometry(1, 1, 1);
   const coreGeometry = new BoxGeometry(0.34, 0.34, 0.34);
-  const cellGeometry = new OctahedronGeometry(0.19);
   const hoopGeometry = new TorusGeometry(0.3, 0.018, 6, 28);
   // light on the ground under a thing, brightest in the middle
   const poolGeometry = faded(new CircleGeometry(1, 28), (x, y) => (1 - Math.hypot(x, y)) ** 2);
@@ -60,15 +61,15 @@ export function createBountyProps(scene) {
   const sliceGeometry = faded(new RingGeometry(0.06, 1, 14, 8, -slice / 2, slice), (x, y) => 1 - Math.hypot(x, y));
   // and the edge that stands on the slice's middle line: lying flat it cannot be read from the side
   const edgeGeometry = faded(new PlaneGeometry(1, 0.24, 14, 4).translate(0.5, 0.12, 0).rotateX(Math.PI / 2), (x, y, z) => (1 - x) * (1 - z / 0.24) ** 1.5);
-  const shared = [unitBox, coreGeometry, cellGeometry, hoopGeometry, poolGeometry, wallGeometry, sliceGeometry, edgeGeometry];
+  const shared = [unitBox, coreGeometry, hoopGeometry, poolGeometry, wallGeometry, sliceGeometry, edgeGeometry];
   // One of each lamp colour for everything that has lamps: a lamp changes by changing its material.
   const lampOf = Object.fromEntries([["off", 0x1b1310], ["red", RED], ["amber", AMBER], ["lime", LIME]]
     .map(([name, color]) => [name, new MeshBasicMaterial({ color, toneMapped: false, fog: false })]));
   const pale = new MeshBasicMaterial({ color: BONE, toneMapped: false, fog: false });
   const steel = new MeshStandardMaterial({ color: 0x23262a, roughness: 0.62, metalness: 0.7 });
-  const tint = new Color();
-  let owned = [], gates = [], pad = null, cores = new Map(), cells = new Map(), clock = 0, physics = null;
-  let injectors = [], echoes = [], embers = [], waves = [], drawn = null;
+  let owned = [], gates = [], pad = null, cores = new Map(), clock = 0, physics = null;
+  let injectors = [], echoes = [], embers = [], waves = [], drawn = null, slotLights = [];
+  const marks = new Map(); // "gate:UG01" -> where the hand goes on it (src/raid/reach.js)
 
   const keep = (resource) => (owned.push(resource), resource);
   const block = (material, width, height, depth) => {
@@ -106,11 +107,12 @@ export function createBountyProps(scene) {
     gates = [];
     pad = drawn = null;
     cores = new Map();
-    cells = new Map();
+    marks.clear();
     injectors = [];
     echoes = [];
     embers = [];
     waves = [];
+    slotLights = [];
   }
 
   // `count` lamps in a row, `width` metres long in all.
@@ -167,17 +169,36 @@ export function createBountyProps(scene) {
     body.position.y = 0.62;
     edge.position.y = 1.255;
     post.add(body, edge);
-    lamps.push(lampRow(post, 0.25, 0.17, 1.08, 0.11));
+    const row = lampRow(post, 0.25, 0.17, 1.08, 0.11);
+    // Under them a slot for every time core it wants before it does anything, lit like the ones on the
+    // injection posts; until they all are, the lamps and the edge stay dark.
+    const wants = BOUNTY.gate.needs;
+    const slots = Array.from({ length: terminal ? wants : 0 }, (_, index) => {
+      const slot = block(slotLight(index), 0.16, 0.13, 0.03);
+      slot.position.set(0, 0.86 - (wants - 1 - index) * 0.2, 0.1);
+      post.add(slot);
+      return slot;
+    });
+    lamps.push(row);
     root.add(group);
-    if (terminal) root.add(post); // 3v3 对抗 has nothing to work here: the doors are walls there
-    const gate = { id: site.id, door: site.door, leaf, stripe, lamps, boxes: [], slide: 0 };
+    if (terminal) { // 3v3 对抗 has nothing to work here: the doors are walls there
+      root.add(post);
+      const face = [normal[0] * outward, normal[1] * outward];
+      marks.set(`gate:${site.id}`, { mark: { x: post.position.x + face[0] * 0.14, y: minY + 1.08, z: post.position.z + face[1] * 0.14 }, out: face });
+    }
+    const gate = { id: site.id, door: site.door, leaf, stripe, lamps, row, edge, slots, boxes: [], slide: 0 };
     sealGate(gate);
     return gate;
   }
 
+  // The light of the `index`-th core that went in, wherever it shows: one material for all of them.
+  function slotLight(index) {
+    return slotLights[index] ||= keep(new MeshBasicMaterial({ color: UNLIT, toneMapped: false, fog: false }));
+  }
+
   // Outside a bunker entrance: a waist-high post with a socket on top and one slot for every time
   // core there is. A slot fills with the light of the core that went in, on all the posts at once.
-  function buildInjector(site, slots) {
+  function buildInjector(site) {
     const group = new Group();
     group.position.set(site.pos.x, site.pos.y, site.pos.z);
     const base = block(steel, 0.52, 0.1, 0.52), body = block(steel, 0.3, 1.16, 0.3), head = block(steel, 0.4, 0.08, 0.4);
@@ -190,8 +211,8 @@ export function createBountyProps(scene) {
     hoop.scale.setScalar(0.62);
     hoop.position.y = 1.36;
     group.add(base, body, head, hoop);
-    const lights = slots.map((_, index) => {
-      const material = keep(new MeshBasicMaterial({ color: 0x15130f, toneMapped: false, fog: false }));
+    for (let index = 0; index < BOUNTY.elites.titles.length; index++) {
+      const material = slotLight(index);
       for (const face of [0, 1, 2, 3]) {
         const slot = block(material, 0.16, 0.13, 0.03), turn = new Group();
         slot.position.set(0, 0.42 + index * 0.24, 0.155);
@@ -199,32 +220,24 @@ export function createBountyProps(scene) {
         turn.add(slot);
         group.add(turn);
       }
-      return material;
-    });
+    }
     const pool = new Mesh(poolGeometry, keep(glow(BONE, 0, true)));
     pool.rotation.x = -Math.PI / 2;
     pool.position.y = 0.05;
     pool.scale.setScalar(2.2);
     group.add(pool);
     root.add(group);
-    return { id: site.id, group, band, lights, pool, flash: 0, colour: BONE };
+    marks.set(`inject:${site.id}`, { mark: { x: site.pos.x, y: site.pos.y + 1.36, z: site.pos.z }, out: null });
+    return { id: site.id, group, band, pool, flash: 0, colour: BONE };
   }
 
-  // A thin pole with a hoop, lit until our team has heard what it has to say.
+  // An echo post is a box on a wall (echo-models.js); what it answers is laid on the floor before it.
   function buildEcho(site) {
-    const group = new Group();
+    const group = new Group(), at = site.at || [site.pos.x, site.pos.y + 1.45, site.pos.z], out = site.out || [0, 1];
     group.position.set(site.pos.x, site.pos.y, site.pos.z);
-    const base = block(steel, 0.34, 0.06, 0.34), pole = block(steel, 0.07, 1.02, 0.07);
-    base.position.y = 0.03;
-    pole.position.y = 0.55;
-    const light = keep(new MeshBasicMaterial({ color: BONE, toneMapped: false, fog: false }));
-    const hoop = new Mesh(hoopGeometry, light);
-    hoop.position.y = 1.32;
-    const spine = block(light, 0.02, 0.6, 0.08);
-    spine.position.y = 0.62;
-    group.add(base, pole, hoop, spine);
     root.add(group);
-    return { id: site.id, group, light, hoop };
+    marks.set(`echo:${site.id}`, { mark: { x: at[0] + out[0] * ECHO_MARK, y: at[1] - 0.045, z: at[2] + out[1] * ECHO_MARK }, out });
+    return { id: site.id, group, at, out, coat: site.coat };
   }
 
   // sites: the same object the rules were built from. team: whose way out to draw.
@@ -234,8 +247,13 @@ export function createBountyProps(scene) {
     reset();
     physics = world;
     gates = (sites.gates || []).filter((site) => site.door).map((site) => buildGate(site, terminals));
-    injectors = (sites.injectors || []).map((site) => buildInjector(site, sites.elites || []));
+    injectors = (sites.injectors || []).map(buildInjector);
     echoes = (sites.echoes || []).map(buildEcho);
+    if (echoes.length) {
+      const boxes = createEchoBoxes(echoes);
+      keep(boxes.geometry);
+      root.add(boxes);
+    }
     const point = (sites.extractions || []).find((spot) => spot.team === ownTeam);
     if (point) {
       const group = new Group(), radius = point.radius || BOUNTY.extraction.radius;
@@ -287,6 +305,10 @@ export function createBountyProps(scene) {
       fan.add(new Mesh(edgeGeometry, fan.material));
       post.group.add(fan);
       post.fan = { mesh: fan, t: Infinity, seconds: 0, bearing: 0, beats: [] };
+      if (post.at) { // it hangs on a wall, and what it means may lie behind that
+        fan.material.depthTest = false;
+        fan.renderOrder = 4;
+      }
     }
   }
 
@@ -303,8 +325,8 @@ export function createBountyProps(scene) {
     free.mesh.visible = false;
   }
 
-  // A post shows which way: its slice of light turns to `bearing` (atan2(dx, dz)), stays `seconds`
-  // and swells at every one of `beats` (seconds from now).
+  // A post shows which way: its slice of light lies towards `bearing` (atan2(dx, dz)), stays `seconds`
+  // and swells at every one of `beats` (seconds from now). An injection post's swings round to it.
   function sweep(id, bearing, { colour = BONE, seconds = 4, beats = [] } = {}) {
     const post = [...injectors, ...echoes].find((entry) => entry.id === id);
     if (!post?.fan) return;
@@ -351,12 +373,12 @@ export function createBountyProps(scene) {
       entry.mesh.scale.set(radius, entry.height, radius);
       entry.mesh.material.opacity = entry.strength * (entry.to > entry.from ? (1 - k) ** 1.5 : Math.min(1, k * 4));
     }
-    for (const { fan } of [...injectors, ...echoes]) {
+    for (const { fan, at: still } of [...injectors, ...echoes]) {
       if (!fan || fan.t >= fan.seconds) continue;
       fan.t += dt;
       const { mesh, t } = fan;
       mesh.visible = t < fan.seconds;
-      const turned = 1 - (1 - Math.min(1, t / 0.7)) ** 3;
+      const turned = still ? 1 : 1 - (1 - Math.min(1, t / 0.7)) ** 3;
       mesh.rotation.y = fan.bearing - Math.PI / 2 + (1 - turned) * Math.PI * 1.5;
       mesh.scale.setScalar(1.2 + 4.8 * turned);
       const beat = fan.beats.reduce((level, at) => (t >= at ? Math.max(level, Math.exp(-(t - at) / 0.2)) : level), 0);
@@ -378,7 +400,7 @@ export function createBountyProps(scene) {
     clock += dt;
     const blink = 0.5 + 0.5 * Math.sin(clock * 9);
     const away = (pos) => (eye ? Math.hypot(eye.x - pos.x, eye.z - pos.z) + Math.abs(eye.y - pos.y) : 0);
-    const gateState = state.gate.state, total = BOUNTY.gate.openSeconds;
+    const gateState = state.gate.state, total = BOUNTY.gate.openSeconds, dead = gateState === "sealed" && state.injected < BOUNTY.gate.needs;
     const lit = gateState === "opening" ? Math.min(LAMPS, 1 + Math.floor((1 - state.gate.left / total) * LAMPS)) : 0;
     for (const gate of gates) {
       if (gateState === "open") {
@@ -394,20 +416,18 @@ export function createBountyProps(scene) {
             : index < lit - 1 || (index === lit - 1 && blink > 0.4) ? lampOf.amber : lampOf.off;
         });
       }
+      if (dead) for (const lamp of gate.row) lamp.material = lampOf.off;
+      gate.edge.material = dead ? lampOf.off : pale;
       gate.stripe.material = gateState === "opening" && blink > 0.5 ? lampOf.red : lampOf.amber;
     }
 
     const spent = (state.cores || []).filter((core) => core.state === "used");
+    slotLights.forEach((light, index) => light.color.setHex(spent[index] ? titleDef(spent[index].title)?.colour ?? BONE : UNLIT));
     for (const post of injectors) {
       const distance = away(post.group.position);
       post.group.visible = distance < POST_SHOWN;
       if (!post.group.visible) continue;
       post.flash = Math.max(0, post.flash - dt / 2.2);
-      post.lights.forEach((light, index) => {
-        const core = spent[index];
-        if (core) light.color.setHex(titleDef(core.title)?.colour ?? BONE);
-        else light.color.setHex(0x15130f);
-      });
       // It answers a core brought near it, before a hand is laid on it.
       const near = held != null && distance < 14 ? 1 - distance / 18 : 0;
       const breath = near ? near * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(clock * (3 + 5 * near)))) : 0;
@@ -416,14 +436,6 @@ export function createBountyProps(scene) {
       post.pool.material.color.setHex(post.flash > breath ? post.colour : held ?? BONE);
       post.pool.material.opacity = 0.7 * level;
       post.pool.scale.setScalar(2.2 + 3 * post.flash);
-    }
-    const read = new Map((view?.echoes || []).map((post) => [post.id, post.read]));
-    for (const post of echoes) {
-      post.group.visible = away(post.group.position) < POST_SHOWN;
-      if (!post.group.visible) continue;
-      const heard = read.get(post.id);
-      post.light.color.setHex(BONE).multiplyScalar(heard ? 0.06 : 0.45 + 0.4 * beatLight(clock + post.group.position.x, 1, 3.2));
-      if (!heard) post.hoop.rotation.y = clock * 0.6;
     }
 
     if (pad) {
@@ -446,19 +458,6 @@ export function createBountyProps(scene) {
       token.body.rotation.y = clock * 1.6;
       token.body.position.y = 0.7 + Math.sin(clock * 2.4) * 0.08;
     }
-    const known = new Set();
-    for (const item of view?.items || []) {
-      known.add(item.id);
-      const title = titleDef(item.title), token = tokenFor(cells, item.id, cellGeometry, title?.colour ?? BONE);
-      token.group.visible = true;
-      token.group.position.set(item.pos.x, item.pos.y, item.pos.z);
-      token.body.rotation.y = clock * 2;
-      token.body.position.y = 0.6 + Math.sin(clock * 2.4) * 0.06;
-      const beat = beatLight(clock, title?.beats || 1);
-      token.material.color.copy(tint.setHex(token.colour)).multiplyScalar(0.7 + 0.8 * beat);
-      token.pool.material.opacity = 0.25 + 0.6 * beat;
-    }
-    for (const [id, token] of cells) if (!known.has(id)) token.group.visible = false;
     for (const { group, pool } of embers) {
       group.visible = Boolean(state.blackout);
       pool.material.opacity = 0.42 + 0.1 * Math.sin(clock * 2.1 + group.position.x);
@@ -467,7 +466,7 @@ export function createBountyProps(scene) {
   }
 
   return {
-    root, begin, update, reset, wave, sweep, answer, draw,
+    root, begin, update, reset, wave, sweep, answer, draw, marks,
     get sealed() { return gates.some((gate) => gate.boxes.length > 0); },
     dispose() {
       reset();

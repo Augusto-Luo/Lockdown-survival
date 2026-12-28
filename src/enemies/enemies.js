@@ -19,7 +19,8 @@ import { mergeGeometries } from "../core/geometry.js";
 import { createDroneModel, createWalkerModel } from "./models.js";
 import { WALKER_TUNING, createWalker } from "./walker.js";
 import { DRONE_TUNING, createDrone } from "./drone.js";
-import { loadHumanShells, syncHumanLook } from "./human-shells.js";
+import { bodyLooks, loadHumanShells, syncHumanLook } from "./human-shells.js";
+import { DISSOLVE, createDissolve } from "../effects/dissolve.js";
 import { applySquadDetail } from "./bodies/squad-detail.js";
 import { createRobotThreats } from "./bodies/robot-threats.js";
 import { showcaseBodies } from "./bodies/showcase.js";
@@ -55,7 +56,7 @@ var ENEMY_TUNING = {
   exposureDown: 0.45,
   poolGulls: 10,
   poolHounds: 26,
-  maxWrecks: 5,
+  maxWrecks: DISSOLVE.bodies, // the dead that are still coming apart; one more and the oldest is cut short
   maxBolts: 32,
 };
 
@@ -401,11 +402,16 @@ async function createEnemies(context) {
       addWreck(T) {
         for (n.push(T); n.length > ENEMY_TUNING.maxWrecks;) {
           let D = n.shift();
-          D.active && (D.sink = 0.001);
+          D.cut = D.active; // (not here: whoever killed this one may be going through the list)
         }
       },
+      // Out of the world and back into the pool. `spent`: the how manieth to go (0: rested). Its seat
+      // in the match may still be waiting for a new body (3v3 对抗) and until then means this one
+      // (see spawn).
       retire(T) {
+        T._retired?.();
         T._deactivate();
+        T.spent = ++retired;
         let D = t.indexOf(T);
         (D >= 0 && t.splice(D, 1),
           (D = n.indexOf(T)),
@@ -414,6 +420,7 @@ async function createEnemies(context) {
     },
     f = createDroneModel(),
     p = createWalkerModel(),
+    dissolve = (h.dissolve = createDissolve(context, s)),
     d = [],
     v = [],
     humanShells =
@@ -425,12 +432,13 @@ async function createEnemies(context) {
         : [];
   for (let T = 0; T < ENEMY_TUNING.poolGulls; T++) {
     let D = createWalker(h, f, u, T);
-    (d.push(D), s.add(D.rig.group));
+    ((D.spent = 0), d.push(D), s.add(D.rig.group));
   }
   for (let T = 0; T < ENEMY_TUNING.poolHounds; T++) {
     let D = createDrone(h, p, u, T, humanShells[T % Math.max(1, humanShells.length)] || null);
-    (v.push(D), s.add(D.rig.group));
+    ((D.spent = 0), v.push(D), s.add(D.rig.group));
   }
+  if (humanShells.length) dissolve.warm(await bodyLooks(), v[0].rig.human);
   let threats = null;
   const squadTactics = createSquadTactics(context, t, e);
   let g = [];
@@ -570,6 +578,7 @@ async function createEnemies(context) {
   }
   let lastLoot = null;
   let O = 1,
+    retired = 0,
     q = 0,
     U = {
       list: t,
@@ -578,11 +587,13 @@ async function createEnemies(context) {
         let G = T === "gull" ? d : T === "hound" ? v : null;
         if (!G) return null;
         let j = null;
-        for (let N of G)
-          if (!N.active) {
-            j = N;
-            break;
-          }
+        for (let N of G) {
+          if (N.active) continue;
+          // The one that has been out the longest: whoever still looks at a body that fell a moment
+          // ago must not see it get up as somebody else. One that is still a seat's (retire) goes last.
+          let last = Boolean(N.spent && N.hunt) - Boolean(j?.spent && j.hunt);
+          if (!j || last < 0 || (!last && N.spent < j.spent)) j = N;
+        }
         if (!j && T === "hound" && n.length) {
           let N = n[0];
           (h.retire(N), (j = N));
@@ -596,6 +607,7 @@ async function createEnemies(context) {
         }
         return j
           ? ((j.id = O++),
+            (j.spent = 0),
             t.push(j),
             j._activate(D, C),
             resetPerception(j),
@@ -644,8 +656,11 @@ async function createEnemies(context) {
         return T;
       },
       clear() {
-        for (let T of d) T.active && T._deactivate();
-        for (let T of v) T.active && T._deactivate();
+        for (let T of [...d, ...v]) {
+          T.active && T._deactivate();
+          T.spent = 0;
+        }
+        dissolve.clear();
         ((t.length = 0), (n.length = 0), (h.tokens = 0));
         threats?.clear();
         squadTactics.clear();
@@ -679,6 +694,7 @@ async function createEnemies(context) {
         h.pathBudget.beginFrame();
         h.coverBudget.beginFrame();
         squadTactics.update(T);
+        dissolve.update(T);
         for (let C = t.length - 1; C >= 0; C--) {
           // Nobody near: it stands still. One that is dead or on its way down goes on regardless.
           const unit = t[C];
@@ -705,6 +721,7 @@ async function createEnemies(context) {
         wrecks: n,
         bolts: g,
         squads: squadTactics.states,
+        dissolve,
         mats: u,
         tris: {
           gull: f.tris + f.extra.tris,

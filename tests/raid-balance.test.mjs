@@ -14,7 +14,7 @@ import { exposedExchange, shotsToKill, timeToKill } from "./balance-metrics.mjs"
 test("nothing in the game has a price and every loot table is made of real combat gear", () => {
   for (const [id, def] of Object.entries(ITEMS)) {
     assert.equal(def.value, undefined, id);
-    assert.ok(["weapon", "armor", "medical", "armor_kit", "ammo", "throwable"].includes(def.kind), id);
+    assert.ok(["weapon", "armor", "medical", "armor_kit", "ammo", "throwable", "core"].includes(def.kind), id);
   }
   for (const [name, table] of Object.entries(LOOT)) {
     assert.equal(table.reduce((sum, [, weight]) => sum + weight, 0), 100, name);

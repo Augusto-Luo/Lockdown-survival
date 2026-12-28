@@ -18,10 +18,13 @@
 //                   g  a grenade thrown           h  a hit on a body the receiver owns
 //                   L  "my health ran out" (to the host, which answers with an event)
 //                   x  "I am out of this match"   hi "I am here" (to the host, late or not)
+//                   c  "I take this time core out of its box" (to the host)
+//                   b  "I open / change / shut this box", "I put this down" (to the host)
 //   from the host   o  the units it drives, by index       w  where those are, 10 a second
 //                   r  the rules, 5 a second                e  the rules after something happened,
 //                   k  a garrison unit died                    with the events that happened
 //                   f  one of its units fired              t  garrison warning to the target only
+//                   B  boxes: who has them open and what is left in them (src/raid/loot-ledger.js)
 //
 // A body somebody else owns is a puppet here: `body.remote` (src/enemies/drone.js) with
 //   drive(body, dt)   put it where its owner's reports say it was a moment ago (sync.js createTrack)
@@ -49,6 +52,8 @@ const ON_THE_GROUND = new Set(["revive", "take", "pickup"]);
 //   replaced()                      the host plays this page's seat now
 //   active()                        this page's player is alive and in the match
 //   revive(id)                      the rules say this seat is up and its body here is not (3v3 对抗)
+//   loot()                          this page's ledger of boxes, or null (3v3 对抗 has none)
+//   muster()                        put the squads there that the rules have by now and this page has not
 // clock: seconds on this page's own clock (a test brings its own).
 export function createMatchLink(context, { channel, me, setup, hooks, clock: now = wallClock }) {
   const { events, player } = context;
@@ -173,7 +178,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         light: body.torch, flicker: body.flicker, hang: body.hang?.asleep });
       const x = round2(body.pos.x), y = round2(body.pos.y), z = round2(body.pos.z), yaw = round3(body.yaw), hp = Math.max(0, Math.ceil(body.hp));
       const last = table.last[index];
-      const gone = flags & FLAG.dead && last && last.flags & FLAG.dead; // a wreck sinking is not news
+      const gone = flags & FLAG.dead && last && last.flags & FLAG.dead; // what becomes of the dead is not news
       if (last && t - last.t < REFRESH && (gone || (last.flags === flags && last.hp === hp &&
           Math.abs(last.x - x) < 0.02 && Math.abs(last.y - y) < 0.02 && Math.abs(last.z - z) < 0.02 && Math.abs(last.yaw - yaw) < 0.02))) return;
       table.last[index] = { t, x, y, z, yaw, flags, hp };
@@ -188,6 +193,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     if (!host || !held || !held.remote.player) return;
     const { entry } = held;
     remotes.delete(id);
+    hooks.loot?.()?.leave(id); // nobody is at the box they had open any more
     entry.body.remote = null;
     entry.human = null;
     if (entry.body.hunt) entry.body.hunt.thinkAt = 0;
@@ -216,6 +222,14 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       rebuildTable();
       announceTable();
     } else if (held && theirs.ids.includes(id) && held.remote.owner !== hostId) Object.assign(held.remote, { owner: hostId, player: false });
+  }
+
+  // More of the garrison has turned up in the middle of the match (hunter-bots.js muster; they came
+  // through adopt()): the host's table names them, and from then on its reports move them.
+  function reinforced() {
+    if (!live || !host) return;
+    rebuildTable();
+    announceTable();
   }
 
   // ---------------------------------------------------------------- what other pages show of a shot
@@ -302,6 +316,17 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       const held = host && heldOf(from);
       if (held) rules.lethal(held.entry.id, { cause: typeof data[2] === "string" ? inn(data[2]) : "combat", headshot: data[3] === true });
     },
+    c(from, data) {
+      const held = host && heldOf(from);
+      if (held && typeof data[2] === "string") rules.takeCore?.(held.entry.id, data[2]);
+    },
+    b(from, [, , op, key, items, place]) {
+      const held = host && heldOf(from);
+      if (held) hooks.loot?.()?.request(held.entry.id, op, key, items, place);
+    },
+    B(from, data) {
+      if (from === hostId) hooks.loot?.()?.receive(inn(data[2]));
+    },
     x(from) {
       if (host && seatOf.has(from)) takeover(inn(seatOf.get(from)));
     },
@@ -309,6 +334,8 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       if (!host) return;
       announceTable(from);
       send(["r", out(rules.snapshot())], from);
+      const boxes = hooks.loot?.()?.all();
+      if (boxes?.length) send(["B", out(boxes)], from);
     },
     o(from, data) {
       if (host || from !== hostId || !Array.isArray(data[3])) return;
@@ -381,6 +408,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
   // What the mirror says of the hunters, on their bodies: heals anything a page missed while it
   // was still loading. A death that came with its event has already been dealt with by then.
   function reconcile() {
+    hooks.muster?.();
     for (const { entry } of remotes.values()) {
       const body = entry.body;
       if (!body.hunter) continue;
@@ -509,9 +537,17 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
 
   return {
     host, me, seat: SELF, status,
-    adopt, begin, update, flush, announce, onRoom, revived,
+    adopt, begin, update, flush, announce, onRoom, revived, reinforced,
     // This page's player ran out of health: the host says whether that is down or dead.
     lethal: (cause, headshot = false) => send(["L", typeof cause === "string" ? out(cause) : null, headshot], hostId),
+    // This page's player reaches for a time core: the host says who got it.
+    takeCore: (id) => send(["c", id], hostId),
+    // Boxes (src/raid/loot-ledger.js): a guest asks the host; the host tells everybody, or the one who asked.
+    askBox: (op, key, items = null, place = null) => send(["b", op, key, items, place], hostId),
+    tellBoxes(records, to = null) {
+      const owner = to ? remotes.get(to)?.remote.owner : null;
+      if (!to || owner) send(["B", out(records)], owner);
+    },
     // Any human still in it (the host asks; a match nobody is playing is called off).
     get anyoneLeft() {
       // (3v3 对抗: nobody stays dead; a human counts until they have left, `rules.left`)

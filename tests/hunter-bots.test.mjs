@@ -27,6 +27,8 @@ function leave(rules, team) {
   rules.view(team);
   Object.assign(rules.state.permits.get(team), { kills: new Set(["elite-N1", "elite-W1", "elite-E2"]), unlocked: true });
 }
+// As many time cores in as the terminals want (tests/bounty-rules.test.mjs has the rest of that).
+const wake = (rules) => { rules.state.injected = BOUNTY.gate.needs; };
 // The Boss down twice, its core on the ground at `pos`.
 function bossDies(rules, by, pos) {
   rules.bossBroken({ pos });
@@ -106,6 +108,12 @@ test("real bullets, direct hits, explosions and distant exchanges cannot hurt al
     assert.equal(resolveDistantShot(body(a), enemy, () => 0, 999), false);
     assert.equal(enemy.hp, enemy.maxHp);
   }
+  // the last one standing, all the others dead and gone from the list: still not by their own hand
+  const { rules, roster } = body("alpha1").hunt.match;
+  context.raid = { rules, roster };
+  context.enemies.list.length = 0;
+  context.combat.explode(context.player.pos.clone().setY(1), 6, 999);
+  assert.equal(hurt, 0);
 });
 
 test("downed rigs stop, flinch protection, revive health and once-only kill attribution", async () => {
@@ -190,11 +198,14 @@ test("a Mini-Boss's death counts for the squad that shot it, its time core goes 
   move("hounds0", 90); run(BOUNTY.timeCore.injectSeconds + 1);
   assert.equal(rules.state.deadline, before + BOUNTY.clock.injectSeconds);
   move("hounds0", 100); run(BOUNTY.gate.operateSeconds + 1.5);
+  assert.equal(rules.view("hounds").gate.state, "sealed", "one core in: the terminals are dead, and it leaves them alone");
+  wake(rules);
+  move("hounds0", 100); run(BOUNTY.gate.operateSeconds + 2.5);
   assert.equal(rules.view("hounds").gate.state, "opening");
 });
 
 test("the Boss falls once, comes up again far off and faster, and only then dies; nobody can hurt it in between", async () => {
-  const g = await game({ bossSquad: ["boss"] }, teams, { ...sites, lair: { ...sites.lair, spots: [v(160), v(175), v(190)] } });
+  const g = await game({ bossSquad: ["boss"] }, teams, { ...sites, lair: { ...sites.lair, spots: [v(160), v(175), v(190), v(205)] } });
   const { body, move, run, rules, log } = g, boss = body("lair-0"), foe = body("hounds0");
   move("hounds0", 158); move("hounds1", 400); move("hounds2", 404);
   const hit = () => boss.damage(99999, boss.pos, null, "body", foe);
@@ -325,6 +336,7 @@ test("sealed gates prevent hunters choosing an underground destination", async (
 test("with nothing left to hunt on the surface both squads make for a gate, and a carrier with leave for its own exit", async () => {
   const { rules, move, body, run } = await game({}, botTeams);
   rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(-120) });
+  wake(rules);
   move("hounds0", 100); rules.update(1.7, { hounds0: { interact: true } });
   assert.equal(rules.view("alpha").gate.state, "opening");
   bossDies(rules, "hounds0", v(100));
@@ -345,6 +357,7 @@ async function opened() {
   const g = await game({}, botTeams, { ...sites, shafts });
   const { rules, move } = g;
   rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(-120) });
+  wake(rules);
   move("hounds0", 100); rules.update(1.7, { hounds0: { interact: true } });
   for (let i = 0; i < 22; i++) rules.update(1, {});
   leave(rules, "hounds");

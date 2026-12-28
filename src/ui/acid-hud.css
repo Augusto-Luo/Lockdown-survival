@@ -1375,3 +1375,17 @@
   .mx-sting { display: none; }
   #boot .mx-boot-bar i { transition: none; } /* the load bar jumps to its value */
 }
+
+/* what can be worked by hand: a ring of white light on it (src/ui/interact-rings.js) */
+#raid-hud .ir-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#raid-hud:has(.inv-panel:not([hidden])) .ir-layer { visibility: hidden; }
+#raid-hud .ir { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; will-change: transform, opacity; }
+#raid-hud .ir svg { display: block; width: 100%; height: 100%; overflow: visible; }
+#raid-hud .ir circle { fill: none; stroke: #fff; }
+#raid-hud .ir .ir-glow { stroke-width: 12; opacity: 0.12; }
+#raid-hud .ir .ir-halo { stroke-width: 7; opacity: 0.28; }
+#raid-hud .ir .ir-line { stroke-width: var(--line, 2.8); }
+#raid-hud .ir .ir-dot { fill: #fff; stroke: none; opacity: 0; }
+#raid-hud .ir .ir-arc { stroke-width: 4; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transform: rotate(-90deg); transform-origin: 32px 32px; }
+#raid-hud .ir.on .ir-halo { opacity: 0.4; }
+#raid-hud .ir.on .ir-dot { opacity: 1; }

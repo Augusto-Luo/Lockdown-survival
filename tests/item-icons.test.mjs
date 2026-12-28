@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { itemIcon } from "../src/ui/item-icons.js";
 import { weaponIcon } from "../src/ui/weapon-icons.js";
-import { ITEMS } from "../src/raid/items.js";
+import { coreItemId, ITEMS } from "../src/raid/items.js";
+import { BOUNTY } from "../src/match/bounty-config.js";
 import { itemCell, kg } from "../src/raid/grid.js";
 import { WHEEL_ITEMS, wheelSector } from "../src/raid/item-wheel.js";
 import { wheelMarkup } from "../src/raid/wheel-view.js";
@@ -16,6 +17,16 @@ test("each field item has distinct artwork, and guns use the baked model silhoue
     assert.ok(itemCell({ id, qty: 1 }).includes(icon), id);
     if (def.kind === "weapon") assert.equal(icon, weaponIcon(id));
     else assert.match(icon, /class="item-glyph"/);
+  }
+});
+
+test("a time core carries its title's colour and one mark for every beat", () => {
+  for (const { id, colour, beats } of BOUNTY.elites.titles) {
+    const icon = itemIcon(coreItemId(id)), [, ring, marks] = icon.match(/<path opacity="\.62" d="([^"]+)"\/><path d="([^"]+)"/);
+    assert.ok(icon.includes(`fill="#${colour.toString(16).padStart(6, "0")}"`), id);
+    assert.equal(marks.match(/M/g).length, beats, id);
+    assert.equal(ring.match(/M/g).length, beats, id);
+    assert.doesNotMatch(icon, /<text|NaN/);
   }
 });
 

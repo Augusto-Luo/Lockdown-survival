@@ -1,5 +1,6 @@
 // Camera-space holo dots and the Longshot's etched cross use the view-model
-// layer so weapon recoil and live optics never displace the point of aim.
+// layer so live optics never displace the point of aim. A gun may carry its dot
+// along while it kicks (`place`); at rest every dot is back on the shot ray.
 import {
   AdditiveBlending,
   Group,
@@ -88,6 +89,12 @@ export function createAimReticle(context) {
     },
     setVisible(visible) {
       group.visible = !!visible;
+    },
+    // `at`: a point in camera space the dot is seen over; null puts it back in the middle.
+    place(at = null) {
+      const scale = at && at.z < -1e-3 ? group.position.z / at.z : 0;
+      group.position.x = scale ? at.x * scale : 0;
+      group.position.y = scale ? at.y * scale : 0;
     },
   };
 }

@@ -549,9 +549,14 @@ async function createRenderer(context) {
       (skyGain = r.environmentIntensity),
       (r.environment = N.interiorEnv),
       (r.environmentIntensity = skyGain * HALL_GAIN * N.power.hall));
+    // The sun's shadow map is not redrawn down there, so far from the entrance the sun comes in
+    // through the roof. Lost in the hall's own light, it must not show without it.
+    const sunGain = h.intensity;
+    Se() && (h.intensity = sunGain * N.power.hall);
     try {
       paintPasses(ie, shadowFrame);
     } finally {
+      h.intensity = sunGain;
       skyEnv && ((r.environment = skyEnv), (r.environmentIntensity = skyGain));
     }
   }

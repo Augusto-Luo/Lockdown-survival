@@ -1,7 +1,8 @@
 // Where one match happens: an insertion point per team, the Mini-Boss strongholds and the echo posts
-// on the surface, the injection posts outside the bunker, the Boss lair in the hall and each team's
-// own way out, back up on the surface. Pure selection over
-// positions handed in, so the same picker serves the game, the headless arena and the tests.
+// inside the buildings, the injection posts outside the bunker, the Boss lair in the hall and each
+// team's own way out, back up on the surface. Pure selection over positions handed in, so the same
+// picker serves the game, the headless arena and the tests.
+import { ECHO_WALLS, INDOOR_ROOMS } from "../world/indoor-spots.js";
 import { BOUNTY } from "./bounty-config.js";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -72,72 +73,71 @@ export function clearDisc(safe, pos, radius = 2.6, samples = 12) {
   return true;
 }
 
+// `count` of `pool` ({ pos }), every pair `apart` metres or more from each other, drawn one after
+// another; fewer when there is no room for more.
+function drawApart(pool, count, apart, rng) {
+  const chosen = [];
+  while (chosen.length < count) {
+    const open = pool.filter((entry) => chosen.every((other) => other !== entry && flat(other.pos, entry.pos) >= apart));
+    if (!open.length) break;
+    chosen.push(pick(open, rng));
+  }
+  return chosen;
+}
+
 // starts: [{ id, label, pos, ... }]. candidates: surface positions a squad can stand on ({ pos } or
-// a bare vector). upper: raised floors an elite squad can hold (src/raid/spawning.js upperSquadPoints);
-// with any of them, one stronghold a match is put up there (config.elites.upper). hall: positions on the bunker floor ({ pos, room } or a bare vector). gates: [{ id, label, pos }] and shafts:
-// [{ id, door, inside, post }] (every way out of the bunker), passed through; `post` is where the
-// injection post of that entrance stands (its door when it has none of its own).
+// a bare vector). rooms, walls: what the insides of the buildings offer a Mini-Boss squad and an echo
+// post ([{ pos }], a wall with `at` and `out`). hall: positions on the bunker floor ({ pos, room } or
+// a bare vector). gates: [{ id, label, pos }] and shafts: [{ id, door, inside, post }] (every way out
+// of the bunker), passed through; `post` is where the injection post of that entrance stands (its
+// door when it has none of its own).
 // zoneOf(pos) -> zone code, labelOf(pos) -> place name. squadFits(pos) -> room for an elite squad,
 // lairFits(pos) -> room for the Boss squad. own: the team whose recent insertions are `recent`
 // (positions); it is put down somewhere else this time.
-export function chooseMatchSites({ starts, candidates, upper = [], hall, gates, shafts = [], zoneOf, labelOf = () => "", lairFits = () => true, squadFits = lairFits, rng, config = BOUNTY, own = null, recent = [] }) {
+export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, walls = ECHO_WALLS, hall, gates, shafts = [], zoneOf, labelOf = () => "", lairFits = () => true, squadFits = lairFits, rng, config = BOUNTY, own = null, recent = [] }) {
   const surface = starts.filter((start) => zoneOf(start.pos) !== config.lairZone);
   const vector = (entry) => entry.pos || entry;
   const positions = candidates.map(vector);
-  const { zones, clearOfStart } = config.elites;
-  const strongholds = new Map(zones.map((zone) => [zone, positions.filter((pos) => zoneOf(pos) === zone && squadFits(pos))]));
-  const inZone = (zone, clear, chosen) => strongholds.get(zone).filter((pos) => chosen.every((start) => flat(start.pos, pos) >= clear));
-  // The raised floors, by the stronghold that can move up to them.
-  const rule = config.elites.upper;
-  const raised = rule ? upper.map(vector).filter((pos) => pos.y >= rule.minY) : [];
-  const lofts = new Map((rule?.areas || []).filter((area) => zones.includes(area.slot))
-    .map((area) => [area.slot, raised.filter((pos) => area.zones.includes(zoneOf(pos)))]));
-  const aloft = (slot, clear, chosen) => lofts.get(slot).filter((pos) => chosen.every((start) => flat(start.pos, pos) >= clear));
-  const anyAloft = (clear, chosen) => !raised.length || [...lofts.keys()].some((slot) => aloft(slot, clear, chosen).length);
-  // Insertions that leave every elite zone a stronghold `clearOfStart` away from all squads: a
-  // narrow zone (W1) can be crowded out by two squads on its edges, so draw again before settling.
+  const { zones, streets, opening, clearOfStart, apart: between } = config.elites;
+  const clearOf = (list, pos, metres) => list.every((other) => flat(other.pos, pos) >= metres);
+  const ground = new Map(zones.map((zone) => [zone, positions.filter((pos) => zoneOf(pos) === zone && squadFits(pos)).map((pos) => ({ pos }))]));
+  // Insertions that leave the opening squads rooms `clearOfStart` away from both teams and `between`
+  // from each other: draw again before settling for less.
   let chosen = [];
   for (let attempt = 0; attempt < 24; attempt++) {
     chosen = spreadStarts(surface, config.teams.length, config.teamStartDistance, rng, { avoid: own ? recent : [] });
-    if (chosen.length < config.teams.length ||
-        (zones.every((zone) => inZone(zone, clearOfStart, chosen).length) && anyAloft(clearOfStart, chosen))) break;
+    const free = rooms.filter((room) => clearOf(chosen, room.pos, clearOfStart));
+    if (chosen.length < config.teams.length || free.some((room) => free.some((other) => flat(room.pos, other.pos) >= between))) break;
   }
   if (chosen.length < config.teams.length) throw new Error("sites: not enough insertion points");
   const order = config.teams.map((team) => team.id);
   if (own && order.includes(own)) order.sort((a, b) => (b === own) - (a === own));
   const teams = config.teams.map((team) => ({ id: team.id, start: chosen[order.indexOf(team.id)] }));
 
-  // One stronghold per elite zone, never on top of an insertion.
+  // The Mini-Bosses that are there from the start, one of them now and then out in the open.
   const titles = shuffle(config.elites.titles, rng);
-  if (titles.length < zones.length) throw new Error("sites: fewer Mini-Boss titles than strongholds");
-  // Which of them goes upstairs this match: one of the slots that has a raised floor clear of the
-  // insertions, each as likely as the next.
-  let loft = null;
-  for (let clear = clearOfStart; raised.length && !loft && clear >= 15; clear *= 0.75) {
-    const open = [...lofts.keys()].filter((slot) => aloft(slot, clear, chosen).length);
-    if (open.length) loft = { slot: pick(open, rng), clear };
+  if (titles.length < opening) throw new Error("sites: fewer Mini-Boss titles than strongholds");
+  const street = rng() < streets ? pick(zones, rng) : null;
+  let held = [];
+  for (let scale = 1; held.length < opening && scale > 0.2; scale *= 0.8) {
+    const clear = (list) => list.filter((entry) => clearOf(chosen, entry.pos, clearOfStart * scale));
+    const outside = street ? clear(ground.get(street)) : [];
+    const first = outside.length ? [pick(outside, rng)] : [];
+    const inside = clear(rooms).filter((room) => clearOf(first, room.pos, between * scale));
+    held = [...first, ...drawApart(inside, opening - first.length, between * scale, rng)];
   }
-  const elites = zones.map((zone, index) => {
-    const high = loft?.slot === zone;
-    let pool = high ? aloft(zone, loft.clear, chosen) : inZone(zone, clearOfStart, chosen);
-    for (let clear = clearOfStart * 0.75; !pool.length && clear >= 15; clear *= 0.75) pool = inZone(zone, clear, chosen);
-    if (!pool.length) throw new Error(`sites: no room for an elite squad in ${zone}`);
-    const pos = pick(pool, rng), place = labelOf(pos) || zoneOf(pos) || zone;
-    // `zone` is where it really stands: the slot's own zone, or the one its raised floor is in.
-    return { id: `elite-${zone}`, zone: (high && zoneOf(pos)) || zone, pos, label: high ? `${place} · 上层` : place,
-      upper: high, title: titles[index].id };
-  });
+  if (held.length < opening) throw new Error("sites: no room for the elite squads");
+  const site = (pos, index) => ({ id: `elite-${index + 1}`, zone: zoneOf(pos), pos, label: labelOf(pos) || zoneOf(pos) || "", title: titles[index].id });
+  const elites = shuffle(held, rng).map(({ pos }, index) => site(pos, index));
 
   // The Boss in one of the bunker rooms that can hold it, each room as likely as the next however
   // much floor it has (hall points carry their `room`; bare positions count as one room).
   const roomy = hall.filter((entry) => lairFits(vector(entry)));
   if (!roomy.length) throw new Error("sites: the hall has no room for the Boss squad");
-  const rooms = [...new Set(roomy.map((entry) => entry.room ?? null))];
-  const room = pick(rooms, rng);
-  // `spots`: everywhere in that room the Boss can stand, for when it moves (bounty-rules.js).
-  const spots = roomy.filter((entry) => (entry.room ?? null) === room).map(vector);
-  const lairPos = pick(spots, rng);
-  const lair = { pos: lairPos, zone: config.lairZone, label: labelOf(lairPos) || config.lairZone, spots };
+  const lairs = [...new Set(roomy.map((entry) => entry.room ?? null))], lairRoom = pick(lairs, rng);
+  const lairPos = pick(roomy.filter((entry) => (entry.room ?? null) === lairRoom).map(vector), rng);
+  // `spots`: everywhere in the bunker the Boss can stand, for when it moves (bounty-rules.js).
+  const lair = { pos: lairPos, zone: config.lairZone, label: labelOf(lairPos) || config.lairZone, spots: roomy.map(vector) };
 
   // One way out per team on the surface, between `clearOfShafts` and `nearShafts` from the bunker
   // doors, clear of the strongholds and `apart` from each other. The straight run home from the
@@ -148,21 +148,18 @@ export function chooseMatchSites({ starts, candidates, upper = [], hall, gates, 
   const doors = shafts.map((shaft) => shaft.door);
   if (!doors.length) throw new Error("sites: no bunker doors to measure the ways out from");
   const nearestDoor = (pos) => doors.reduce((best, door) => !best || flat(door, pos) < flat(best, pos) ? door : best, null);
-  const ground = positions.filter((pos) => zoneOf(pos) !== config.lairZone && pos.y > -2 && squadFits(pos)).map((pos) => {
+  const open = positions.filter((pos) => zoneOf(pos) !== config.lairZone && pos.y > -2);
+  const landings = open.filter(squadFits).map((pos) => {
     const door = nearestDoor(pos);
     return { pos, run: flat(door, pos), door };
-  }).filter(({ pos, door }) => elites.every((elite) => flat(elite.pos, pos) >= clearOfElites && offSegment(elite.pos, door, pos) >= clearRun));
+  });
   let exits = null;
-  for (let scale = 1; !exits && scale > 0.5; scale *= 0.85) {
-    const pool = ground.filter((entry) => entry.run >= clearOfShafts && entry.run <= nearShafts / scale);
+  for (let scale = 1; !exits && scale > 0.4; scale *= 0.85) {
+    const pool = landings.filter(({ pos, door, run }) => run >= clearOfShafts && run <= nearShafts / scale &&
+      elites.every((elite) => flat(elite.pos, pos) >= clearOfElites * scale && offSegment(elite.pos, door, pos) >= clearRun * scale));
     let best = null, spread = Infinity;
     for (let attempt = 0; attempt < 24 && spread > 25; attempt++) {
-      const chosen = [];
-      while (chosen.length < teams.length) {
-        const open = pool.filter((entry) => chosen.every((other) => flat(other.pos, entry.pos) >= apart * scale));
-        if (!open.length) break;
-        chosen.push(pick(open, rng));
-      }
+      const chosen = drawApart(pool, teams.length, apart * scale, rng);
       if (chosen.length < teams.length) continue;
       const runs = chosen.map((entry) => entry.run), gap = Math.max(...runs) - Math.min(...runs);
       if (gap < spread) { best = chosen; spread = gap; }
@@ -174,24 +171,37 @@ export function chooseMatchSites({ starts, candidates, upper = [], hall, gates, 
     return { id: `exit-${team.id}`, team: team.id, pos: exits[index].pos };
   });
 
-  // The echo posts: spread over the surface, off the insertions, the strongholds and the ways out.
-  // Drawn one after another; what cannot be had is relaxed a step at a time.
-  const { count, apart: between, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
-  const open = positions.filter((pos) => zoneOf(pos) !== config.lairZone && pos.y > -2);
-  const echoes = [];
-  for (let scale = 1; echoes.length < count && scale > 0.2; scale *= 0.8) {
-    const room = open.filter((pos) => chosen.every((start) => flat(start.pos, pos) >= offStart * scale) &&
-      elites.every((elite) => flat(elite.pos, pos) >= offElites * scale) &&
-      extractions.every((exit) => flat(exit.pos, pos) >= offExits * scale) &&
-      doors.every((door) => flat(door, pos) >= 12 * scale));
-    while (echoes.length < count) {
-      const left = room.filter((pos) => echoes.every((other) => other !== pos && flat(other, pos) >= between * scale));
-      if (!left.length) break;
-      echoes.push(pick(left, rng));
+  // The echo posts: on walls inside, off the insertions, the strongholds and the ways out. Of a few
+  // draws, all of them `apart`, the one that leaves the site's ground least far from a post is kept:
+  // spread evenly, and still somewhere else every time. What cannot be had is relaxed a step at a time.
+  const { count, apart: posted, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
+  const sample = open.filter((_, index) => index % 3 === 0);
+  const reach = (set) => sample.reduce((sum, pos) => sum + Math.min(...set.map((post) => flat(post.pos, pos))), 0);
+  let posts = [];
+  for (let scale = 1; posts.length < count && scale > 0.2; scale *= 0.85) {
+    const free = walls.filter(({ pos }) => clearOf(chosen, pos, offStart * scale) && clearOf(elites, pos, offElites * scale) &&
+      clearOf(extractions, pos, offExits * scale) && doors.every((door) => flat(door, pos) >= 12 * scale));
+    let least = Infinity;
+    for (let draw = 0; draw < 5; draw++) {
+      const set = drawApart(free, count, posted * scale, rng);
+      if (set.length < count) continue;
+      const cost = reach(set);
+      if (cost < least) { posts = set; least = cost; }
     }
+  }
+  const echoes = posts.map((wall, index) => ({ id: `echo-${index + 1}`, pos: wall.pos, at: wall.at, out: wall.out, coat: wall.coat }));
+
+  // Where the last Mini-Boss may turn up later: every room clear of the posts, the ways out, the run
+  // home and the strongholds held from the start. The rules pick one when it is time.
+  let late = null;
+  for (let scale = 1; titles.length > opening && !late && scale > 0.2; scale *= 0.85) {
+    const spots = rooms.filter(({ pos }) => clearOf(echoes, pos, offElites * scale) && clearOf(elites, pos, clearOfElites * scale) &&
+      extractions.every((exit) => flat(exit.pos, pos) >= clearOfElites * scale && offSegment(pos, nearestDoor(exit.pos), exit.pos) >= clearRun * scale))
+      .map(({ pos }) => site(pos, opening));
+    if (spots.length >= 6) late = { id: `elite-${opening + 1}`, title: titles[opening].id, spots };
   }
   const injectors = shafts.map((shaft) => ({ id: `inject-${shaft.id}`, pos: shaft.post || shaft.door }));
 
-  return { teams, elites, lair, gates: gates.map((gate) => ({ ...gate })), shafts: shafts.map((shaft) => ({ ...shaft })), extractions,
-    echoes: echoes.map((pos, index) => ({ id: `echo-${index + 1}`, pos })), injectors };
+  return { teams, elites, late, lair, gates: gates.map((gate) => ({ ...gate })), shafts: shafts.map((shaft) => ({ ...shaft })), extractions,
+    echoes, injectors };
 }
