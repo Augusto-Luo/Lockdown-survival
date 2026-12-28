@@ -22,6 +22,9 @@ test("each kit serves the lobby and first person from one GLB without sharing po
   });
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (String(url).startsWith("blob:")) return network(url, options);
+    if (url === baseURI + "wolves/sentinel.glb") {
+      return new Response(await readFile(new URL("../public/wolves/sentinel.glb", import.meta.url)));
+    }
     assert.ok(url.startsWith(baseURI + "weapons/"));
     requests.push(url);
     if (requests.length === 1) return new Response(null, { status: 503 });
@@ -29,6 +32,7 @@ test("each kit serves the lobby and first person from one GLB without sharing po
   });
 
   const seat = createOperator({ id: "seat", style: "warden", team: "alpha", unarmed: true });
+  assert.equal(await seat.lookReady, true);
   const actor = { alive: true, mode: "idle", anim: { portrait: true }, archetype: "warden" };
   const real = (def) => buildWeaponModel(def, { allowProxy: false });
   const first = ARSENAL.find((entry) => entry.id === KITS[0].primary);

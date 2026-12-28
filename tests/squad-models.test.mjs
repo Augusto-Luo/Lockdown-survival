@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createOperator, updateHumanShell } from "../src/enemies/human-shells.js";
 import { squadBody, loadSquadMesh } from "../src/enemies/bodies/squad-models.js";
 import { operatorMaterial, TEAM_COLORS } from "../src/enemies/operator-mesh.js";
+import { portraitSuitMaterial } from "../src/ui/squad-stage.js";
 import { portraitPose } from "../src/ui/portrait-poses.js";
 import { ARSENAL } from "../src/weapons/arsenal.js";
 import { KITS } from "../src/raid/kits.js";
@@ -65,6 +66,15 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
       seen.add(geometry);
       assert.notEqual(player.skeleton, bot.skeleton);
       assert.ok(material.map && material.normalMap && material.roughnessMap);
+      const originalHook = material.onBeforeCompile;
+      const portrait = portraitSuitMaterial(material);
+      assert.notEqual(portrait, material);
+      assert.equal(portraitSuitMaterial(player.skin.material), portrait);
+      for (const map of ["map", "roughnessMap", "metalnessMap", "normalMap"]) {
+        assert.equal(portrait[map], material[map]);
+      }
+      assert.equal(material.onBeforeCompile, originalHook);
+      assert.notEqual(portrait.customProgramCacheKey(), material.customProgramCacheKey());
       const { skinIndex, skinWeight } = geometry.attributes;
       assert.ok(geometry.index.count / 3 <= (role === "vanguard" ? 40000 : 35000));
       assert.ok(skinIndex.array.every((n) => n < bot.bones.list.length));

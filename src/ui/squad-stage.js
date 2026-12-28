@@ -52,17 +52,36 @@ function portraitMaterial(original) {
   return material;
 }
 
+// Meshy suits share their source material with the match. Clone only the
+// material here and keep the full-size textures, including the printed details.
+const suitMaterials = new WeakMap();
+export function portraitSuitMaterial(source) {
+  if (!suitMaterials.has(source)) {
+    const suit = source.clone();
+    // Roughness multiplies the map. Lift the mirror-like texels after sampling
+    // so even zeroes reflect a broad highlight, leaving matte areas intact.
+    suit.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <roughnessmap_fragment>",
+        "#include <roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, 0.43 + 0.33 * roughnessFactor);",
+      );
+    };
+    suitMaterials.set(source, suit);
+  }
+  return suitMaterials.get(source);
+}
+
 // One look for each mode of the room: the light the squads stand in and the floor under them.
 // bounty: a side key with cool fill on the blue shells. skirmish: hard cold light from straight
 // above, dark at eye level, the squads' own colours strong at their backs.
 const MOODS = {
-  bounty: { ambient: [0xc4d3ff, 1.13], key: [0xf6fbff, 3.15], at: [3.6, 3.8, 6], rim: 2.5, floor: "dots" },
-  skirmish: { ambient: [0x8f8cd6, 0.8], key: [0xe4e0ff, 4.2], at: [0.4, 8.5, 2.6], rim: 3.4, floor: "rings" },
+  bounty: { ambient: [0xc4d3ff, 1.22], key: [0xf6fbff, 2.5], at: [3.6, 3.8, 6], rim: 1.8, floor: "dots" },
+  skirmish: { ambient: [0x8f8cd6, 0.86], key: [0xe4e0ff, 3.35], at: [0.4, 8.5, 2.6], rim: 2.45, floor: "rings" },
 };
 // The red shell needs a neutral key to keep white details clean in both modes.
 const HOUND_LIGHTS = {
-  bounty: { ambient: [0xd8dce7, 0.9], key: [0xfffafb, 3.2], at: [-3, 4, 6], rim: 4.5 },
-  skirmish: { ambient: [0xb8bdcf, 0.78], key: [0xf3f5ff, 4.3], at: [-1, 8, 3.5], rim: 6 },
+  bounty: { ambient: [0xd8dce7, 0.97], key: [0xfffafb, 2.55], at: [-3, 4, 6], rim: 3.25 },
+  skirmish: { ambient: [0xb8bdcf, 0.84], key: [0xf3f5ff, 3.4], at: [-1, 8, 3.5], rim: 4.3 },
 };
 
 function floorTexture(kind) {
@@ -266,6 +285,10 @@ export function createSquadStage(onWeapons = () => {}) {
         const loading = figure.loadingLook = figure.human.lookReady;
         loading?.then((ok) => {
           if (figures.get(slot.key) !== figure || figure.loadingLook !== loading) return;
+          if (ok) {
+            const { skin } = figure.human;
+            skin.material = portraitSuitMaterial(skin.material);
+          }
           figure.loadingLook = null;
           figure.lookFailed = !ok;
           reportWeapons();
