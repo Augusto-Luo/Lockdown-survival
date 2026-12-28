@@ -238,6 +238,8 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
   function fitBody() {
     const look = squadBody(human.style, human.team);
     human.lookReady = null;
+    human.suit = null;
+    human.level = undefined;
     // Hide the whole mount, including its weapon, while changing suits.
     // Pooled robots must never stand in for a hunter, even for one frame.
     human.body.visible = !look;
@@ -249,10 +251,11 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     human.skin.geometry = emptySkin;
     if (typeof document === "undefined") return;
     const { squad, role } = look;
-    const pending = loadSquadMesh(squad, role).then(({ geometry, material }) => {
+    const pending = loadSquadMesh(squad, role).then(suit => {
       if (human.lookReady !== pending) return false;
-      human.skin.geometry = geometry;
-      human.skin.material = material;
+      human.suit = suit;
+      human.skin.geometry = suit.geometry;
+      human.skin.material = suit.material;
       human.body.visible = true;
       return true;
     }).catch((error) => {

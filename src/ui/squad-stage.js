@@ -6,6 +6,8 @@ import {
   AmbientLight, CanvasTexture, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial,
   PerspectiveCamera, PlaneGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
+import { applySquadDetail } from "../enemies/bodies/squad-detail.js";
+import { releaseSquadGpu } from "../enemies/bodies/squad-models.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
 import { houndDisplayGun } from "../weapons/hound-guns.js";
 import { portraitPose } from "./portrait-poses.js";
@@ -99,7 +101,7 @@ function floorTexture(kind) {
   return texture;
 }
 
-export function createSquadStage(onWeapons = () => {}) {
+export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
   const canvas = document.createElement("canvas");
   canvas.className = "lb-stage-canvas";
   canvas.setAttribute("aria-hidden", "true");
@@ -121,7 +123,6 @@ export function createSquadStage(onWeapons = () => {}) {
 
   function init() {
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     // Share the camera, depth buffer and canvas, but keep each light rig local to its trio.
     renderer.autoClear = false;
     for (const side of [-1, 1]) {
@@ -297,6 +298,9 @@ export function createSquadStage(onWeapons = () => {}) {
     last = now;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
+    const tier = quality();
+    const ratio = Math.min(tier === "low" ? 1 : tier === "medium" ? 1.5 : 2, window.devicePixelRatio || 1);
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
     if (w !== width || h !== height) {
       width = w;
       height = h;
@@ -338,6 +342,7 @@ export function createSquadStage(onWeapons = () => {}) {
       actor.hyaw = pose.look;
       actor.hpitch = pose.chin;
       updateHumanShell(human, calm.matches ? 0 : dt, actor);
+      applySquadDetail(human, tier);
     }
     if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
     lightTowards(calm.matches ? 1 : 1 - Math.exp(-dt * 10));
@@ -384,6 +389,7 @@ export function createSquadStage(onWeapons = () => {}) {
     start() {
       if (running) return true;
       try {
+        releaseSquadGpu();
         if (!renderer) init();
         // Retry failed seats only on re-entry, never on every room refresh.
         else for (const figure of figures.values()) {
@@ -401,8 +407,13 @@ export function createSquadStage(onWeapons = () => {}) {
       return true;
     },
     stop() {
+      if (!running) return;
       running = false;
       cancelAnimationFrame(frameId);
+      releaseSquadGpu();
+      // Retain the context for a fast return, but shrink its multisampled back buffer.
+      renderer.setSize(1, 1, false);
+      width = height = 0;
     },
   };
 }

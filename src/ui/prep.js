@@ -100,7 +100,7 @@ export function createPrepUI(context, { session, menus }) {
   document.getElementById("ui").appendChild(root);
   const part = (name) => root.querySelector(name);
   const top = part(".lb-top"), rail = part(".lb-rail"), foot = part(".lb-foot"), pins = part(".lb-pins"), sides = root.querySelectorAll(".lb-side");
-  const stage = createSquadStage(setData);
+  const stage = createSquadStage(setData, () => context.quality.name);
   part(".lb-stage").prepend(stage.canvas, stage.overlay);
   const plates = new Map(); // "squad:seat" -> pin element
   stage.bind(plates, pins);

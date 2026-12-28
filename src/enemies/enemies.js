@@ -20,6 +20,7 @@ import { createDroneModel, createWalkerModel } from "./models.js";
 import { WALKER_TUNING, createWalker } from "./walker.js";
 import { DRONE_TUNING, createDrone } from "./drone.js";
 import { loadHumanShells, syncHumanLook } from "./human-shells.js";
+import { applySquadDetail } from "./bodies/squad-detail.js";
 import { createRobotThreats } from "./bodies/robot-threats.js";
 import { showcaseBodies } from "./bodies/showcase.js";
 import { createSquadTactics } from "./squad-tactics.js";
@@ -623,6 +624,12 @@ async function createEnemies(context) {
             N._raycast(T, D, C, G));
         }
         return G && G.enemy ? G : null;
+      },
+      updateSquadDetail(camera, quality) {
+        for (const enemy of t) {
+          const human = enemy.rig.human;
+          if (human?.suit && enemy.rig.group.visible) applySquadDetail(human, quality, camera, enemy.pos);
+        }
       },
       aliveCount() {
         let T = 0;

@@ -24,7 +24,7 @@ test("only Hound portraits lock their guns, independent of supplies, using the s
 test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wolf", async (t) => {
   const network = globalThis.fetch;
   const baseURI = "http://localhost/game/";
-  const requests = [];
+  const requests = [], lodRequests = [];
   globalThis.document = { baseURI };
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
@@ -36,8 +36,9 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (String(url).startsWith("blob:")) return network(url, options);
     assert.ok(url.startsWith(globalThis.document.baseURI));
-    requests.push(url);
-    if (url.includes("/retry/") && requests.filter((x) => x === url).length === 1) throw new Error("offline");
+    if (url.endsWith(".lod.bin")) lodRequests.push(url);
+    else requests.push(url);
+    if (url.includes("/retry/") && (url.endsWith(".lod.bin") || requests.filter((x) => x === url).length === 1)) throw new Error("offline");
     url = url.replace("/retry/", "/");
     return new Response(await readFile(new URL("../public/" + url.slice(baseURI.length), import.meta.url)));
   });
@@ -95,7 +96,19 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
       assert.equal(bot.lookReady, null);
     }
   }
-  await preloadSquadBodies();
+  assert.equal(lodRequests.length, 0, "high portraits need only the original GLBs");
+  const suits = await preloadSquadBodies();
+  await Promise.all(suits.map(suit => suit.loading));
+  assert.equal(lodRequests.length, 6);
+  for (const suit of suits) {
+    assert.equal(suit.levels[0], suit.geometry);
+    for (const [i, target] of [20000, 12000, 8000].entries()) {
+      const reduced = suit.levels[i + 1];
+      assert.ok(Math.abs(reduced.index.count / 3 - target) < target * .04);
+      for (const key of ["position", "uv", "skinIndex", "skinWeight", "normal"])
+        assert.equal(reduced.attributes[key], suit.geometry.attributes[key]);
+    }
+  }
   assert.equal(requests.length, 6, "deployment reuses all six lobby models");
   const pooled = actor("raider");
   pooled.setStyle("ghost", "alpha");
@@ -165,7 +178,9 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
   assert.equal(failed.skin.geometry.attributes.position, undefined);
   assert.equal(warn.mock.callCount(), 1);
   await assert.rejects(preloadSquadBodies(), /offline/);
-  await preloadSquadBodies();
+  const retry = await preloadSquadBodies();
+  await Promise.all(retry.map(suit => suit.loading));
+  assert.ok(retry.every(suit => !suit.levels), "missing LOD data leaves the original mesh usable");
   failed.reloadLook();
   assert.equal(await failed.lookReady, true);
   assert.ok(failed.body.visible && failed.skin.material.map);

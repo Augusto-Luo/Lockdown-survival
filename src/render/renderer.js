@@ -741,6 +741,7 @@ async function createRenderer(context) {
         // those. Nothing moves between them, so it is done once here.
         (r.updateMatrixWorld(), (r.matrixWorldAutoUpdate = !1));
         try {
+          context.enemies?.updateSquadDetail?.(a, context.quality.name);
           paint(ie);
         } finally {
           r.matrixWorldAutoUpdate = !0;
