@@ -267,7 +267,7 @@ export function createCampusRaidPoints(query) {
     // them to that.
     { id: "antenna-east", label: "天线场东端", short: "M", x: 97, z: -70 },
     { id: "west-garden", label: "南门西侧花园", short: "N", x: -34.5, z: 124 },
-    { id: "west-terrace", label: "三教西端退台", short: "O", x: 19.5, z: -20 },
+    { id: "west-terrace", label: "三教西端退台", short: "O", x: 21.5, z: -19 },
     { id: "north-wing", label: "一教北翼", short: "P", x: -48.5, z: 70 },
     { id: "courts", label: "北侧硬地球场", short: "Q", x: 37.5, z: -92 },
     { id: "grove-south", label: "林地广场南缘", short: "R", x: -88.5, z: -92 },
@@ -280,7 +280,7 @@ export function createCampusRaidPoints(query) {
     { id: "south-gate", label: "南门", short: "1", x: 25.5, z: 95 },
     { id: "avenue-north", label: "中央大道北段", short: "2", x: -30.5, z: -110 },
     { id: "first-main", label: "一教主楼东侧", short: "3", x: -18, z: 64 },
-    { id: "east-wing", label: "三教东翼", short: "4", x: 55.5, z: -20 },
+    { id: "east-wing", label: "三教东翼", short: "4", x: 51.5, z: -23 },
     { id: "third-north", label: "三教东北角", short: "5", x: 77.5, z: -38 },
     { id: "treeline-mid", label: "东缘林带中段", short: "6", x: 109.5, z: 52 },
     { id: "garden-west", label: "南门花园西段", short: "7", x: -66.5, z: 106 },

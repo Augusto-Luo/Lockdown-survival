@@ -58,3 +58,26 @@ test('walls, paints, decals and glass all ask the rooms for the sun; the sealed 
   const { shader } = compiled(weather, { name: 'DRY_hall', userData: { hallLight: [0.35, 1, 1, 1] } });
   assert.doesNotMatch(shader.fragmentShader, /cwSunIn/);
 });
+
+test("a room's daylight comes in through openings that lie in its own walls and roof", t => {
+  const { roomSun, weather } = setup(t);
+  const sides = { west: ['x', 0], east: ['x', 1], floor: ['y', 0], top: ['y', 1], north: ['z', 0], south: ['z', 1] };
+  let count = 0;
+  for (const room of INTERIOR_ROOMS) for (const o of room.daylight?.openings || []) {
+    const [axis, end] = sides[o.face], [u, v] = ['x', 'y', 'z'].filter(a => a !== axis);
+    count++;
+    assert.ok(Math.abs(o.at - room[axis][end]) < 1.5, `${room.id} ${o.face}`);
+    for (const [name, [a, b]] of [[u, o.u], [v, o.v]])
+      assert.ok(a < b && a >= room[name][0] - 0.1 && b <= room[name][1] + 0.1, `${room.id} ${o.face} ${name}`);
+  }
+  assert.ok(count > 0);
+  assert.equal(roomSun.uniforms.cwDayAt.value.length, count);
+  // a room that asks for nothing keeps the light it had
+  INTERIOR_ROOMS.forEach((room, i) => {
+    const [first, end, fill] = roomSun.uniforms.cwDaySpan.value[i].toArray();
+    assert.equal(end - first, room.daylight?.openings?.length ?? 0, room.id);
+    if (!room.daylight) assert.equal(fill, 1, room.id);
+  });
+  const { shader } = compiled(weather, { name: 'DRY_wall' });
+  assert.match(shader.fragmentShader, /iblIrradiance=iblIrradiance\*cwDayFill\+cwDay;/);
+});

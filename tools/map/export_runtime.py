@@ -41,6 +41,7 @@ import palette  # noqa: E402
 import w1_paths as W1  # noqa: E402
 import west_works as WW  # noqa: E402
 import link_works as LW  # noqa: E402
+import ctrl_works as CW  # noqa: E402
 import e2_paths as E2  # noqa: E402
 import buried as BURIED  # noqa: E402
 
@@ -317,6 +318,9 @@ log(f"West legacy drops: {len(WW_IDS)} collider ids, {len(WW_BOXES)} boxes")
 LW_IDS, LW_BOXES = LW.legacy_drop(legacy_map["colliders"])
 W1_IDS, W1_BOXES = W1_IDS | LW_IDS, np.concatenate([W1_BOXES, LW_BOXES])
 log(f"Link legacy drops: {len(LW_IDS)} collider ids, {len(LW_BOXES)} boxes")
+# faces of the old teaching block that ctrl_works.py replaced: same case
+CW_IDS, CW_BOXES = CW.legacy_drop(legacy_map["colliders"])
+W1_IDS, W1_BOXES = W1_IDS | CW_IDS, np.concatenate([W1_BOXES, CW_BOXES])
 
 legacy_prims, legacy_instanced = [], []
 cut_tris = w1_tris = 0
@@ -432,7 +436,7 @@ for dy in sorted(set(PHYS_DY.values())):   # ceilings carry no names: they follo
                             [b for b in removed_boxes if b[0] in set(names)]) & ceil_keep
     ceil_legacy[mine] += np.tile([0.0, dy, 0.0], 3)
 ceiling_parts = [ceil_legacy[ceil_keep]]
-shelters = [s for s in legacy_map["shelters"] if s["id"] not in phys_removed_names]
+shelters = [s for s in legacy_map["shelters"] if s["id"] not in phys_removed_names and s["id"] not in CW_IDS]
 shelters = [{**s, "min": [s["min"][0], round(s["min"][1] + PHYS_DY[s["id"]], 3), s["min"][2]],
              "max": [s["max"][0], round(s["max"][1] + PHYS_DY[s["id"]], 3), s["max"][2]]}
             if s["id"] in PHYS_DY else s for s in shelters]

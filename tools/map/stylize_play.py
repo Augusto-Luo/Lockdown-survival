@@ -1303,6 +1303,12 @@ bpy.context.view_layer.update()
 _relay = RW.run()
 REGISTRY["relayWorks"] = {k: _relay[k] for k in ("triangles", "guys", "stickersRemoved")}
 
+# ------------------------------------------------------------------ 16. ctrl works: E1's teaching blocks rebuilt as the control hub, with the rooms inside
+import ctrl_works as CTW  # noqa: E402
+bpy.context.view_layer.update()
+_ctrl = CTW.run()
+REGISTRY["ctrlWorks"] = {k: _ctrl[k] for k in ("triangles", "hidden", "decalsRemoved")}
+
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:
     if any(w in o.name for w in HELPER_WORDS):

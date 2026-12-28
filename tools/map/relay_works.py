@@ -480,7 +480,9 @@ def head_platform(Y):
     P.ring(c, -m, 2.1, 2.3, acid, 0, 360, None, 0.012, 15)
     P.stripes(x0 + 0.05, -z1 + 0.4, x0 + 0.85, -z0 - 0.4, acid, 0.35, 0.7, 1.0, 0.012)
     r = 0.24
-    Y.railing([F(x0 + 0.1, TOP, z0 + r), F(x1 - 1.1, TOP, z0 + r), F(x1 - r, TOP, z0 + 1.1), F(x1 - r, TOP, z1 - 1.1), F(x1 - 1.1, TOP, z1 - r), F(x0 + 0.1, TOP, z1 - r)], paint="acid")
+    g0, g1 = 4.62, 7.42                                         # the bridge to the control hall (ctrl_works.py) lands here
+    Y.railing([F(x0 + 0.1, TOP, z0 + r), F(x1 - 1.1, TOP, z0 + r), F(x1 - r, TOP, z0 + 1.1), F(x1 - r, TOP, g0)], paint="acid")
+    Y.railing([F(x1 - r, TOP, g1), F(x1 - r, TOP, z1 - 1.1), F(x1 - 1.1, TOP, z1 - r), F(x0 + 0.1, TOP, z1 - r)], paint="acid")
     # head of the string: cover to stand behind
     V.prism(Y.skin, c - 1.15, c + 1.15, TOP, TOP + 1.3, m - 1.15, m + 1.15, M["w_acid"], 0.45, 0.1)
     V.prism(Y.gear, c - 0.95, c + 0.95, TOP + 1.3, TOP + 1.75, m - 0.95, m + 0.95, M["w_night"], 0.5, 0.06)

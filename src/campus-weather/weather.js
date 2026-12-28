@@ -381,6 +381,9 @@ export function createWeather({
     ).replace(
       "#include <lights_fragment_maps>",
       `#include <lights_fragment_maps>
+        #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
+          iblIrradiance=iblIrradiance*cwDayFill+cwDay;
+        #endif
         #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
           radiance*=mix(1.,.35,cwIndoors);
         #endif`,

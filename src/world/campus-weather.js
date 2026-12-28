@@ -56,6 +56,7 @@ export async function createCampusWeather(context) {
   return {
     root: null,
     rain: weather,
+    roomSun,
     sea: null,
     apron: null,
     setRain: (value) => weather.setRainy(value),

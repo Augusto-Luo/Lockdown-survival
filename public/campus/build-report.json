@@ -1,6 +1,6 @@
 {
   "pipeline": "tools/map/export_runtime.py (delta on legacy-runtime)",
-  "sourceSHA256": "22df6e99231cca0b9d5ef3fa4becee43f0a268fa1f81875ff7a35835e4bb643d",
+  "sourceSHA256": "63dc2e836490250b397075a4a064f342c66d66ea29c0acde453388edb3cb4ce3",
   "legacySourceSHA256": "2535f1a72b0a3132513687ce9a445d83a11e0ae925a2a5db20574b8ac8f48277",
   "legacyModelSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
   "runtimeAdaptation": {
@@ -8,7 +8,7 @@
     "script": "tools/map/export_runtime.py",
     "reason": "Full campus restored around the Lockdown play polygon; perimeter walls removed; underground stadium joined; Marathon-style restyle of the play area.",
     "upstreamGLBSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690",
-    "modelSHA256": "c47369b5f116b795719fb247376c2fa23d268f28faf1d335ec27136dc94673e6",
+    "modelSHA256": "741323e7d736b6267702826682e5ebf5f2ac76e64fe17e1544d51b4072832294",
     "legacy": {
       "id": "r05-east-ladder-clearance-v1",
       "script": "scripts/adapt-upperdeck.py",
@@ -48,29 +48,29 @@
   },
   "prunedColliders": {
     "outside": 15,
-    "contained": 918
+    "contained": 946
   },
   "buriedUnderGroundSheet": {
     "legacyTriangles": 32258,
-    "freshTriangles": 16927,
+    "freshTriangles": 21764,
     "freshObjectsGone": 0,
-    "freshObjectsTrimmed": 77,
+    "freshObjectsTrimmed": 72,
     "floorTriangles": 12494,
-    "underTheSheet": 92183,
-    "nearAPlaceToStand": 42538,
+    "underTheSheet": 98334,
+    "nearAPlaceToStand": 43852,
     "inSight": 460,
-    "rays": 19597460,
+    "rays": 20707873,
     "sealedFloorTriangles": 0
   },
-  "keptLegacyObjects": 2744,
-  "replacedLegacyObjects": 4177,
-  "freshObjects": 6754,
+  "keptLegacyObjects": 2694,
+  "replacedLegacyObjects": 4227,
+  "freshObjects": 6495,
   "freshTreeInstances": 259,
-  "legacyTrianglesCut": 443533,
-  "collisionBoxes": 36313,
-  "floorTriangleCount": 77516,
-  "ceilingTriangleCount": 19210,
-  "shelters": 64,
-  "bytes": 79265048,
-  "modelSHA256": "c47369b5f116b795719fb247376c2fa23d268f28faf1d335ec27136dc94673e6"
+  "legacyTrianglesCut": 445548,
+  "collisionBoxes": 38936,
+  "floorTriangleCount": 77199,
+  "ceilingTriangleCount": 18982,
+  "shelters": 63,
+  "bytes": 82720924,
+  "modelSHA256": "741323e7d736b6267702826682e5ebf5f2ac76e64fe17e1544d51b4072832294"
 }
