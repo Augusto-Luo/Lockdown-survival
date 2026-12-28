@@ -42,6 +42,7 @@ export_runtime.py). Support of SEALED objects goes at any depth, where it lies w
 such a hollow is what keeps a body from walking up through it.
 """
 import math
+import os
 
 import numpy as np
 from mathutils.bvhtree import BVHTree
@@ -72,6 +73,7 @@ SEALED = ("H10_篮球场下混凝土顶板",)
 _UP = (0.0, 0.2, 0.5, 1.5, 4.0, 10.0, 25.0)
 _DOWN = (-0.2, -0.5, -1.5, -4.0, -10.0, -25.0, -55.0)
 _AZIMUTHS = 24
+WORKERS = max(1, min(6, (os.cpu_count() or 2) - 2))   # processes the sight lines are shared out over
 
 
 def _directions():
@@ -372,7 +374,16 @@ class Cover:
 
     def hidden(self, tri):
         """tri [n,3,3] -> bool: buried under the sheet and out of every line of sight."""
-        tri = np.asarray(tri, np.float64).reshape(-1, 3, 3)
+        return self.hidden_all([tri])[0]
+
+    def hidden_all(self, groups):
+        """hidden() for many triangle lists at once -> one bool array per list. The verdict of a triangle
+        depends on nothing but the triangle and the scene, so the sight lines are shared out over WORKERS
+        processes (tens of millions of rays, minutes on one core)."""
+        groups = [np.asarray(g, np.float64).reshape(-1, 3, 3) for g in groups]
+        if not groups:
+            return []
+        tri = np.concatenate(groups)
         out = self.covered(tri)
         cand = np.flatnonzero(out)
         self.stats["candidates"] += len(cand)
@@ -382,9 +393,50 @@ class Cover:
             self.stats["near"] += int(near.sum())
             out[cand[near]] = False
             cand = cand[~near]
-        if not len(cand):
-            return out
-        t = tri[cand]
+        if len(cand):
+            seen, rays = self._in_sight(tri[cand])
+            self.stats["seen"] += int(seen.sum())
+            self.stats["rays"] += rays
+            out[cand[seen]] = False
+        return np.split(out, np.cumsum([len(g) for g in groups])[:-1])
+
+    def _in_sight(self, t):
+        """Triangles [n,3,3] -> (bool [n], rays cast), over WORKERS forked processes."""
+        n = min(WORKERS, max(1, len(t) // 500))
+        if n == 1 or not hasattr(os, "fork"):
+            return self._sight(t)
+        seen, rays, jobs = np.zeros(len(t), bool), 0, []
+        for w in range(n):                    # every n-th triangle: neighbours cost about the same
+            r, wr = os.pipe()
+            pid = os.fork()
+            if pid == 0:
+                code = 1
+                try:
+                    os.close(r)
+                    s, k = self._sight(t[w::n])
+                    with os.fdopen(wr, "wb") as f:
+                        f.write(int(k).to_bytes(8, "little") + s.tobytes())
+                    code = 0
+                finally:
+                    os._exit(code)
+            os.close(wr)
+            jobs.append((w, pid, r))
+        for w, pid, r in jobs:
+            with os.fdopen(r, "rb") as f:
+                data = f.read()
+            _, status = os.waitpid(pid, 0)
+            part = seen[w::n]
+            if status or len(data) != 8 + len(part):   # a worker died: do its share here
+                s, k = self._sight(t[w::n])
+            else:
+                s, k = np.frombuffer(data[8:], bool), int.from_bytes(data[:8], "little")
+            seen[w::n] = s
+            rays += k
+        return seen, rays
+
+    def _sight(self, t):
+        """Triangles [n,3,3] -> (bool [n]: some line of sight reaches it, rays cast)."""
+        count = 0
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         length = np.linalg.norm(n, axis=1)
         n = n / np.maximum(length, 1e-12)[:, None]
@@ -405,13 +457,11 @@ class Cover:
             if seen[o] or length[o] < 1e-10:
                 continue
             for r in np.flatnonzero(front[o]).tolist():
-                self.stats["rays"] += 1
+                count += 1
                 if self._free(p, rays[r]):
                     seen[o] = True
                     break
-        self.stats["seen"] += int(seen.sum())
-        out[cand[seen]] = False
-        return out
+        return seen, count
 
     def dead_floor(self, tri, sealed=False):
         """Support triangles [n,3,3] -> bool: under the level sheet and within a step of it; of a SEALED

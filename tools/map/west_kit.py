@@ -100,7 +100,7 @@ def paints():
     for key, hexc, rough, metal in (("acid", "#c8de16", 0.46, 0.08), ("bone", "#e2e4e1", 0.52, 0.08), ("dark", "#30363e", 0.50, 0.15),
                                     ("pipe", "#8e999f", 0.40, 0.30), ("blue", "#2450cc", 0.38, 0.05), ("orange", "#f0701c", 0.46, 0.10),
                                     ("concrete", "#bdbcb4", 0.80, 0.0), ("teal", "#2fa59d", 0.48, 0.08), ("grey", "#747b83", 0.62, 0.10),
-                                    ("night", "#1c2026", 0.55, 0.10)):
+                                    ("night", "#1c2026", 0.55, 0.10), ("green", "#1f9e4c", 0.42, 0.08)):
         worn(key, hexc, rough, metal)
     worn("rust", "#ffffff", 0.62, 0.05, rust, 1.0)
     worn("perf", "#dfe3e4", 0.5, 0.2, perf, 1.1)

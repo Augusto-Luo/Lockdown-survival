@@ -266,6 +266,12 @@ def inside_any(tri, boxes):
     if not len(boxes) or not len(tri):
         return mask
     cand = np.flatnonzero(((tri >= boxes[:, 0].min(0)) & (tri <= boxes[:, 1].max(0))).all(2).all(1))
-    for lo, hi in boxes:
-        mask[cand] |= ((tri[cand] >= lo) & (tri[cand] <= hi)).all(2).all(1)
+    if not len(cand):
+        return mask
+    t = tri[cand]
+    lo, hi = t.min(1), t.max(1)
+    hit = np.zeros(len(cand), bool)
+    for a, b in boxes[((boxes[:, 0] <= lo.max(0)) & (boxes[:, 1] >= hi.min(0))).all(1)]:
+        hit |= ((lo >= a) & (hi <= b)).all(1)
+    mask[cand] = hit
     return mask

@@ -25,7 +25,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OFFSET_X, OFFSET_Y, STYLED_BLEND, script_args, world_matrix  # noqa: E402
+from common import OFFSET_X, OFFSET_Y, save_styled, script_args, world_matrix  # noqa: E402
 import tower_district as TD  # noqa: E402
 import west_kit as W  # noqa: E402
 import west_works as WW  # noqa: E402
@@ -118,7 +118,7 @@ def legacy_drop(colliders):
     ids, out = set(), []
     for c in colliders:
         n = c["id"]
-        if n in bpy.data.objects or not (GONE.match(n) or OLD_WALK.match(n)):
+        if not (GONE.match(n) or OLD_WALK.match(n)) or n in bpy.data.objects:
             continue
         ids.add(n)
         lo, hi = np.array([c["minX"], c["minY"], c["minZ"]]), np.array([c["maxX"], c["maxY"], c["maxZ"]])
@@ -1519,5 +1519,5 @@ if __name__ == "__main__":
     args = script_args()
     out = args[args.index("--out") + 1] if "--out" in args else None
     run()
-    bpy.ops.wm.save_as_mainfile(filepath=out or str(STYLED_BLEND), compress="--out" not in args)
-    log("saved", out or STYLED_BLEND)
+    saved = save_styled(out)
+    log("saved", saved)

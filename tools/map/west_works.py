@@ -27,7 +27,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OFFSET_X, OFFSET_Y, STYLED_BLEND, script_args, world_matrix  # noqa: E402
+from common import OFFSET_X, OFFSET_Y, save_styled, script_args, world_matrix  # noqa: E402
 import tower_district as TD  # noqa: E402
 import west_kit as W  # noqa: E402
 from west_kit import UP, Y0, Frame, Path, bend, flat, pierced, ring, sag, sweep, tube  # noqa: E402
@@ -1411,6 +1411,8 @@ def assemble(Y, report, pre=PRE):
         b["lockdown_physics"] = "none"
         made.append(b)
     for mesh, o in ((Y.solid, wall), (Y.walk, deck), (Y.bar, rail), (Y.ramp, step), (Y.cover, stock)):
+        if o is None:                                       # a works without stairs, say
+            continue
         W.bake(mesh, f"{o.name}·物理源", Y.c, o)
         del o["lockdown_physics"]
     report["objects"], report["triangles"] = {}, 0
@@ -1477,5 +1479,5 @@ if __name__ == "__main__":
     args = script_args()
     out = args[args.index("--out") + 1] if "--out" in args else None
     run()
-    bpy.ops.wm.save_as_mainfile(filepath=out or str(STYLED_BLEND), compress="--out" not in args)
-    log("saved", out or STYLED_BLEND)
+    saved = save_styled(out)
+    log("saved", saved)

@@ -1,24 +1,24 @@
 {
   "source": {
-    "sha256": "7ca483f68c2e2b60576203906967d76b7e68f2539ddff471adace2d9838b6447",
-    "bytes": 73129936,
-    "triangles": 1260159,
-    "vertices": 1779653,
-    "primitives": 1053,
-    "materials": 341,
-    "imageBytes": 6981158
+    "sha256": "c47369b5f116b795719fb247376c2fa23d268f28faf1d335ec27136dc94673e6",
+    "bytes": 79265048,
+    "triangles": 1387472,
+    "vertices": 1921667,
+    "primitives": 1075,
+    "materials": 336,
+    "imageBytes": 7025821
   },
   "output": {
-    "sha256": "9cc9c39ff0b025da4f6c45d9592cc31d2eadc44c3264a154f3f402eb20bfc688",
-    "bytes": 20767896,
-    "triangles": 1260159,
-    "vertices": 1454216,
-    "primitives": 579,
-    "staticBatches": 441,
+    "sha256": "ee833c793dce7dafb07a77fc4bcfc724cc56873ba19d490a8c0e5fb3b7027979",
+    "bytes": 22829776,
+    "triangles": 1387472,
+    "vertices": 1596230,
+    "primitives": 592,
+    "staticBatches": 454,
     "treeParts": 24,
     "treeCopiesDropped": 114,
-    "materials": 95,
-    "imageBytes": 4498220
+    "materials": 96,
+    "imageBytes": 4508794
   },
   "sunReach": {
     "cast": {
@@ -51,14 +51,14 @@
   "worstNormalDegrees": 0.00473,
   "zeroNormalsInSource": 233,
   "streamBytes": {
-    "position": 8183808,
-    "normal": 2901389,
-    "colour": 210932,
-    "pbr": 105849,
-    "index": 1235872,
-    "uv": 2622152,
+    "position": 9068232,
+    "normal": 3315648,
+    "colour": 229415,
+    "pbr": 115301,
+    "index": 1371179,
+    "uv": 3181593,
     "instances": 10360,
-    "images": 4498220
+    "images": 4508794
   },
   "mergedMaterials": [
     {
@@ -113,7 +113,7 @@
       ]
     },
     {
-      "name": "DRY_MIX96_M26_暖白图形与设备",
+      "name": "DRY_MIX93_M26_暖白图形与设备",
       "members": [
         "DRY_M26_暖白图形与设备",
         "DRY_DECOR_panel",
@@ -145,16 +145,13 @@
         "DRY_W13_深灰瓷砖分缝",
         "DRY_MX_酸性涂装",
         "DRY_M24_珊瑚红服务设施",
-        "DRY_HERO_cable_lime",
         "DRY_MX_UG_机械臂绿",
         "DRY_SH22_浅暖灰墙檐",
-        "DRY_HERO_cable_green",
         "DRY_green",
         "DRY_MX_UG_货箱灰",
         "DRY_V09_浅灰防滑石材",
         "DRY_W13_机房金属百叶",
         "DRY_PK14_自然灰混凝土",
-        "DRY_HERO_cable",
         "DRY_G11_挡墙压顶",
         "DRY_MX_UG_风管藏青",
         "DRY_DECOR_warm",
@@ -354,8 +351,8 @@
         "DRY_RCP_中灰涂装",
         "DRY_RCP_石墨涂装",
         "DRY_RCP_信号橙涂装",
-        "DRY_RCP_警示黄涂装",
         "DRY_RCP_骨白涂装",
+        "DRY_RCP_警示黄涂装",
         "DRY_RCP_拉丝金属",
         "DRY_RCP_品红涂装",
         "DRY_RCP_浅灰涂装",
@@ -397,27 +394,13 @@
       ]
     },
     {
-      "name": "DRY_MIX12_HERO_steel_dark",
+      "name": "DRY_MIX5_HERO_steel_dark_RS",
       "members": [
-        "DRY_HERO_steel_dark",
         "DRY_HERO_steel_dark_RS",
         "DRY_HERO_uesc_blue",
         "DRY_HERO_pod_black",
-        "DRY_HERO_uesc_blue_RT",
         "DRY_HERO_hazard_yellow_RS",
-        "DRY_HERO_rdr_green",
-        "DRY_HERO_rdr_green_light",
-        "DRY_HERO_panel_white_RS",
-        "DRY_HERO_hazard_yellow",
-        "DRY_HERO_panel_white",
-        "DRY_HERO_marker_cyan"
-      ]
-    },
-    {
-      "name": "DRY_MIX2_HERO_decals_RS",
-      "members": [
-        "DRY_HERO_decals_RS",
-        "DRY_HERO_decals"
+        "DRY_HERO_panel_white_RS"
       ]
     },
     {
@@ -433,15 +416,15 @@
       "name": "DRY_MIX10_WW_acid",
       "members": [
         "DRY_WW_acid",
+        "DRY_WW_night",
         "DRY_WW_pipe",
         "DRY_WW_bone",
         "DRY_WW_dark",
         "DRY_WW_grey",
-        "DRY_WW_night",
         "DRY_WW_orange",
         "DRY_WW_blue",
-        "DRY_WW_concrete",
-        "DRY_WW_teal"
+        "DRY_WW_teal",
+        "DRY_WW_concrete"
       ]
     },
     {
@@ -458,9 +441,26 @@
         "WET_WW_concrete",
         "WET_WW_blue",
         "WET_WW_dark",
-        "WET_WW_bone",
         "WET_WW_night",
+        "WET_WW_bone",
         "WET_WW_grey"
+      ]
+    },
+    {
+      "name": "WET_MIX2_WW_perfdark",
+      "members": [
+        "WET_WW_perfdark",
+        "WET_WW_perf"
+      ]
+    },
+    {
+      "name": "DRY_MIX5_RW_dark",
+      "members": [
+        "DRY_RW_dark",
+        "DRY_RW_green",
+        "DRY_RW_acid",
+        "DRY_RW_blue",
+        "DRY_RW_bone"
       ]
     }
   ]

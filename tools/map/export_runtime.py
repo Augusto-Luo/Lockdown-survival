@@ -32,7 +32,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import LEGACY_DIR, MAIN_RUNTIME_DIR, MODEL_SOURCE, REPO, RUNTIME_DIR, load_boundary, point_in_polygon  # noqa: E402
+from common import (LEGACY_DIR, MAIN_RUNTIME_DIR, MODEL_SOURCE, REPO, RUNTIME_DIR, load_boundary,  # noqa: E402
+                    point_in_polygon, to_game)  # noqa: E402
 from glb import GLB, GLBWriter, vertex_keys  # noqa: E402
 from meshdata import candidates, extract, instance_matrix_game, local_mesh_game, matrix_to_trs  # noqa: E402
 from physics_gen import colliders_for, prune_colliders, support_and_ceiling  # noqa: E402
@@ -45,13 +46,20 @@ import buried as BURIED  # noqa: E402
 
 T0 = time.time()
 REVISION_ID = "lockdown-full-campus-marathon-v2"
+# LOCKDOWN_REGION="x0,z0,x1,z1" (game metres): a quick look at one place. Only what reaches into the
+# rectangle is read and written, buried ground stays in, and the blend need not be folded. It goes to a
+# scratch folder (LOCKDOWN_RUNTIME_DIR), never to public/campus; scripts/map-chain.mjs --region drives it.
+REGION = [float(v) for v in os.environ["LOCKDOWN_REGION"].split(",")] if os.environ.get("LOCKDOWN_REGION") else None
+if REGION:
+    assert RUNTIME_DIR != MAIN_RUNTIME_DIR, "a region export needs LOCKDOWN_RUNTIME_DIR: it is not a whole map"
+    REVISION_ID += "-region"
 # The game ships only the fold.py output (Inception fold of the W/N decor); an unfolded blend never
 # reaches public/campus, so stray runs of the earlier pipeline cannot replace the map.
 FOLDED = bool(bpy.context.scene.get("lockdown_fold"))
 if FOLDED:
     REVISION_ID += "-fold"
     FOLD_HINGE = json.loads(bpy.context.scene["lockdown_fold"])["hinge"]
-else:
+elif not REGION:
     assert RUNTIME_DIR != MAIN_RUNTIME_DIR, "public/campus takes only the folded blend (run fold.py, then export lockdown-fold.blend)"
 # fold.py folds or trims everything that crosses a hinge, and no flat object reaches more than ~6 m
 # behind a wall, so any legacy triangle reaching further is stale ground the key match missed
@@ -77,6 +85,15 @@ GLASS_WORDS = ("玻璃", "Glass", "glass", "GLASS")
 
 def log(*a):
     print(f"[export {time.time() - T0:6.1f}s]", *a, flush=True)
+
+
+def in_region(lo, hi, pad=0.0):
+    """Do these bounds (3 values each, or arrays [n,3]) reach into the region? Always, without one."""
+    if REGION is None:
+        return np.ones(np.shape(lo)[:-1], bool)
+    lo, hi = np.asarray(lo), np.asarray(hi)
+    return (lo[..., 0] <= REGION[2] + pad) & (hi[..., 0] >= REGION[0] - pad) \
+        & (lo[..., 2] <= REGION[3] + pad) & (hi[..., 2] >= REGION[1] - pad)
 
 
 def dist_to_poly(x, z):
@@ -168,6 +185,13 @@ SUNKEN_ZONES = [z["poly"] for z in json.loads((REPO / "docs/artbook/regions.json
                 if z["code"] in ("S1", "W2")]   # sunken courts by design
 ground_fill = []
 for obj in candidates(bpy.context.scene):
+    if REGION is not None and obj.type == "MESH":
+        _box = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+        _box = np.array([to_game(*c) for c in _box])
+        if not in_region(_box.min(0), _box.max(0), 1.0):
+            if obj.name in FP:
+                kept.add(obj.name)      # neither here nor there: its legacy parts are cut by the region
+            continue
     data = extract(obj, dg)
     if data is None:
         continue
@@ -216,7 +240,8 @@ removed = [n for n in FP if n not in kept]
 log(f"kept legacy {len(kept)}, removed/edited legacy {len(removed)}, fresh {len(fresh)}, tree meshes {len(trees)}")
 # buried.py: what the level ground sheet (ground_level.py, GL_*) hides for good leaves the runtime
 _sheet = [f["data"]["pos"][f["data"]["tris"]] for f in fresh if f["name"].startswith("GL_") and f["render"]]
-COVER = BURIED.Cover(np.concatenate(_sheet)) if _sheet and not os.environ.get("LOCKDOWN_KEEP_BURIED") else None
+COVER = BURIED.Cover(np.concatenate(_sheet)) if _sheet and not REGION \
+    and not os.environ.get("LOCKDOWN_KEEP_BURIED") else None
 BURIED_N = {"legacyTriangles": 0, "freshTriangles": 0, "freshObjectsGone": 0, "freshObjectsTrimmed": 0,
             "floorTriangles": 0}
 if COVER is not None:
@@ -244,25 +269,36 @@ PHYS_DY = {f["name"]: f["phys_dy"] for f in fresh if f["name"] in legacy_phys an
 log(f"  of which moved with their legacy physics: {len(PHYS_DY)}")
 
 
+def among(keys, union):
+    """np.isin for a sorted, unique `union` (it is asked thousands of times about the same few unions)."""
+    if not len(union):
+        return np.zeros(len(keys), bool)
+    return union[np.minimum(np.searchsorted(union, keys), len(union) - 1)] == keys
+
+
 def owned_by_removed(tri, union=None, boxes=None):
     """tri [T,3,3] positions -> bool mask of triangles that belong to removed objects."""
     union = removed_union if union is None else union
     boxes = removed_boxes if boxes is None else boxes
-    low = [b for b in boxes if b[3] < 0.6]
-    keys = vertex_keys(tri.reshape(-1, 3)).reshape(-1, 3)
-    all_removed = np.isin(keys, union).all(1)
-    all_kept = np.isin(keys, kept_union).all(1)
-    cent = tri.mean(1)
-    cand = np.flatnonzero(all_removed & ~all_kept)
     mask = np.zeros(len(tri), bool)
+    if not len(tri) or not boxes:
+        return mask
+    keys = vertex_keys(tri.reshape(-1, 3))
+    all_removed = among(keys, union).reshape(-1, 3).all(1)
+    all_kept = among(keys, kept_union).reshape(-1, 3).all(1)
+    cent = tri.mean(1)
+    lo, hi = np.array([b[1] for b in boxes]), np.array([b[2] for b in boxes])
+    near = np.flatnonzero(((lo <= cent.max(0)) & (hi >= cent.min(0))).all(1))   # the rest cannot hold any centre
+    cand = np.flatnonzero(all_removed & ~all_kept)
     if len(cand):
         c = cent[cand]
         hit = np.zeros(len(cand), bool)
-        for _, lo, hi, _ in boxes:
-            hit |= ((c >= lo) & (c <= hi)).all(1)
+        for i in near:
+            hit |= ((c >= lo[i]) & (c <= hi[i])).all(1)
         mask[cand[hit]] = True
-    for _, lo, hi, _ in low:
-        mask |= ((cent >= lo) & (cent <= hi)).all(1) & ~all_kept
+    for i in near:
+        if boxes[i][3] < 0.6:
+            mask |= ((cent >= lo[i]) & (cent <= hi[i])).all(1) & ~all_kept
     return mask
 
 
@@ -305,6 +341,9 @@ for ni, node in enumerate(legacy.json["nodes"]):
             tri = pos[idx]
             drop |= ((tri[:, :, 0].min(1) < FOLD_HINGE["x"] - FOLD_STALE)
                      | (tri[:, :, 2].min(1) < FOLD_HINGE["z"] - FOLD_STALE))
+        if REGION:
+            tri = pos[idx]
+            drop |= ~in_region(tri.min(1), tri.max(1))
         cut_tris += int(drop.sum())
         idx = idx[~drop]
         if not len(idx):
@@ -326,10 +365,14 @@ colliders = [c for c in colliders if not (c["id"].endswith("_trunk") and c["id"]
 log(f"trunk colliders dropped with their trees: {n_before - len(colliders)}")
 colliders = [{**c, "minY": round(c["minY"] + PHYS_DY[c["id"]], 4), "maxY": round(c["maxY"] + PHYS_DY[c["id"]], 4)}
              if c["id"] in PHYS_DY else c for c in colliders]
+if REGION:
+    colliders = [c for c in colliders if in_region((c["minX"], 0, c["minZ"]), (c["maxX"], 0, c["maxZ"]))]
 floor_parts, sources, start = [], [], 0
 floors_legacy = np.array(legacy_map["floorTriangles"], dtype=np.float64).reshape(-1, 9)
 for name, s, count, kind in legacy_sources:
     if name in phys_removed_names:
+        continue
+    if REGION and not in_region(floors_legacy[s:s + count].reshape(-1, 3).min(0), floors_legacy[s:s + count].reshape(-1, 3).max(0)):
         continue
     floor_parts.append(floors_legacy[s:s + count] + (np.tile([0.0, PHYS_DY[name], 0.0], 3) if name in PHYS_DY else 0.0))
     sources.append([name, start, count, kind])
@@ -565,17 +608,17 @@ if COVER is not None:
                                           + [np.full(len(f["data"]["tris"]), f["name"] in BURIED.SEALED) for f in _drawn]))
     log(f"places to stand under the ground sheet: {COVER.under_m2:.0f} m2; nothing goes within {BURIED.NEAR:.0f} m "
         f"of them ({float(COVER.near.sum()) * COVER.cell ** 2:.0f} m2)")
-    for p in legacy_prims:
-        gone = COVER.hidden(p["pos"][p["idx"]])
+    _asked = [item for item in fresh if item["render"] and not item["name"].startswith("GL_")]
+    _gone = COVER.hidden_all([p["pos"][p["idx"]] for p in legacy_prims]
+                             + [f["data"]["pos"][f["data"]["tris"]] for f in _asked])
+    for p, gone in zip(legacy_prims, _gone):
         BURIED_N["legacyTriangles"] += int(gone.sum())
         p["idx"] = p["idx"][~gone]
-    for item in fresh:
-        if item["render"] and not item["name"].startswith("GL_"):
-            gone = COVER.hidden(item["data"]["pos"][item["data"]["tris"]])
-            if gone.any():
-                item["shown"] = ~gone
-                BURIED_N["freshTriangles"] += int(gone.sum())
-                BURIED_N["freshObjectsGone" if gone.all() else "freshObjectsTrimmed"] += 1
+    for item, gone in zip(_asked, _gone[len(legacy_prims):]):
+        if gone.any():
+            item["shown"] = ~gone
+            BURIED_N["freshTriangles"] += int(gone.sum())
+            BURIED_N["freshObjectsGone" if gone.all() else "freshObjectsTrimmed"] += 1
     BURIED_N.update({"underTheSheet": COVER.stats["candidates"], "nearAPlaceToStand": COVER.stats["near"],
                      "inSight": COVER.stats["seen"], "rays": COVER.stats["rays"]})
     log(f"buried under the ground sheet: {COVER.stats['candidates']} drawn triangles lie under it, "
@@ -583,6 +626,10 @@ if COVER is not None:
         f"in some line of sight, {COVER.stats['rays']} rays, {time.time() - _t0:.0f} s")
 phys_objects = 0
 SHEET_NAMES = set()
+if REGION:      # the big sheets reach far beyond: only their triangles in here
+    for item in fresh:
+        _t = item["data"]["pos"][item["data"]["tris"]]
+        item["shown"] = in_region(_t.min(1), _t.max(1))
 for item in fresh:
     d, name = item["data"], item["name"]
     pos, tris, nrm, uv, mi, mats = d["pos"], d["tris"], d["normals"], d["uv"], d["mat"], d["mats"]
@@ -913,6 +960,19 @@ if COVER is not None:
             _start += _k
     BURIED_N["floorTriangles"] = int((~keep_floor).sum())
     floors, sources = floors[keep_floor], _sources
+if REGION:      # legacy sheets and the floors of big pieces: whole triangles that reach in, no more
+    _t = floors.reshape(-1, 3, 3)
+    _keep = in_region(_t.min(1), _t.max(1))
+    _sources, _start = [], 0
+    for _name, _s, _count, _kind in sources:
+        _k = int(_keep[_s:_s + _count].sum())
+        if _k:
+            _sources.append([_name, _start, _k, _kind])
+            _start += _k
+    floors, sources = floors[_keep], _sources
+    _t = ceilings.reshape(-1, 3, 3)
+    ceilings = ceilings[in_region(_t.min(1), _t.max(1))]
+    colliders = [c for c in colliders if in_region((c["minX"], 0, c["minZ"]), (c["maxX"], 0, c["maxZ"]))]
 _packed = pack_under_sheet(floors, sources, SHEET_NAMES)
 log(f"floors packed up under the ground sheet: {_packed[0]} of {_packed[1]} shallow buried triangles")
 extra = json.loads(bpy.context.scene.get("lockdown_runtime_extra", "{}"))
@@ -947,6 +1007,10 @@ out["colliders"] = colliders
 out["floorTriangles"] = [round(float(v), 4) for v in floors.reshape(-1)]
 out["ceilingTriangles"] = [round(float(v), 4) for v in ceilings.reshape(-1)]
 out["shelters"] = shelters[:64]
+if REGION:
+    # campus-level.js will not start without ground under its default place in the west yard
+    out["floorTriangles"] += [v for t in (((-91, -17), (-91, -11), (-85, -11)), ((-91, -17), (-85, -11), (-85, -17)))
+                              for x, z in t for v in (x, 0.42, z)]
 out["landmarks"] = legacy_map["landmarks"] + extra.get("landmarks", [])
 out["ladders"] = legacy_map["ladders"]
 out["navMinY"] = -15 if stadium_items else -5

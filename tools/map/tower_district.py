@@ -28,7 +28,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OFFSET_X, OFFSET_Y, STYLED_BLEND, script_args, to_blender, world_matrix  # noqa: E402
+from common import OFFSET_X, OFFSET_Y, save_styled, script_args, to_blender, world_matrix  # noqa: E402
 from meshdata import extract  # noqa: E402
 import colour_blocks as CB  # noqa: E402
 import recipe as RCP  # noqa: E402
@@ -1224,5 +1224,5 @@ if __name__ == "__main__":
     out = args[args.index("--out") + 1] if "--out" in args else None
     ways = json.load(open(args[args.index("--openings") + 1], encoding="utf-8")) if "--openings" in args else None
     run(openings=ways)
-    bpy.ops.wm.save_as_mainfile(filepath=out or str(STYLED_BLEND), compress="--out" not in args)
-    log("saved", out or STYLED_BLEND)
+    saved = save_styled(out)
+    log("saved", saved)

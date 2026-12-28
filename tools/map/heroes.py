@@ -1086,8 +1086,8 @@ def build(log):
 
 if __name__ == "__main__":
     # Blender -b lockdown-marathon.blend --python tools/map/heroes.py [-- --out x.blend]: moves the station only
-    from common import STYLED_BLEND, script_args
+    from common import save_styled, script_args
     args = script_args()
     out = args[args.index("--out") + 1] if "--out" in args else None
     move_station(lambda *a: print("[heroes]", *a, flush=True))
-    bpy.ops.wm.save_as_mainfile(filepath=out or str(STYLED_BLEND), compress="--out" not in args)
+    print("[heroes] saved", save_styled(out), flush=True)

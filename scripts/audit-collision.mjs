@@ -2,6 +2,9 @@
 //
 //   node scripts/audit-collision.mjs            report only
 //   node scripts/audit-collision.mjs --apply    also rewrite public/campus/map.json
+//   ... --apply --defer-check                   leave the last walk out ...
+//   node scripts/audit-collision.mjs --check-walk   ... and do it on the written map.json (another process
+//                                               can bake the nav mesh meanwhile; scripts/map-chain.mjs does)
 //
 // It walks the map with the game's own capsule physics (0.25 m grid, crouch height, steps, drops,
 // ladders) and compares where a body can stand with the visible solid geometry (ballistic.bin):
@@ -44,7 +47,11 @@ const MIN_HEIGHT = 1; // metres of unbroken height in one voxel column that make
 // --only=minX,minZ,maxX,maxZ confines the walk to a rectangle for a quick look at one place (never applies).
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7).split(",").map(Number);
 const CONFINED = ONLY.length === 4;
-const PRUNE = !process.argv.includes("--no-prune") && !CONFINED;
+// a region export (scripts/map-chain.mjs): the same rectangle for the walk, routes that leave it are not
+// probed and nothing is pruned (that only makes the shipped file smaller)
+const REGION = (process.env.LOCKDOWN_REGION || "").split(",").map(Number);
+const RECT = CONFINED ? ONLY : REGION.length === 4 ? REGION : null;
+const PRUNE = !process.argv.includes("--no-prune") && !RECT;
 
 // ---------------------------------------------------------------- hand fixes, then the physics the game builds
 const inBox = (c, b) => c.minX >= b.minX - 1e-6 && c.maxX <= b.maxX + 1e-6 && c.minY >= b.minY - 1e-6 &&
@@ -129,7 +136,7 @@ function walk(physics, seeds) {
   const queue = [];
   const pos = { x: 0, y: 0, z: 0 }, vel = { x: 0, y: 0, z: 0 };
   function visit(ix, iz, y) {
-    if (CONFINED && (ix * STEP < ONLY[0] || iz * STEP < ONLY[1] || ix * STEP > ONLY[2] || iz * STEP > ONLY[3])) return;
+    if (RECT && (ix * STEP < RECT[0] || iz * STEP < RECT[1] || ix * STEP > RECT[2] || iz * STEP > RECT[3])) return;
     const k = key(ix, iz);
     let ys = columns.get(k);
     if (!ys) columns.set(k, (ys = []));
@@ -190,14 +197,25 @@ function probe(physics, route) {
   return { ok: true, at: [pos.x, pos.y, pos.z].map((v) => Math.round(v * 100) / 100) };
 }
 function runProbes(physics, label) {
-  const results = (fixes.probes || []).map((route) => ({ name: route.name, ...probe(physics, route) }));
+  const inside = ([x, , z]) => !RECT || (x > RECT[0] + 1 && x < RECT[2] - 1 && z > RECT[1] + 1 && z < RECT[3] - 1);
+  const results = (fixes.probes || []).filter((route) => route.path.every(inside)).map((route) => ({ name: route.name, ...probe(physics, route) }));
   for (const r of results) log(`  probe [${label}] ${r.ok ? "ok     " : "BLOCKED"} ${r.name} -> ${r.at}${r.ok ? "" : ` (heading for ${r.target})`}`);
   return results;
 }
 
 const seeds = [map.spawn, ...(map.landmarks || []), ...(map.ladders || []).map((l) => ({ x: l.exitX, y: l.top, z: l.exitZ })),
   ...(fixes.seeds || []).map(([x, y, z]) => ({ x, y, z }))];
-if (CONFINED) for (let x = ONLY[0] + 0.5; x < ONLY[2]; x += 1) for (let z = ONLY[1] + 0.5; z < ONLY[3]; z += 1) for (const y of [-14, -4, 0, 4, 8]) seeds.push({ x, y, z });
+if (RECT) for (let x = RECT[0] + 0.5; x < RECT[2]; x += 1) for (let z = RECT[1] + 0.5; z < RECT[3]; z += 1) for (const y of [-14, -4, 0, 4, 8]) seeds.push({ x, y, z });
+if (process.argv.includes("--check-walk")) {
+  // map.json as written, no hand fixes on top: pruning must not have changed where a body can walk
+  const written = JSON.parse(text);
+  const expected = JSON.parse(readFileSync(new URL("collision-audit.json", folder), "utf8")).walkCells[1];
+  addCampusOriginalSolids(written);
+  const cells = walk(createCampusPhysics({}, { ...written, bounds: written.bounds || CAMPUS_ARENA, navData: null }), seeds).nodes.length / 3;
+  log(`walk check after prune: ${expected} -> ${cells} standing cells`);
+  if (cells !== expected) throw new Error("pruning changed where a body can walk");
+  process.exit(0);
+}
 let physics = buildPhysics(map.colliders);
 if (process.argv.includes("--probes-only")) {
   const original = JSON.parse(text);
@@ -521,21 +539,33 @@ function jumpEnvelope() {
 const envelope = jumpEnvelope();
 log(`jump envelope: ${[...envelope.reachable.values()].reduce((s, ys) => s + ys.length, 0)} reachable floor cells`);
 
+// The highest a body gets over one cell, from any reachable floor within the air travel distance.
+const topOf = new Map(), topCache = new Map();
+for (const [k, ys] of envelope.reachable) topOf.set(k, Math.max(...ys.map((y) => y + JUMP_APEX + STAND)));
+function topNear(ix, iz) {
+  const k = key(ix, iz);
+  let top = topCache.get(k);
+  if (top === undefined) {
+    const R = Math.ceil(JUMP_REACH / envelope.COARSE);
+    top = -Infinity;
+    for (let dx = -R; dx <= R; dx += 1) for (let dz = -R; dz <= R; dz += 1) {
+      if (dx * dx + dz * dz > R * R) continue;
+      const here = topOf.get(key(ix + dx, iz + dz));
+      if (here > top) top = here;
+    }
+    topCache.set(k, top);
+  }
+  return top;
+}
+
 // Highest and lowest point a body can occupy over a footprint (padded by a body width).
 function bodySpan(minX, minZ, maxX, maxZ) {
   const pad = RADIUS + 0.7, C = envelope.COARSE;
   let lo = Infinity, hi = -Infinity;
-  const R = Math.ceil(JUMP_REACH / C);
   for (let ix = Math.floor((minX - pad) / C); ix <= Math.floor((maxX + pad) / C); ix++)
     for (let iz = Math.floor((minZ - pad) / C); iz <= Math.floor((maxZ + pad) / C); iz++) {
       // any reachable floor within the air travel distance lifts a body to its apex above here
-      for (let dx = -R; dx <= R; dx += 1) for (let dz = -R; dz <= R; dz += 1) {
-        if (dx * dx + dz * dz > R * R) continue;
-        for (const y of envelope.reachable.get(key(ix + dx, iz + dz)) || []) {
-          hi = Math.max(hi, y + JUMP_APEX + STAND);
-          if (dx === 0 && dz === 0) lo = Math.min(lo, y);
-        }
-      }
+      hi = Math.max(hi, topNear(ix, iz));
       for (const y of envelope.reachable.get(key(ix, iz)) || []) lo = Math.min(lo, y);
     }
   return { lo, hi };
@@ -576,18 +606,17 @@ for (const c of colliders) if (!keptBoxes.includes(c)) byId[c.id] = (byId[c.id] 
 report.prunedIds = Object.entries(byId).sort((a, b) => b[1] - a[1]).slice(0, 40);
 
 // the walk must not change when the untouchable data is gone
-const after = walk(createCampusPhysics({}, (() => {
+const after = process.argv.includes("--defer-check") ? reach : walk(createCampusPhysics({}, (() => {
   const config = { ...map, colliders: keptBoxes.map((c) => ({ ...c })), floorTriangles: floors, ceilingTriangles: ceilings, bounds: map.bounds || CAMPUS_ARENA, navData: null };
   addCampusOriginalSolids(config);
   return config;
 })()), seeds);
 report.walkCells = [reach.nodes.length / 3, after.nodes.length / 3];
-log(`walk check after prune: ${reach.nodes.length / 3} -> ${after.nodes.length / 3} standing cells`);
+if (after !== reach) log(`walk check after prune: ${reach.nodes.length / 3} -> ${after.nodes.length / 3} standing cells`);
 if (after.nodes.length !== reach.nodes.length) throw new Error("pruning changed where a body can walk");
 
 }
 if (!CONFINED) writeFileSync(new URL("collision-audit.json", folder), `${JSON.stringify(report, null, 1)}\n`);
-if (CONFINED) writeFileSync("/private/tmp/claude-502/s/874999666970/scratchpad/br/only-fill.json", JSON.stringify({ filled, lost: report.cutOff }));
 if (APPLY && !CONFINED) {
   map.colliders = keptBoxes;
   map.floorTriangles = floors;

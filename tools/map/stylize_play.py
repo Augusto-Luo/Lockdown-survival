@@ -1297,6 +1297,12 @@ bpy.context.view_layer.update()
 _link = LW.run()
 REGISTRY["linkWorks"] = {k: _link[k] for k in ("triangles", "removed", "decalsRemoved")}
 
+# ------------------------------------------------------------------ 15. relay works: E2's signal tower rebuilt as a derrick across the yard
+import relay_works as RW  # noqa: E402
+bpy.context.view_layer.update()
+_relay = RW.run()
+REGISTRY["relayWorks"] = {k: _relay[k] for k in ("triangles", "guys", "stickersRemoved")}
+
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:
     if any(w in o.name for w in HELPER_WORDS):

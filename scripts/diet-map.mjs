@@ -19,6 +19,8 @@
 //   node scripts/diet-map.mjs        (LOCKDOWN_RUNTIME_DIR selects a map exported elsewhere)
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { MeshoptEncoder } from "meshoptimizer/encoder";
 import { MeshoptDecoder } from "meshoptimizer/decoder";
 import sharp from "sharp";
@@ -30,10 +32,8 @@ import {
 import { reaches, sunReach } from "../src/world/sun-reach.js";
 
 const staged = process.env.LOCKDOWN_RUNTIME_DIR;
-const folder = new URL(
-  `../${(staged || "public/campus").replace(/\/?$/, "/")}`,
-  import.meta.url,
-);
+const repo = fileURLToPath(new URL("..", import.meta.url));
+const folder = pathToFileURL(resolve(repo, staged || "public/campus") + "/");
 // beside a scratch export, otherwise beside the blends (tools/map/common.py MODEL_SOURCE)
 const sourceURL = new URL(
   "campus.full.glb",

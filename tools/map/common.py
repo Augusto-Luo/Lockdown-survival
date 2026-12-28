@@ -74,6 +74,16 @@ def point_in_polygon(x, z, poly):
     return inside
 
 
+def save_styled(out=None):
+    """Saves the blend an art pass worked on: over the styled blend, or to `out` (uncompressed). Not at all
+    after in_memory.py, when the pass is only being tried out."""
+    import bpy
+    if bpy.app.driver_namespace.get("lockdown_in_memory"):
+        return "nothing (in memory)"
+    bpy.ops.wm.save_as_mainfile(filepath=out or str(STYLED_BLEND), compress=not out)
+    return out or STYLED_BLEND
+
+
 def world_matrix(obj):
     """World matrix from the parent chain. Objects that sat in a hidden collection are
     never evaluated, so their stored matrix_world is stale (identity) until re-evaluated."""

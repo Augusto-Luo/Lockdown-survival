@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "check": "node scripts/check-source.mjs && node scripts/verify-archive.mjs && node scripts/verify-map.mjs",
     "format": "prettier --write index.html \"src/**/*.js\" src/*.css vite.config.js scripts/*.mjs scripts/lib/*.mjs",
+    "map:region": "node scripts/map-chain.mjs region",
+    "map:full": "node scripts/map-chain.mjs full",
     "bake:nav": "node scripts/bake-nav.mjs",
     "diet:map": "node scripts/diet-map.mjs",
     "verify:archive": "node scripts/verify-archive.mjs",
