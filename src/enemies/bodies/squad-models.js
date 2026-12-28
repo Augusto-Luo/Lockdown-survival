@@ -50,8 +50,10 @@ export function releaseSquadGpu() {
 
 export const hasSquadMesh = (url) => sources.has(url);
 
+export const squadMeshUrl = (squad, name) => new URL(`${import.meta.env?.BASE_URL || "./"}${squad}/${name}.glb`, document.baseURI).href;
+
 export function loadSquadMesh(squad, name) {
-  const url = new URL(`${import.meta.env?.BASE_URL || "./"}${squad}/${name}.glb`, document.baseURI).href;
+  const url = squadMeshUrl(squad, name);
   if (!sources.has(url)) {
     const source = loadBuffer(url)
       .then(async (bytes) => {

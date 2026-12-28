@@ -15,9 +15,10 @@ import { KITS, HOUND_SUPPLIES, kitDef, kitReserve } from "../raid/kits.js";
 import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
-import { ROOM, canEditBot, canMoveTo, humans, isAdmin, seatOf } from "../net/room.js";
+import { ROOM, canEditBot, canMoveTo, createRoom, humans, isAdmin, seatOf } from "../net/room.js";
 import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
+import { decodeSquad, fetchSquad, squadProgress } from "./squad-preload.js";
 import { createSquadStage } from "./squad-stage.js";
 import { squadColour, squadInk } from "./squad-colours.js";
 import { STRIPS, SYSTEM, railHTML, railIcon } from "./lobby-rail.js";
@@ -69,6 +70,8 @@ function weaponStats(id, reserve) {
 }
 const meters = (bars) => `<dl class="lb-meters">${bars.map((bar) => `<div><dt>${bar.name}</dt><dd><i style="--v:${Math.max(0.04, Math.min(1, bar.ratio)).toFixed(2)}"></i></dd><b>${bar.value}</b></div>`).join("")}</dl>`;
 const section = (title, code, body, extra = "") => `<section class="lb-sec${extra}"><h3><b>${title}</b><span>${code}</span></h3>${body}</section>`;
+
+const PORTRAIT_WAIT = 20000; // ms: the longest the title waits for the six figures of the lobby
 
 // session: { room, me, record, send(action) -> Promise<{ ok, error }> }
 export function createPrepUI(context, { session, menus }) {
@@ -748,6 +751,40 @@ export function createPrepUI(context, { session, menus }) {
   let settling = 0;
   const api = {
     get isOpen() { return open; },
+    // Ahead of the lobby, from the title: its models are downloaded, then decoded and put on the
+    // GPU at leisure with a room of bots, which has every suit and gun in it. The login then has
+    // little left to wait for.
+    fetch: () => fetchSquad(),
+    async warm() {
+      await decodeSquad();
+      if (open || me()) return; // somebody is in already: prepare() has taken over
+      renderPortrait(createRoom());
+      await stage.prime(window.innerWidth, window.innerHeight, 80).catch((error) => console.warn("[lobby] stage not warmed", error));
+    },
+    // The player is in the room and still looks at the title: get the portrait ready to be there
+    // in the lobby's first frame. report(0..1) while it takes. It never holds anybody longer than
+    // PORTRAIT_WAIT; whoever is late then appears in the lobby when they are ready.
+    async prepare(report = () => {}) {
+      if (open || !me()) return;
+      let leave = null, share = 0;
+      const gone = new Promise((resolve) => { leave = resolve; }), late = setTimeout(leave, PORTRAIT_WAIT);
+      // The downloads are most of it; the last stretch is decoding, dressing and the first frame.
+      const tell = () => {
+        if (!me()) return leave(); // the room went away meanwhile
+        report((share = Math.max(share, 0.9 * squadProgress() + 0.1 * (data / 100))));
+      };
+      const beat = setInterval(tell, 100);
+      try {
+        fetchSquad({ now: true });
+        renderPortrait(room());
+        await Promise.race([stage.prime(window.innerWidth, window.innerHeight), gone]);
+      } catch (error) {
+        console.warn("[lobby] portrait not ready ahead of time", error);
+      } finally {
+        clearInterval(beat);
+        clearTimeout(late);
+      }
+    },
     open(to = null) {
       if (!me()) return;
       open = true;

@@ -120,6 +120,9 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
   const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   let pending = null;
   let mood = "bounty", flash = 0;
+  let owned = false; // the suits' textures on the GPU are this context's, not the field's
+  let turn = 0; // counts prime() and start(): a prime() that something came after stops where it is
+  let waiting = []; // those waiting for every figure to be dressed and armed (or to have failed)
 
   function init() {
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -181,6 +184,11 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
     }
   }
 
+  function takeOver() {
+    if (!owned) releaseSquadGpu();
+    owned = true;
+  }
+
   function makeFigure(slot) {
     const holder = new Group();
     holder.visible = false;
@@ -205,6 +213,14 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
       if (figure.holder.visible && equipped) ready++;
     }
     onWeapons(ready / Math.max(1, figures.size), failed);
+    if (complete()) for (const done of waiting.splice(0)) done();
+  }
+
+  // Is there anything on the stage still to come?
+  function complete() {
+    for (const figure of figures.values())
+      if (figure.loadingLook || (!figure.failed && figure.human?.weaponId !== figure.weapon)) return false;
+    return figures.size > 0;
   }
 
   function watchLook(figure) {
@@ -216,6 +232,15 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
       figure.lookFailed = !ok;
       syncFigures();
     });
+  }
+
+  // Failed seats are tried again only on the way into the lobby, never on every room refresh.
+  function retryLooks() {
+    for (const figure of figures.values()) {
+      if (!figure.lookFailed) continue;
+      figure.human.reloadLook();
+      watchLook(figure);
+    }
   }
 
   async function equip(figure, slot, prop) {
@@ -297,7 +322,24 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
+    if (w && h) paint(dt, w, h);
+  }
+
+  const rest = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // Until the GPU is through with everything it was given.
+  async function drawn() {
+    const gl = renderer.getContext(), fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    for (let i = 0; i < 200 && fence; i++) {
+      const state = gl.clientWaitSync(fence, 0, 0);
+      if (state !== gl.TIMEOUT_EXPIRED) break;
+      await rest(10);
+    }
+    gl.deleteSync(fence);
+  }
+
+  function paint(dt, w, h) {
     const tier = quality();
     const ratio = Math.min(tier === "low" ? 1 : tier === "medium" ? 1.5 : 2, window.devicePixelRatio || 1);
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
@@ -386,17 +428,40 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
     setInset(pixels) {
       inset = Math.max(0, pixels || 0);
     },
+    // Get the picture `set()` asked for ready while the stage is still out of sight: everybody
+    // dressed and armed, shaders compiled, textures on the GPU, one frame drawn at `w` x `h`.
+    // Resolves when start() can show all of it in its first frame. `gap`: ms left between one
+    // texture and the next, for whatever else is on the screen.
+    async prime(w, h, gap = 0) {
+      if (running) return;
+      const mine = ++turn;
+      takeOver();
+      if (!renderer) init();
+      else retryLooks();
+      if (!complete()) await new Promise((done) => waiting.push(done));
+      // One picture at a time (a 2K map takes some 50 ms), so that the title goes on moving. The
+      // guns' many materials have a texture each, of the same few pictures: once per picture.
+      const maps = new Map();
+      for (const { scene } of stages) scene.traverse((part) => {
+        for (const material of [part.material].flat()) for (const value of Object.values(material || {})) if (value?.isTexture) maps.set(value.source, value);
+      });
+      for (const map of maps.values()) {
+        await rest(gap);
+        if (mine !== turn) return; // started without waiting for this, or asked for again
+        renderer.initTexture(map);
+      }
+      await Promise.all(stages.map(({ scene }) => renderer.compileAsync(scene, camera)));
+      if (mine !== turn) return;
+      paint(0, w, h);
+      await drawn();
+    },
     start() {
       if (running) return true;
+      turn++;
       try {
-        releaseSquadGpu();
+        takeOver();
         if (!renderer) init();
-        // Retry failed seats only on re-entry, never on every room refresh.
-        else for (const figure of figures.values()) {
-          if (!figure.lookFailed) continue;
-          figure.human.reloadLook();
-          watchLook(figure);
-        }
+        else retryLooks();
       } catch (error) {
         console.error("[ui] squad stage unavailable", error);
         return false;
@@ -411,6 +476,7 @@ export function createSquadStage(onWeapons = () => {}, quality = () => "high") {
       running = false;
       cancelAnimationFrame(frameId);
       releaseSquadGpu();
+      owned = false;
       // Retain the context for a fast return, but shrink its multisampled back buffer.
       renderer.setSize(1, 1, false);
       width = height = 0;

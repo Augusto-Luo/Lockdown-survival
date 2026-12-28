@@ -866,6 +866,11 @@
 .mx-title .mx-login-row .mx-btn:hover { background: var(--ax-accent-hot); }
 .mx-title .mx-login-row .mx-btn b { font: 700 16px/1 var(--ax-cjk); letter-spacing: 0.12em; }
 .mx-title .mx-login-row .mx-btn span { font: 400 11px/1 var(--ax-mono); letter-spacing: 0.14em; }
+/* The lobby's figures are on their way: the button fills up with how much of them is here. */
+.mx-title .mx-login-row .mx-btn em { font: 700 14px/1 var(--ax-cjk); font-style: normal; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+.mx-title .mx-login-row .mx-btn em[hidden] { display: none; }
+.mx-title .mx-login-row .mx-btn[data-load] { background: linear-gradient(90deg, var(--ax-accent) var(--load, 0%), var(--ax-paper) 0); opacity: 1; }
+.mx-title .mx-login-row .mx-btn[data-load] :is(b, span) { display: none; }
 .mx-title .mx-login-error { min-height: 0; margin: 0 16px 0 14px; font: 700 12px/1.5 var(--ax-cjk); color: var(--ax-warn); }
 .mx-title .mx-login-error:not(:empty) { margin-top: 8px; }
 .mx-title .mx-login-note { margin: 10px 16px 0 14px; max-width: none; font: 400 12px/1.6 var(--ax-cjk); color: var(--ax-muted); }

@@ -75,7 +75,8 @@ function createFront(context, { loadWorld }) {
 
   // `role` is the entrance the title screen was asked for: "admin" (opens the room, with the
   // passphrase) or "player". The transport decides whether to grant it.
-  async function login(name, role = "player", passphrase = "") {
+  // report(0..1): the lobby's six figures are being made ready, still on the title.
+  async function login(name, role = "player", passphrase = "", report) {
     if (session.client) return { ok: true };
     try {
       // The room is predicted on this side (src/net/predicted-client.js): what this player does
@@ -87,6 +88,9 @@ function createFront(context, { loadWorld }) {
       session.unsubscribe = client.subscribe(onRoom);
       // The connection to the relay ended on its own: back to the entrance, with the reason.
       session.unclose = client.onClose((error) => logout(error || "与中继的连接断开了。"));
+      // Cross over when the lobby can show everybody at once, not one by one as they load.
+      await prep.prepare(report);
+      if (session.client !== client) return { ok: true }; // the room went away meanwhile
       await cut(() => { if (session.client === client) prep.open(); }, lobbyFaces());
       return { ok: true };
     } catch (error) {
@@ -112,6 +116,7 @@ function createFront(context, { loadWorld }) {
     prep.isOpen && prep.hide();
     menus.resetLogin(notice);
     menus.show("title");
+    prep.warm(); // for whoever logs in next
   }
 
   // Every room change from any client lands here.
@@ -319,7 +324,8 @@ function createFront(context, { loadWorld }) {
   const menus = createMenus(context, {
     lobby: openRoom,
     resume: () => match?.resume(),
-    login: (name, role, passphrase) => login(name, role, passphrase),
+    login: (name, role, passphrase, report) => login(name, role, passphrase, report),
+    titled: () => prep.warm(), // the title has printed in
     hostMode: relayUrl ? "relay" : hostGate.mode,
     logout: () => logout(),
     abandon: () => match?.abandon(),
@@ -355,6 +361,7 @@ function createFront(context, { loadWorld }) {
   };
 
   menus.show("title");
+  if (!context.params.autostart && !context.params.shot) prep.fetch();
   // ?lobby=admin | player (&name=...): straight into the room, for local testing.
   // (The admin door only opens this way where any passphrase does: never put a real one in an address.)
   if (context.params.lobby) {

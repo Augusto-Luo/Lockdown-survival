@@ -474,7 +474,8 @@ export function hasWeaponSource(def) {
   return def.hound ? hasSquadMesh(weaponUrl(def)) : weaponSources.has(weaponUrl(def));
 }
 
-function weaponSource(def) {
+// (also ahead of time, by the title: src/ui/squad-preload.js)
+export function loadWeaponSource(def) {
   const url = weaponUrl(def);
   if (!weaponSources.has(url)) {
     const source = loadBuffer(url)
@@ -490,7 +491,7 @@ function weaponSource(def) {
 }
 
 async function loadGLB(def) {
-  const scene = (await weaponSource(def)).clone(true);
+  const scene = (await loadWeaponSource(def)).clone(true);
   scene.rotation.y = Math.PI;
 
   const box = new Box3().setFromObject(scene);

@@ -116,7 +116,7 @@ function createMenus(context, e) {
           <div class="mx-login-row">
             <input id="mx-callsign" name="callsign" type="text" maxlength="${ROOM.nameMax}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如：夜枭" aria-describedby="mx-login-error mx-login-note">
             <input id="mx-hostkey" name="hostkey" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="建房口令" aria-label="建房口令" aria-describedby="mx-login-error" hidden>
-            <button class="mx-btn mx-primary" type="submit"><b data-f="login-go">进入大厅</b><span>ENTER →</span></button>
+            <button class="mx-btn mx-primary" type="submit"><b data-f="login-go">进入大厅</b><span>ENTER →</span><em data-f="login-load" aria-live="polite" hidden></em></button>
           </div>
           <p class="mx-login-error" id="mx-login-error" role="alert" data-f="login-error"></p>
           <p class="mx-login-note" id="mx-login-note">不存档：代号、干员、装备包和战绩只在本次打开页面时有效，关闭或刷新页面即全部清除。房间最多 6 名真人，空位由 AI 补齐。</p>
@@ -398,7 +398,21 @@ ${CONTROLS_NOTES_HTML}      </div>
     let T = login.querySelector('button[type="submit"]');
     T.disabled = !0;
     let asHost = login.dataset.role === "admin";
-    let D = await e.login(callsign.value, login.dataset.role, asHost ? hostkey.value : "");
+    // In the room; the lobby's figures are still coming. The button says how far they are, unless
+    // it is over before anybody could read it.
+    let since = performance.now(), load = c("login-load");
+    let D = await e.login(callsign.value, login.dataset.role, asHost ? hostkey.value : "", (share) => {
+      if (performance.now() - since < 180) return;
+      let percent = Math.min(99, Math.round(share * 100));
+      login.inert = !0;
+      load.hidden = !1;
+      T.dataset.load = "";
+      T.style.setProperty("--load", percent + "%");
+      load.textContent = `小队集结中 ${String(percent).padStart(2, "0")}%`;
+    });
+    login.inert = !1;
+    load.hidden = !0;
+    delete T.dataset.load;
     T.disabled = !1;
     c("login-error").textContent = D && !D.ok ? D.error || "" : "";
     // what was wrong gets the cursor: the passphrase when that is what was refused
@@ -536,6 +550,7 @@ ${CONTROLS_NOTES_HTML}      </div>
         play(onTitle) {
           return film.play(() => {
             onTitle && onTitle();
+            e.titled && setTimeout(e.titled, 1400);
             if (s.dataset.intro !== "hold") return;
             s.dataset.intro = "in";
             setTimeout(() => s.dataset.intro === "in" && delete s.dataset.intro, 1400);
