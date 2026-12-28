@@ -1,7 +1,7 @@
 import { Mesh, OctahedronGeometry, PlaneGeometry, Quaternion, Vector3 } from "../vendor/three-r180.js";
 import { $v, pm, q_ } from "./models.js";
 import { canMeleePlayer, enemyShotSpread, visibleAimPoint } from "../combat/targeting.js";
-import { attachHumanShell, resetHumanMotion, updateHumanShell } from "./human-shells.js";
+import { attachHumanShell, landHuman, resetHumanMotion, updateHumanShell } from "./human-shells.js";
 import { operatorTurretLimit, recenterOperatorYaw } from "./human-pose.js";
 import { advanceTravel } from "./hunt-navigation.js";
 import { ropeStep } from "../world/ropes.js";
@@ -135,7 +135,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.speed = m.maxSpeed = 0;
     m.anim.melee = m.anim.peek = 0;
     m.anim.cover = false;
-    m.anim.crouch = 0;
+    m.anim.crouch = m.anim.reload = 0;
     m.anim.stagger = Math.max(0.35, m.anim.stagger - dt);
     H(dt);
     O(dt);
@@ -184,7 +184,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       s.events.emit("enemy:wake", { enemy: m, pos: m.headPos });
     } else if (now === "land") {
       m.anim.crouch = 0;
-      if (human) human.crouch = 1; // knees take it, then it comes up
+      if (human) landHuman(human); // knees take it, then it comes up
       s.fx.dust(m.pos, jv);
       s.events.emit("enemy:drop", { enemy: m, pos: m.pos });
       m.hunt.wakeFeet = true;
@@ -412,6 +412,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         }
         // Somebody else's body (src/net/match-link.js): whoever owns it settles the hit. Here it
         // flinches and the hit is sent on; a kill comes back as an event.
+        m.hitYaw = C ? Math.atan2(C.x, C.z) : null; // which way the shot was going (tactical-motion.js)
         if (m.remote) {
           const amount = typeof T === "object" ? T.amount : T;
           // its owner settles what the shield takes; here it only lights up
@@ -911,6 +912,8 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.reloadLeft = Math.max(0, m.reloadLeft - dt);
     m.anim.reload = m.reloadLeft ? 1 - m.reloadLeft / m.reloadDuration : 0;
     m.anim.stagger = Math.max(0, m.anim.stagger - dt * 3);
+    m.anim.interact = !bot.working ? 0 : bot.interact === "revive" || bot.interact === "take" || bot.interact === "pickup" ? 1 : 2;
+    m.throwT = Math.max(0, m.throwT - dt * 2.2);
     m.flare = Math.max(0, m.flare - dt * 3);
     if (bot.distant) {
       if (human?.ground > 0) updateHumanShell(human, dt, m);
@@ -918,6 +921,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       m.headPos.copy(m.pos).y += human ? 1.6 : ni.stand + 0.3;
       m.sensor.copy(m.headPos);
       bot.wakeFeet = true;
+      if (human) human.drawn = 0; // out of sight a gun just changes
     } else {
       wakeFeet();
       H(dt);
@@ -993,6 +997,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.anim.melee = m.anim.peek = 0;
     m.anim.cover = false;
     m.anim.stagger = Math.max(0, m.anim.stagger - dt * 3);
+    m.throwT = Math.max(0, m.throwT - dt * 2.2);
     m.flare = Math.max(0, m.flare - dt * 3);
     m.fwd.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
     if (m.downed) return poseDowned(dt);
@@ -1006,6 +1011,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       a.group.rotation.y = m.yaw;
       m.headPos.copy(m.pos).y += human ? 1.6 : ni.stand + 0.3;
       m.hunt.wakeFeet = true;
+      if (human) human.drawn = 0;
     } else {
       if (m.hunt) wakeFeet();
       H(dt);
@@ -1372,11 +1378,9 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.anim.reload = m.reloadLeft ? Math.max(0.001, 1 - m.reloadLeft / m.reloadDuration) : 0;
     m.anim.melee = m.es === "wind" ? 1 - m.esT / Gt.lungeTelegraph :
       m.es === "lunge" ? 1 : m.es === "recover" ? m.esT / 0.55 : 0;
-    // a grenade leaving the hand swings the same arm (src/enemies/hunter-bots.js)
-    if (m.throwT > 0) {
-      m.throwT = Math.max(0, m.throwT - T * 2.2);
-      m.anim.melee = Math.max(m.anim.melee, Math.min(1, m.throwT * 1.6));
-    }
+    // a grenade leaving the hand (src/enemies/hunter-bots.js); the rig times the arm from its start
+    m.throwT = Math.max(0, (m.throwT || 0) - T * 2.2);
+    if (m.anim.interact) m.anim.interact = 0; // it stopped working to fight
     let ee = Math.cos(m.yaw),
       B = Math.sin(m.yaw),
       P = 0,

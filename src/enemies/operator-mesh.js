@@ -97,6 +97,24 @@ export function buildRifleGeometry(weaponId = "m77") {
   return geometry;
 }
 
+// What a hand carries from the belt to the gun: the gun's own magazine, two shells, or a loader.
+// Centred on itself, in the weapon's frame (muzzle down -Z).
+const magazineCache = new Map();
+export function buildMagazineGeometry(weaponId) {
+  const id = weaponId === "wstr" || weaponId === "revolver" || weaponId === "magnum" ? weaponId : "mag";
+  if (magazineCache.has(id)) return magazineCache.get(id);
+  const b = new ShapeBuilder(false);
+  const dark = 0x1a2026, brass = 0xb98a3e;
+  paintSurface(SURFACE.polymer, dark);
+  paintSurface(SURFACE.gunmetal, brass);
+  if (id === "wstr") for (const x of [-0.014, 0.014]) b.prism([x, 0, 0.035], [x, 0, -0.035], 0.012, 0.012, 6, 0, brass);
+  else if (id === "revolver") b.prism([0, 0, 0.022], [0, 0, -0.022], 0.03, 0.03, 8, 0, brass);
+  else b.box(0, 0, 0, 0.03, id === "magnum" ? 0.1 : 0.16, 0.056, 0, dark);
+  const geometry = b.build();
+  magazineCache.set(id, geometry);
+  return geometry;
+}
+
 const BODY_FILL = 0.2; // share of the surface colour a body shows with no light on it
 
 function injectGlow(shader) {

@@ -41,6 +41,8 @@ const xyz = (v) => [round2(v.x), round2(v.y), round2(v.z)];
 const unit = (v) => [round3(v.x), round3(v.y), round3(v.z)];
 const vec = (a) => (Array.isArray(a) && a.length === 3 && a.every(Number.isFinite) ? new Vector3(a[0], a[1], a[2]) : null);
 
+const ON_THE_GROUND = new Set(["revive", "take", "pickup"]);
+
 // hooks (src/raid/raid.js):
 //   event(type, payload)            the host's rules announced something (a guest replays it)
 //   hurt(amount, attackerId, from, headshot)  somebody hit this page's player
@@ -84,6 +86,13 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
 
   // ---------------------------------------------------------------- puppets
 
+  // What somebody holding interact is doing with their hands: 1 kneels over something on the
+  // ground, 2 works at something at hand height, 0 there is nothing there to work on.
+  function workKind(id) {
+    const prompt = rules?.prompt?.(id);
+    return !prompt || prompt.passive ? 0 : ON_THE_GROUND.has(prompt.kind) ? 1 : 2;
+  }
+
   function puppet(entry, owner, isPlayer) {
     const track = createTrack({ delay: isPlayer ? 0.1 : 0.15 });
     const at = {};
@@ -96,7 +105,10 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         body.tpitch = at.pitch;
         body.anim.crouch = body.downed || at.flags & FLAG.crouch ? 1 : 0;
         body.anim.sprint = Boolean(at.flags & FLAG.sprint);
-        body.anim.reload = at.flags & FLAG.reload ? 0.5 : 0;
+        body.anim.reload = at.flags & FLAG.reload ? 0.5 : 0; // that it reloads, not how far along it is
+        body.anim.air = Boolean(at.flags & FLAG.air);
+        body.anim.interact = at.flags & FLAG.interact ? workKind(entry.id) : 0;
+        body.anim.aiming = Boolean(at.flags & FLAG.aim);
         body.torch = Boolean(at.flags & FLAG.light);
         body.flicker = Boolean(at.flags & FLAG.flicker);
         // Awake there: it wakes here. One this page shot has already begun (src/enemies/drone.js).
@@ -157,7 +169,8 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
   function sendWorld(t) {
     const message = ["w", table.version, round3(t)];
     table.bodies.forEach((body, index) => {
-      const flags = packFlags({ crouch: body.anim.crouch > 0.5, sprint: body.anim.sprint, downed: body.downed, dead: !body.alive, reload: body.anim.reload > 0, shield: shieldUp(body), armored: body.armorDurability > 0, light: body.torch, flicker: body.flicker, hang: body.hang?.asleep });
+      const flags = packFlags({ crouch: body.anim.crouch > 0.5, sprint: body.anim.sprint, downed: body.downed, dead: !body.alive, reload: body.anim.reload > 0, aim: body.mode === "engage", interact: Boolean(body.anim.interact), shield: shieldUp(body), armored: body.armorDurability > 0,
+        light: body.torch, flicker: body.flicker, hang: body.hang?.asleep });
       const x = round2(body.pos.x), y = round2(body.pos.y), z = round2(body.pos.z), yaw = round3(body.yaw), hp = Math.max(0, Math.ceil(body.hp));
       const last = table.last[index];
       const gone = flags & FLAG.dead && last && last.flags & FLAG.dead; // a wreck sinking is not news
@@ -265,7 +278,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       if (!start || (!dir && !target) || typeof data[6] !== "string") return;
       replaying = true;
       try {
-        context.throwables.toss({ kind: data[2], from: start, dir, target, by: inn(data[6]) });
+        const by = inn(data[6]), body = roster.get(by)?.body;
+        if (body?.remote) body.throwT = 1; // the arm that threw it
+        context.throwables.toss({ kind: data[2], from: start, dir, target, by });
       } finally {
         replaying = false;
       }
@@ -451,7 +466,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     flush(); // what happened since last frame goes before any word of where things are now
     if (t >= next.self && hooks.active()) {
       next.self = t + SELF_EVERY;
-      const flags = packFlags({ crouch: player.crouching, sprint: player.sprinting, downed: player.downed, interact: intent, armored: context.raid?.armor?.durability > 0, light: player.torch, flicker: player.torchFlicker });
+      const flags = packFlags({ crouch: player.crouching, sprint: player.sprinting, downed: player.downed, interact: intent, armored: context.raid?.armor?.durability > 0,
+        reload: context.weapon?.state === "reloading", aim: context.weapon?.ads > 0.5, air: player.onGround === false && !player.climbing,
+        light: player.torch, flicker: player.torchFlicker });
       send(["p", round3(t), ...xyz(player.pos), round3(player.yaw + Math.PI), round2(-player.pitch), flags,
         Math.round(100 * Math.max(0, player.health) / (player.maxHealth || 100)), weaponId]);
     }
