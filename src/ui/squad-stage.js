@@ -7,7 +7,7 @@ import {
   PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
-import { loadHoundMesh } from "../enemies/bodies/hound-models.js";
+import { loadSquadMesh } from "../enemies/bodies/squad-models.js";
 import { portraitPose } from "./portrait-poses.js";
 import { squadColour } from "./squad-colours.js";
 import { ARSENAL, buildWeaponModel } from "../weapons/arsenal.js";
@@ -53,10 +53,10 @@ function portraitMaterial(original) {
 }
 
 // One look for each mode of the room: the light the squads stand in and the floor under them.
-// bounty: a low warm sun from the side, long and golden. skirmish: hard cold light from straight
+// bounty: a side key with cool fill on the blue shells. skirmish: hard cold light from straight
 // above, dark at eye level, the squads' own colours strong at their backs.
 const MOODS = {
-  bounty: { ambient: [0xcbb487, 1.05], key: [0xffdf9e, 3.1], at: [5.2, 2.5, 5.5], rim: 1.5, floor: "dots" },
+  bounty: { ambient: [0xc4d3ff, 1.13], key: [0xf6fbff, 3.15], at: [3.6, 3.8, 6], rim: 2.5, floor: "dots" },
   skirmish: { ambient: [0x8f8cd6, 0.8], key: [0xe4e0ff, 4.2], at: [0.4, 8.5, 2.6], rim: 3.4, floor: "rings" },
 };
 // The red shell needs a neutral key to keep white details clean in both modes.
@@ -220,7 +220,7 @@ export function createSquadStage(onWeapons = () => {}) {
     try {
       let model;
       if (prop) {
-        const { geometry, material } = await loadHoundMesh(prop);
+        const { geometry, material } = await loadSquadMesh("hounds", prop);
         // The exported origin is the firing palm, barrel along -Z.
         const fore = prop === "lever" ? [0, 0.039, -0.36] : [0, 0, -0.05];
         const root = new Mesh(geometry, material);

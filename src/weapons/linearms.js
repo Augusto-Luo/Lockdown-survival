@@ -143,7 +143,7 @@ export function armKit(team = "alpha", character = "warden") {
   if (!kits.has(key)) {
     const c = operatorPalette(character, team);
     const western = isHound(team);
-    const mark = { color, glow: western ? 0.55 : 1.25 };
+    const mark = { color: team === "alpha" ? 0x153fff : color, glow: western ? 0.55 : 1.25 };
     kits.set(key, { hand: glove(c, western, mark), limb: sleeve(c, western, mark) });
   }
   return kits.get(key);
