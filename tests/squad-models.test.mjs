@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 import { createOperator, updateHumanShell } from "../src/enemies/human-shells.js";
 import { squadBody, loadSquadMesh } from "../src/enemies/bodies/squad-models.js";
 import { operatorMaterial, TEAM_COLORS } from "../src/enemies/operator-mesh.js";
-import { portraitSuitMaterial } from "../src/ui/squad-stage.js";
 import { portraitPose } from "../src/ui/portrait-poses.js";
 import { ARSENAL } from "../src/weapons/arsenal.js";
 import { KITS } from "../src/raid/kits.js";
@@ -12,8 +11,8 @@ import { KITS } from "../src/raid/kits.js";
 test("only Hound portraits lock their guns, independent of kit and field arsenal", () => {
   for (const { primary } of KITS) {
     for (const [seat, prop] of ["revolver", "lever", "lever"].entries()) {
-      assert.equal(portraitPose(0, seat).prop ?? primary, primary);
-      assert.equal(portraitPose(1, seat).prop ?? primary, prop);
+      assert.equal(portraitPose(0, seat, primary).prop ?? primary, primary);
+      assert.equal(portraitPose(1, seat, primary).prop ?? primary, prop);
       assert.ok(!ARSENAL.some(({ id }) => id === prop));
     }
   }
@@ -66,15 +65,11 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
       seen.add(geometry);
       assert.notEqual(player.skeleton, bot.skeleton);
       assert.ok(material.map && material.normalMap && material.roughnessMap);
-      const originalHook = material.onBeforeCompile;
-      const portrait = portraitSuitMaterial(material);
-      assert.notEqual(portrait, material);
-      assert.equal(portraitSuitMaterial(player.skin.material), portrait);
-      for (const map of ["map", "roughnessMap", "metalnessMap", "normalMap"]) {
-        assert.equal(portrait[map], material[map]);
-      }
-      assert.equal(material.onBeforeCompile, originalHook);
-      assert.notEqual(portrait.customProgramCacheKey(), material.customProgramCacheKey());
+      assert.equal(player.skin.material, material);
+      assert.equal((await loadSquadMesh(team === "alpha" ? "wolves" : "hounds", role)).material, material);
+      const shader = { fragmentShader: "#include <roughnessmap_fragment>" };
+      material.onBeforeCompile(shader);
+      assert.match(shader.fragmentShader, /<roughnessmap_fragment>\s+roughnessFactor = max/);
       const { skinIndex, skinWeight } = geometry.attributes;
       assert.ok(geometry.index.count / 3 <= (role === "vanguard" ? 40000 : 35000));
       assert.ok(skinIndex.array.every((n) => n < bot.bones.list.length));
@@ -94,6 +89,9 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
   for (const id of ["lever", "revolver"]) {
     const { geometry, material } = await loadSquadMesh("hounds", id);
     assert.ok(material.map && !geometry.attributes.skinIndex);
+    const shader = { fragmentShader: "#include <roughnessmap_fragment>" };
+    material.onBeforeCompile(shader);
+    assert.equal(shader.fragmentShader, "#include <roughnessmap_fragment>");
     assert.ok(geometry.boundingBox.min.z < -0.35);
     assert.ok(geometry.boundingBox.max.z > 0);
   }

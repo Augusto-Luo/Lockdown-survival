@@ -616,8 +616,17 @@ export function updateHumanShell(human, dt, enemy) {
   const oz = pose.mount[2] - portrait * 0.092 - REST.chest[2] + 0.04 * carry;
   vMount.set(vChest.x + ox * cosYaw + oz * sinYaw, vChest.y + oy, vChest.z - ox * sinYaw + oz * cosYaw);
   if (still && portrait) {
-    const [x, y, z] = still.grip;
-    vMount.lerp(vTmp.set(x, y + vChest.y - REST.chest[1], z), portrait);
+    if (still.stock) {
+      // Seat the measured butt pad under the firing arm. Rotate the offset
+      // from the pad to the palm before blending back to the aiming pose.
+      vTmp.fromArray(still.stock).applyQuaternion(qChest).add(vChest);
+      qTmp.setFromEuler(mountEuler.set(0, still.yaw, still.pitch));
+      vTmp.add(vTmp2.fromArray(pose.mount).sub(pose.stock).applyQuaternion(qTmp));
+    } else {
+      const [x, y, z] = still.grip;
+      vTmp.set(x, y + vChest.y - REST.chest[1], z);
+    }
+    vMount.lerp(vTmp, portrait);
   }
   if (brace > 0) {
     vMount.lerp(vTmp.set(0.23 + 0.15 * reach, 0.115 + 0.08 * Math.max(0, -pull), 0.39), brace);
