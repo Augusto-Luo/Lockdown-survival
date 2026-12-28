@@ -7,19 +7,21 @@ import {
   PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
+import { loadHoundMesh } from "../enemies/bodies/hound-models.js";
 import { portraitPose } from "./portrait-poses.js";
+import { squadColour } from "./squad-colours.js";
 import { ARSENAL, buildWeaponModel } from "../weapons/arsenal.js";
 
 // Where each seat stands, per squad: [x, z]. Seat 0 leads from the middle, a step forward; it
 // stands a little inside the midpoint so that, seen in perspective, the three are evenly spaced.
 const SPOTS = [
-  [[-2.0, 0.5], [-1.2, -0.2], [-3.15, -0.3]],
-  [[2.0, 0.5], [1.2, -0.2], [3.15, -0.3]],
+  [[-1.56, 0.5], [-0.73, -0.2], [-2.72, -0.3]],
+  [[1.56, 0.5], [0.73, -0.2], [2.83, -0.3]],
 ];
 // The camera backs off until the line-up (LINE metres wide, captions included) fits what a side
 // panel leaves free, and never comes closer than `near`.
-const CAMERA = { fov: 25, height: 1.34, near: 8.4, lookY: 0.9 };
-const LINE = 8;
+const CAMERA = { fov: 25, height: 1.34, near: 7.2, lookY: 0.82 };
+const LINE = 6.9;
 const HALF_TAN = Math.tan((CAMERA.fov * Math.PI) / 360);
 
 // The lobby owns a second WebGL context. Upload the same GLB materials with
@@ -57,6 +59,11 @@ const MOODS = {
   bounty: { ambient: [0xcbb487, 1.05], key: [0xffdf9e, 3.1], at: [5.2, 2.5, 5.5], rim: 1.5, floor: "dots" },
   skirmish: { ambient: [0x8f8cd6, 0.8], key: [0xe4e0ff, 4.2], at: [0.4, 8.5, 2.6], rim: 3.4, floor: "rings" },
 };
+// The red shell needs a neutral key to keep white details clean in both modes.
+const HOUND_LIGHTS = {
+  bounty: { ambient: [0xd8dce7, 0.9], key: [0xfffafb, 3.2], at: [-3, 4, 6], rim: 4.5 },
+  skirmish: { ambient: [0xb8bdcf, 0.78], key: [0xf3f5ff, 4.3], at: [-1, 8, 3.5], rim: 6 },
+};
 
 function floorTexture(kind) {
   const size = 512, canvas = document.createElement("canvas");
@@ -80,6 +87,13 @@ function floorTexture(kind) {
     }
     g.fillRect(mid - 2, 0, 4, size);
   }
+  // A single shared floor. Re-tint the printed marks beyond the centre line.
+  const wash = g.createLinearGradient(mid, 0, mid + size * 0.08, 0);
+  wash.addColorStop(0, tone(1));
+  wash.addColorStop(1, squadColour("hounds"));
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = wash;
+  g.fillRect(0, 0, size, size);
   const texture = new CanvasTexture(canvas);
   texture.anisotropy = 4;
   return texture;
@@ -96,7 +110,8 @@ export function createSquadStage(onWeapons = () => {}) {
   let slip = null;
   const figures = new Map(); // key -> figure
   const point = new Vector3();
-  let renderer = null, scene, camera, running = false, frameId = 0, last = 0, time = 0, width = 0, height = 0;
+  const stages = [], floors = {};
+  let renderer = null, camera, running = false, frameId = 0, last = 0, time = 0, width = 0, height = 0;
   let inset = 0, shown = { inset: 0, zoom: 1 };
   let plates = new Map(), host = null;
   // reduced motion: the camera cuts instead of gliding and the "me" mark stays still
@@ -107,25 +122,23 @@ export function createSquadStage(onWeapons = () => {}) {
   function init() {
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    scene = new Scene();
-    const ambient = new AmbientLight(0xffffff, 1);
-    scene.add(ambient);
-    const key = new DirectionalLight(0xffffff, 2.6);
-    const left = new DirectionalLight(0xffffff, 1.5), right = new DirectionalLight(0xffffff, 1.5);
-    left.position.set(-7, 2.4, -3);
-    right.position.set(7, 2.4, -3);
-    scene.add(key, left, right);
-    scene.userData.rims = [left, right];
+    // Share the camera, depth buffer and canvas, but keep each light rig local to its trio.
+    renderer.autoClear = false;
+    for (const side of [-1, 1]) {
+      const scene = new Scene();
+      const ambient = new AmbientLight(), key = new DirectionalLight(), rim = new DirectionalLight();
+      rim.position.set(side * 7, 2.4, -3);
+      scene.add(ambient, key, rim);
+      stages.push({ scene, ambient, key, rim, moods: side < 0 ? MOODS : HOUND_LIGHTS });
+    }
     camera = new PerspectiveCamera(CAMERA.fov, 1, 0.1, 80);
-    const floors = {};
     for (const kind of ["dots", "rings"]) {
       const floor = new Mesh(new PlaneGeometry(13, 13), new MeshBasicMaterial({ map: floorTexture(kind), transparent: true, depthWrite: false }));
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(0, -0.002, -0.6);
-      scene.add(floor);
+      stages[0].scene.add(floor);
       floors[kind] = floor;
     }
-    scene.userData.light = { ambient, key, floors };
     lightTowards(1);
     if (pending) apply(pending);
   }
@@ -133,16 +146,18 @@ export function createSquadStage(onWeapons = () => {}) {
   // Move the light `k` (0..1) of the way to the mood's.
   const tint = new Color(), spot = new Vector3();
   function lightTowards(k) {
-    const to = MOODS[mood], { ambient, key, floors } = scene.userData.light;
     const mix = (from, target) => from + (target - from) * k;
-    ambient.color.lerp(tint.set(to.ambient[0]), k);
-    ambient.intensity = mix(ambient.intensity, to.ambient[1]);
-    key.color.lerp(tint.set(to.key[0]), k);
-    key.intensity = mix(key.intensity, to.key[1] * (1 + flash * 1.6));
-    key.position.lerp(spot.set(...to.at), k);
-    for (const rim of scene.userData.rims) rim.intensity = mix(rim.intensity, to.rim * (1 + flash * 1.2));
+    for (const { ambient, key, rim, moods } of stages) {
+      const to = moods[mood];
+      ambient.color.lerp(tint.set(to.ambient[0]), k);
+      ambient.intensity = mix(ambient.intensity, to.ambient[1]);
+      key.color.lerp(tint.set(to.key[0]), k);
+      key.intensity = mix(key.intensity, to.key[1] * (1 + flash * 1.6));
+      key.position.lerp(spot.set(...to.at), k);
+      rim.intensity = mix(rim.intensity, to.rim * (1 + flash * 1.2));
+    }
     for (const [kind, floor] of Object.entries(floors)) {
-      floor.material.opacity = mix(floor.material.opacity, kind === to.floor ? 1 : 0);
+      floor.material.opacity = mix(floor.material.opacity, kind === MOODS[mood].floor ? 1 : 0);
       floor.visible = floor.material.opacity > 0.01;
     }
   }
@@ -177,7 +192,7 @@ export function createSquadStage(onWeapons = () => {}) {
       mesh.position.y = 0.004;
       holder.add(mesh);
     }
-    scene.add(holder);
+    stages[slot.team].scene.add(holder);
     return {
       holder, ring, disc, mark, human: null, style: null, weapon: null, request: 0, slot,
       actor: { alive: true, anim: { portrait: true }, mode: "idle", flare: 0, hp: 100, pos: new Vector3(x, 0, z), yaw: 0, tyaw: 0, tpitch: 0, hyaw: 0, hpitch: 0, archetype: slot.style },
@@ -188,33 +203,44 @@ export function createSquadStage(onWeapons = () => {}) {
   function reportWeapons() {
     let ready = 0, failed = false;
     for (const figure of figures.values()) {
-      if (figure.failed) failed = true;
-      if (figure.human.weaponId === figure.weapon) ready++;
+      if (figure.failed || figure.lookFailed) failed = true;
+      if (!figure.loadingLook && figure.human.weaponId === figure.weapon) ready++;
     }
     onWeapons(ready / Math.max(1, figures.size), failed);
   }
 
-  async function equip(figure, slot) {
+  async function equip(figure, slot, prop) {
     // Remove the old gun immediately. A delayed response must never dress a
     // replacement player with the previous occupant's kit.
     figure.human.setWeapon(null);
-    figure.weapon = slot.weapon;
+    const weapon = figure.weapon = prop ?? slot.weapon;
     figure.failed = false;
     const request = ++figure.request;
     const current = () => figures.get(slot.key) === figure && figure.request === request;
     try {
-      const def = ARSENAL.find((entry) => entry.id === slot.weapon);
-      if (!def) throw new Error(`Unknown kit primary: ${slot.weapon}`);
-      const model = await buildWeaponModel(def, { allowProxy: false });
+      let model;
+      if (prop) {
+        const { geometry, material } = await loadHoundMesh(prop);
+        // The exported origin is the firing palm, barrel along -Z.
+        const fore = prop === "lever" ? [0, 0.039, -0.36] : [0, 0, -0.05];
+        const root = new Mesh(geometry, material);
+        const scale = prop === "lever" ? 0.92 : 1;
+        root.scale.setScalar(scale);
+        model = { root, anchors: { fore: fore.map((v) => v * scale) } };
+      } else {
+        const def = ARSENAL.find((entry) => entry.id === weapon);
+        if (!def) throw new Error(`Unknown kit primary: ${weapon}`);
+        model = await buildWeaponModel(def, { allowProxy: false });
+      }
       if (!current()) return;
-      model.root.traverse((part) => {
+      if (!prop) model.root.traverse((part) => {
         if (part.isMesh) part.material = portraitMaterial(part.material);
       });
-      figure.human.setWeapon(slot.weapon, model);
+      figure.human.setWeapon(weapon, model);
     } catch (error) {
       if (!current()) return;
       figure.failed = true;
-      console.warn(`[lobby] ${slot.weapon} unavailable`, error);
+      console.warn(`[lobby] ${weapon} unavailable`, error);
     }
     reportWeapons();
   }
@@ -236,15 +262,24 @@ export function createSquadStage(onWeapons = () => {}) {
         figure.style = slot.style;
         figure.tint = slot.color;
         figure.actor.archetype = slot.style;
+        figure.lookFailed = false;
+        const loading = figure.loadingLook = figure.human.lookReady;
+        loading?.then((ok) => {
+          if (figures.get(slot.key) !== figure || figure.loadingLook !== loading) return;
+          figure.loadingLook = null;
+          figure.lookFailed = !ok;
+          reportWeapons();
+        });
       }
       const pose = portraitPose(slot.team, slot.seat);
       figure.actor.anim.portraitPose = pose;
       figure.human.group.rotation.y = pose.turn;
-      if (figure.weapon !== slot.weapon || figure.failed) equip(figure, slot);
-      if (slot.ready && !figure.slot.ready && figure.seen) figure.salute = calm.matches ? 0 : 1.1; // weapon up for a moment
+      if (figure.weapon !== (pose.prop ?? slot.weapon) || figure.failed) equip(figure, slot, pose.prop);
+      if (!pose.prop && slot.ready && !figure.slot.ready && figure.seen) figure.salute = calm.matches ? 0 : 1.1;
       figure.seen = true;
       figure.slot = slot;
       const colour = new Color(slot.color);
+      stages[slot.team].rim.color.copy(colour);
       figure.ring.material.color.copy(colour);
       figure.disc.material.color.copy(colour);
       figure.mark.material.color.set(slot.me ? 0xffffff : slot.color);
@@ -254,15 +289,10 @@ export function createSquadStage(onWeapons = () => {}) {
     }
     for (const [key, figure] of figures) {
       if (seen.has(key)) continue;
-      scene.remove(figure.holder);
+      figure.holder.removeFromParent();
       figures.delete(key);
     }
     reportWeapons();
-    const rims = scene.userData.rims;
-    for (const team of [0, 1]) {
-      const any = slots.find((slot) => slot.team === team);
-      if (any) rims[team].color.set(any.color);
-    }
   }
 
   function place(element, x, y, z) {
@@ -299,7 +329,10 @@ export function createSquadStage(onWeapons = () => {}) {
       camera.aspect = shown.aspect;
       camera.position.set(0, CAMERA.height, distance);
       camera.lookAt(0, CAMERA.lookY, 0);
-      camera.setViewOffset(width, height, -shown.inset / 2, -height * 0.02, width, height);
+      // At the closest framing, the front row leaves 18% below the feet.
+      // Reserve space for the taller READY plate on short windows.
+      const lift = Math.max(0, 116 - height * 0.18);
+      camera.setViewOffset(width, height, -shown.inset / 2, lift - height * 0.02, width, height);
       camera.updateProjectionMatrix();
       if (host) {
         // captions size themselves from how many pixels a metre takes
@@ -323,7 +356,8 @@ export function createSquadStage(onWeapons = () => {}) {
     }
     if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
     lightTowards(calm.matches ? 1 : 1 - Math.exp(-dt * 10));
-    renderer.render(scene, camera);
+    renderer.clear();
+    for (const { scene } of stages) renderer.render(scene, camera);
     if (slip) drawSlip(); // in the task that drew the frame: its pixels are gone afterwards
     for (const [key, figure] of figures) {
       const p = figure.holder.position;

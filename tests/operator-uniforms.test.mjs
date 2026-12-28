@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 import { Vector3 } from "../src/vendor/three-r180.js";
 import { OPERATOR_STYLES, TEAM_COLORS, buildOperatorGeometry } from "../src/enemies/operator-mesh.js";
 import { createOperator, updateHumanShell } from "../src/enemies/human-shells.js";
+import { squadHex } from "../src/ui/squad-colours.js";
+
+test("the fallback Hound uniforms carry the same scarlet in the lobby and the field", () => {
+  for (const role of ["warden", "ghost", "quartermaster", "vanguard", "sentinel", "vulture"]) {
+    const match = buildOperatorGeometry(role, "hounds");
+    const portrait = buildOperatorGeometry(role, squadHex("hounds"));
+    assert.equal(portrait.attributes.position, match.attributes.position);
+    assert.equal(portrait.userData.team, 0xd40721);
+    assert.equal(portrait, match);
+  }
+});
 
 test("each role has two cached squad silhouettes shared by lobby and match", () => {
   for (const [role, spec] of Object.entries(OPERATOR_STYLES)) {

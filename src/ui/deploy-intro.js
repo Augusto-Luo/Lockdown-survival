@@ -1,7 +1,7 @@
 // The deployment sequence, from "everyone is ready" to the first frame of the match:
 //
 //   count     the squad's card decodes in on black, the theatre grows in cells under nested frames,
-//             a red clock counts the room's countdown down. A ready taken back calls it off.
+//             a clock shows the room's countdown. A ready taken back calls it off.
 //   zero      the camera cuts in on the bunker in three hard jumps
 //   solid     the squad's colour fills the screen and holds while the level deploys under it;
 //             the first time, that is the whole world being built, and a readout under the card
@@ -19,6 +19,7 @@
 // this game's own.
 import { REGIONS } from "../world/regions.js";
 import { ROOM } from "../net/room.js";
+import { squadColour, squadInk } from "./squad-colours.js";
 
 const Z = ROOM.countdownSeconds;
 export const DEPLOY = Object.freeze({
@@ -86,11 +87,14 @@ function inside(poly, x, z) {
 // lines; `notes`: the two small ones; `gates`: [[x, z]] in world metres.
 export function deploySet({ squad = {}, lines = [], notes = [], gates = [], dpr = 1 } = {}) {
   const callsign = String(squad.callsign || "SQUAD").toUpperCase();
-  const field = /^#[0-9a-f]{6}$/i.test(squad.colour || "") ? squad.colour : "#00D1E0";
+  const hound = squad.id ? squad.id === "hounds" : callsign === "HOUND";
+  const field = /^#[0-9a-f]{6}$/i.test(squad.colour || "") ? squad.colour : squadColour(hound ? "hounds" : "alpha");
   return {
     callsign, name: squad.name || "", seed: seedOf(callsign), dpr,
     lines: [lines[0] || "", lines[1] || ""], notes: [notes[0] || "", notes[1] || ""], gates, load: null,
-    colors: { field, ink: PAPER, line: ACCENT, time: DANGER, hot: ACCENT, white: "#F2F2EE" },
+    colors: hound
+      ? { field, ink: "#FFFFFF", line: "#E82940", time: "#ECECEF", hot: "#F2F3F4", white: "#FFFFFF", onField: squadInk("hounds") }
+      : { field, ink: PAPER, line: ACCENT, time: DANGER, hot: ACCENT, white: "#F2F2EE", onField: INK },
     cache: {},
   };
 }
@@ -464,8 +468,8 @@ function paint(g, W, H, t, S) {
       g.fillRect(0, 0, W, H);
       // the card comes back in ink on the colour, and goes before the snake
       g.globalAlpha = 1 - prog(t, D.hold, D.hide);
-      card(g, S, W, H, 99, INK, field);
-      loadout(g, S, W, H, INK);
+      card(g, S, W, H, 99, S.colors.onField, field);
+      loadout(g, S, W, H, S.colors.onField);
       g.globalAlpha = 1;
     }
     return;

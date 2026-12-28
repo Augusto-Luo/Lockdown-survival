@@ -1,6 +1,6 @@
 // Standing marks in the group portrait, centre / inner / outer. Angles are
 // radians. The grip is in the same +X forward, +Z right frame as the rig.
-// The firing hand stays on the actual kit weapon in every pose.
+// Hounds carry fixed display props. Wolves carry their kit primary.
 const wolf = [
   {
     name: "high-ready",
@@ -46,11 +46,12 @@ const wolf = [
 const hound = [
   {
     name: "marshal",
+    prop: "revolver",
     turn: -0.34,
     chest: -0.17,
     look: 0.2,
     chin: 0.06,
-    yaw: 1.54,
+    yaw: 0.493,
     pitch: 1.38,
     grip: [0.2, 1.27, 0.33],
     width: 0.082,
@@ -60,6 +61,7 @@ const hound = [
   },
   {
     name: "trail",
+    prop: "lever",
     turn: -0.61,
     chest: 0.18,
     look: -0.22,
@@ -73,17 +75,17 @@ const hound = [
   },
   {
     name: "watch",
-    turn: -0.12,
+    prop: "lever",
+    turn: -0.23,
     chest: -0.16,
-    look: -0.42,
+    look: -0.18,
     chin: 0.07,
-    yaw: 1.42,
-    pitch: -0.89,
-    grip: [0.34, 1.04, 0.195],
+    yaw: 1.23,
+    pitch: -0.7,
+    grip: [0.32, 1.16, 0.19],
     width: 0.045,
     step: 0.095,
     shift: 0.052,
-    hand: [0.21, 0.372, -0.1],
   },
 ];
 

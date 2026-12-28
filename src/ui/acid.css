@@ -152,7 +152,7 @@
   bottom: 16px;
   font: 900 clamp(48px, 9vw, 150px)/0.8 var(--ax-display);
   letter-spacing: -0.04em;
-  color: var(--ax-ink);
+  color: inherit;
 }
 .ax-shutter > i > span {
   position: absolute;
@@ -315,13 +315,13 @@
 .lb-plate[data-me="1"][data-state="ready"] .lb-led { margin: 5px -10px -8px; padding: 6px 10px; background: var(--ax-accent); color: var(--ax-ink); font-weight: 700; }
 .lb-pins[data-compact] .lb-plate[data-me="1"][data-state="ready"] .lb-led { margin: 4px -8px -6px; padding: 5px 8px; }
 .lb-plate[data-me="1"][data-state="ready"] .lb-led::before { background: var(--ax-ink); }
-.lb-plate[data-me="1"][data-state="wait"] .lb-led { color: #8a5a00; }
-.lb-plate[data-me="1"][data-state="wait"] .lb-led::before { box-shadow: inset 0 0 0 1.5px #8a5a00; }
+.lb-plate[data-me="1"]:where([data-state="wait"]) .lb-led { color: var(--standby, #8a5a00); }
+.lb-plate[data-me="1"]:where([data-state="wait"]) .lb-led::before { box-shadow: inset 0 0 0 1.5px currentColor; }
 .lb-plate:hover,
-.lb-plate:focus-visible { background: var(--squad); color: var(--ax-ink); outline: 0; }
+.lb-plate:focus-visible { background: var(--squad); color: var(--on-squad); outline: 0; }
 .lb-plate:is(:hover, :focus-visible) small,
-.lb-plate:is(:hover, :focus-visible) .lb-led { color: var(--ax-ink); }
-.lb-plate:is(:hover, :focus-visible) .lb-led::before { background: var(--ax-ink); box-shadow: none; animation: none; }
+.lb-plate:is(:hover, :focus-visible) .lb-led { color: var(--on-squad); }
+.lb-plate:is(:hover, :focus-visible) .lb-led::before { background: var(--on-squad); box-shadow: none; animation: none; }
 .lb-plate:is(:hover, :focus-visible) .lb-plate-tags em { background: var(--ax-ink); color: var(--ax-paper); }
 .lb-pins[data-compact] .lb-plate { padding: 7px 8px 6px; }
 .lb-pins[data-compact] .lb-plate small,
@@ -353,7 +353,7 @@
   padding: 0 26px 0 14px;
   overflow: hidden;
   background: var(--squad);
-  color: var(--ax-ink);
+  color: var(--on-squad);
 }
 .lb-slab-n { font: 900 62px/0.84 var(--ax-display); letter-spacing: -0.03em; }
 .lb-slab div { display: grid; gap: 5px; justify-items: start; }
@@ -366,7 +366,7 @@
   bottom: 8px;
   width: 36px;
   height: 7px;
-  color: var(--ax-ink);
+  color: inherit;
   background: var(--ax-barcode);
   opacity: 0.7;
 }
@@ -579,8 +579,9 @@
 .lb-team > h3 { align-items: center; padding: 9px 12px; border: 0; background: var(--ax-raised); box-shadow: inset 4px 0 0 var(--squad); }
 .lb-team > h3 span { margin-left: 0; color: var(--squad); }
 .lb-team > h3 em { margin-left: auto; }
-.lb-team.own > h3 { background: var(--squad); color: var(--ax-ink); box-shadow: none; }
-.lb-team.own > h3 span { color: var(--ax-ink); }
+.lb-team[data-squad="hounds"]:not(.own) > h3 span { color: var(--lb-signal); }
+.lb-team.own > h3 { background: var(--squad); color: var(--on-squad); box-shadow: none; }
+.lb-team.own > h3 span { color: inherit; }
 .lb-team.own > h3 em { background: var(--ax-ink); color: var(--ax-paper); }
 .lb-seat {
   display: grid;

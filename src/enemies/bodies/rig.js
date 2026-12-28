@@ -1,4 +1,4 @@
-// The skeleton every procedural body is modelled on. The bone order, the rest
+// The skeleton every body is modelled on. The bone order, the rest
 // joint centres and the limb lengths are a contract with the animation in
 // human-shells.js, the arm IK in human-pose.js and the hit volumes: bodies may
 // change shape freely, the rig may not move.
@@ -8,6 +8,7 @@ export const BONE_NAMES = [
   "root", "pelvis", "spine", "chest", "neck", "head",
   "upperArm.L", "forearm.L", "hand.L", "upperArm.R", "forearm.R", "hand.R",
   "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R",
+  "hem",
 ];
 export const BONE = Object.freeze(Object.fromEntries(BONE_NAMES.map((name, index) => [name, index])));
 

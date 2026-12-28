@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DEPLOY, deploySet } from "../src/ui/deploy-intro.js";
 import { ROOM } from "../src/net/room.js";
+import { squadColour, squadInk } from "../src/ui/squad-colours.js";
+
+test("Hound carries the scarlet and white lobby palette into deployment, independently of Wolf", () => {
+  const hound = deploySet({ squad: { id: "hounds", callsign: "HOUND", colour: squadColour("hounds") } });
+  assert.equal(hound.colors.field, "#D40721");
+  assert.equal(hound.colors.onField, "#FFFFFF");
+  assert.equal(hound.colors.onField, squadInk("hounds"));
+  assert.deepEqual(deploySet({ squad: { callsign: "hound" } }).colors, hound.colors);
+  const wolf = deploySet({ squad: { id: "alpha", callsign: "WOLF" } });
+  assert.equal(wolf.colors.field, "#00D1E0");
+  assert.equal(wolf.colors.onField, "#0B0C0D");
+  assert.equal(wolf.colors.hot, "#C1FE04");
+  assert.ok(!Object.values(hound.colors).includes(wolf.colors.hot));
+});
 
 test("the deployment sequence counts exactly the room's countdown, and its beats come in order", () => {
   assert.equal(DEPLOY.zero, ROOM.countdownSeconds, "the clock on screen reaches zero when the room launches");

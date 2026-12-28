@@ -1,5 +1,5 @@
-// Procedural bodies (operators and garrison robots, see operator-mesh.js): one
-// rigid-skinned mesh each, animated by layered procedural clips (gait, low-ready, shouldered aim, fire, reload,
+// Procedural and imported bodies share one skinned mesh per actor and layered
+// procedural clips (gait, low-ready, shouldered aim, fire, reload,
 // melee, stagger, peek, crouch, collapse, crawl, recovery and death). All clips are driven by
 // continuous weights so every transition blends instead of popping.
 //
@@ -19,6 +19,7 @@ import {
 } from "../vendor/three-r180.js";
 
 import { createGripSolver } from "./human-pose.js";
+import { houndRole, loadHoundMesh } from "./bodies/hound-models.js";
 import {
   FOREARM,
   HUNTER_STYLES,
@@ -116,7 +117,9 @@ function createSkeleton() {
     const foot = add(`foot.${label}`, shin, 0, -0.36, 0);
     legs[label] = { thigh, shin, foot, side };
   }
-  return { list, root, pelvis, spine, chest, neck, head, arms, legs };
+  // Last joint only affects the imported back panels, clear of the leg IK.
+  const hem = add("hem", pelvis, 0, 0.1, 0);
+  return { list, root, pelvis, spine, chest, neck, head, arms, legs, hem };
 }
 
 function createRigInstance(template) {
@@ -143,8 +146,7 @@ function createRigInstance(template) {
   return { root, body, bones, skin, rifle };
 }
 
-// Kept async: callers await it during boot, and bodies no longer need any
-// download — geometry is generated on first use and cached per archetype.
+// The procedural shells also cover a failed or pending Hound download.
 export async function loadHumanShells() {
   prewarmBodies();
   return [{ id: "operator", style: "raider" }];
@@ -218,6 +220,22 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     human.body.add(human.rifle);
     human.weaponId = weaponId;
   };
+  function fitBody() {
+    const role = houndRole(human.style, human.team);
+    human.lookReady = null;
+    if (!role || typeof document === "undefined") return;
+    const pending = loadHoundMesh(role).then(({ geometry, material }) => {
+      if (human.lookReady !== pending) return false;
+      human.skin.geometry = geometry;
+      human.skin.material = material;
+      return true;
+    }).catch((error) => {
+      console.warn(`[operator] ${role} using fallback`, error);
+      return false;
+    });
+    human.lookReady = pending;
+  }
+  fitBody();
   // Swap the look without rebuilding the rig. `team` is a team id or a colour
   // (see buildOperatorGeometry); leave it out to keep the current one.
   human.setStyle = (style, team = human.team) => {
@@ -225,6 +243,8 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     human.style = style;
     human.team = team;
     human.skin.geometry = buildOperatorGeometry(style, team);
+    human.skin.material = operatorMaterial();
+    fitBody();
   };
   return human;
 }
@@ -435,6 +455,9 @@ export function updateHumanShell(human, dt, enemy) {
   const pivot = yawRate * (heavy ? 0.054 : 0.038);
   const transfer = Math.cos(TAU * (phase - stanceFraction / 2)) * moveW;
   const forwardness = human.dirF * moveW;
+  // Sweep the long coat behind the boots as the pelvis drops, then settle
+  // against the back once the whole torso is horizontal.
+  bones.hem.rotation.z = -(1 - prone) * (0.86 * crouch + 0.34 * run + 0.14 * moveW + 0.6 * kneel);
 
   // --- pelvis -------------------------------------------------------------
   const bob = moveW * (0.016 + 0.032 * run) * Math.cos(2 * TAU * (phase - stanceFraction / 2));

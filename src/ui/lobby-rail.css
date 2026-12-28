@@ -4,7 +4,16 @@
    Loaded after acid.css, whose tokens and lobby frame it stands on. */
 
 /* the colour of the room's mode: gold for the bounty, violet for the weapon ladder */
-.lb { --lb-mode: var(--ax-hazard); --lb-mode-ink: var(--ax-ink); }
+.lb { --lb-mode: var(--ax-hazard); --lb-mode-ink: var(--ax-ink); --lb-signal: #ff4558; }
+.lb[data-own="hounds"] {
+  --lb-kit: #ff781a;
+  --ax-accent: #f2f3f4;
+  --ax-accent-hot: #fff;
+  --standby: var(--own);
+}
+.lb[data-own="hounds"] .lb-ready:not(.is-ready, :hover) { background-color: var(--own); color: var(--on-squad); }
+.lb[data-own="hounds"] .lb-ready.is-ready { box-shadow: inset 0 0 0 2px var(--own); }
+.lb[data-own="hounds"] .lb-ready-seg s.on { background: var(--lb-signal); }
 /* a colour running out in dots, downwards: 16 rows, a mask one tile wide (6 x 48, any multiple) */
 .lb { --lb-halftone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='48' viewBox='0 0 6 48'%3E%3Ccircle cx='3' cy='1.5' r='2.37'/%3E%3Ccircle cx='0' cy='4.5' r='2.26'/%3E%3Ccircle cx='6' cy='4.5' r='2.26'/%3E%3Ccircle cx='3' cy='7.5' r='2.14'/%3E%3Ccircle cx='0' cy='10.5' r='2.02'/%3E%3Ccircle cx='6' cy='10.5' r='2.02'/%3E%3Ccircle cx='3' cy='13.5' r='1.90'/%3E%3Ccircle cx='0' cy='16.5' r='1.77'/%3E%3Ccircle cx='6' cy='16.5' r='1.77'/%3E%3Ccircle cx='3' cy='19.5' r='1.65'/%3E%3Ccircle cx='0' cy='22.5' r='1.52'/%3E%3Ccircle cx='6' cy='22.5' r='1.52'/%3E%3Ccircle cx='3' cy='25.5' r='1.39'/%3E%3Ccircle cx='0' cy='28.5' r='1.25'/%3E%3Ccircle cx='6' cy='28.5' r='1.25'/%3E%3Ccircle cx='3' cy='31.5' r='1.11'/%3E%3Ccircle cx='0' cy='34.5' r='0.97'/%3E%3Ccircle cx='6' cy='34.5' r='0.97'/%3E%3Ccircle cx='3' cy='37.5' r='0.82'/%3E%3Ccircle cx='0' cy='40.5' r='0.66'/%3E%3Ccircle cx='6' cy='40.5' r='0.66'/%3E%3Ccircle cx='3' cy='43.5' r='0.48'/%3E%3Ccircle cx='0' cy='46.5' r='0.29'/%3E%3Ccircle cx='6' cy='46.5' r='0.29'/%3E%3C/svg%3E"); }
 .lb[data-look="skirmish"] { --lb-mode: #8f73ff; }
@@ -83,6 +92,11 @@ ax-p { position: absolute; inset: 0; background: currentColor; opacity: 0; }
   color: var(--ax-ink);
 }
 .lb-strip > :not(ax-fx, .lb-ink) { position: relative; }
+.lb-strip.scarlet, .lb-fly.scarlet .lb-fly-h { color: white; }
+.lb-strip.scarlet b { color: var(--lb-signal); }
+.lb-fly.scarlet .lb-fly-h :is(i, .lb-close) { color: white; }
+.lb-fly.scarlet .lb-close:is(:hover, :focus-visible) { color: var(--ax-ink); }
+.lb-fly.scarlet .lb-fly-h span { opacity: 1; }
 .lb-ink { position: absolute; inset: 0; overflow: hidden; }
 .lb-ink::before {
   content: "";
@@ -289,7 +303,7 @@ ax-slab:nth-child(even) { background: radial-gradient(circle, var(--c, var(--lb-
 .lb .lb-form .keys > div { gap: 18px; }
 
 /* identity and the drawer */
-.lb-id { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px 12px; padding: 14px; background: var(--squad); color: var(--ax-ink); }
+.lb-id { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px 12px; padding: 14px; background: var(--squad); color: var(--on-squad); }
 .lb-id span { grid-column: 1 / -1; font: 400 11px/1 var(--ax-mono); letter-spacing: 0.12em; }
 .lb-id b { overflow: hidden; font: 700 26px/1.1 var(--ax-cjk); text-overflow: ellipsis; white-space: nowrap; }
 .lb-id em { padding: 3px 7px; background: var(--ax-ink); color: var(--ax-paper); font: 800 11px/1.4 var(--ax-cjk); letter-spacing: 0.06em; }
@@ -324,12 +338,26 @@ ax-slab:nth-child(even) { background: radial-gradient(circle, var(--c, var(--lb-
 /* ---------- a look for each mode ---------- */
 /* (they reach out to the left: the ground slides right when a popover opens) */
 .lb-looks > s { --x: calc(50% + 20cqw); position: absolute; inset: 0 0 0 -40cqw; opacity: 0; transition: opacity 0.3s; }
+/* The two pools track the camera's inset as the side drawer opens. */
+.lb-looks::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 26% 42% at 24% 59%, color-mix(in srgb, var(--side-0) 13%, transparent), transparent),
+    radial-gradient(ellipse 24% 16% at 76% 73%, color-mix(in srgb, var(--side-1) 30%, transparent), transparent),
+    radial-gradient(ellipse 28% 54% at 76% 50%, color-mix(in srgb, var(--side-1) 42%, transparent), transparent);
+  transform: scaleX(var(--free));
+  transition: transform 0.3s var(--ax-ease-drawer);
+}
+.lb-side.b .lb-word { opacity: 0.36; }
+.lb-side.b .lb-squad small { color: var(--ax-soft); }
+.lb-side.b .lb-squad em { background: var(--squad); color: white; }
 .lb[data-look="bounty"] .lb-looks .bounty,
 .lb[data-look="skirmish"] .lb-looks .skirmish { opacity: 1; }
-/* a low sun behind the squads, printed in dots */
+/* Split the printed sun at the versus mark. */
 .lb-looks .bounty {
-  background:
-    radial-gradient(46cqw 62% at var(--x) 88%, rgba(255, 196, 0, 0.3), rgba(255, 150, 0, 0.12) 52%, transparent 100%);
+  background: radial-gradient(34cqw 52% at var(--x) 85%, rgb(240 240 245 / 8%), transparent);
 }
 .lb-looks .bounty::before {
   content: "";
@@ -340,16 +368,26 @@ ax-slab:nth-child(even) { background: radial-gradient(circle, var(--c, var(--lb-
   aspect-ratio: 1;
   transform: translateX(-50%);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--ax-hazard) 0 1.3px, transparent 1.6px) 0 0 / 7px 7px;
-  opacity: 0.34;
-  -webkit-mask: linear-gradient(#000, transparent 74%);
-  mask: linear-gradient(#000, transparent 74%);
+  background: linear-gradient(90deg, var(--side-0) 42%, var(--ax-paper), var(--lb-signal) 58%);
+  opacity: 0.38;
+  mask: radial-gradient(circle, #000 0 1.3px, transparent 1.6px) 0 0 / 7px 7px, linear-gradient(#000, transparent 74%);
+  mask-composite: intersect;
 }
 /* cold tubes overhead and the ladder's rungs between the two sides */
 .lb-looks .skirmish {
+  mask-image: linear-gradient(90deg, #000 calc(var(--x) + 4cqw), transparent calc(var(--x) + 18cqw));
   background:
     linear-gradient(rgba(143, 115, 255, 0.34), rgba(121, 87, 255, 0.08) 46%, transparent 72%),
     repeating-linear-gradient(90deg, rgba(178, 160, 255, 0.16) 0 2px, transparent 2px 6.25cqw);
+}
+.lb[data-look="skirmish"] .lb-looks::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 50%;
+  background:
+    linear-gradient(color-mix(in srgb, var(--side-1) 24%, transparent), transparent 72%),
+    repeating-linear-gradient(270deg, color-mix(in srgb, var(--lb-signal) 16%, transparent) 0 2px, transparent 2px 6.25cqw);
+  mask-image: linear-gradient(90deg, transparent 4cqw, black 18cqw);
 }
 .lb-looks .skirmish::before {
   content: "";

@@ -35,10 +35,10 @@ export const SYSTEM = [
 
 // open: the id of the popover that is open, or null. colours: id -> CSS colour. data: id -> the
 // little reading on the strip. mode: { id, short, name }. people: [{ ready }], seats: how many fit.
-export function railHTML({ open, colours, data, mode, people, seats, fullscreen }) {
+export function railHTML({ open, colours, scarlet, data, mode, people, seats, fullscreen }) {
   const label = fullscreen === "on" ? "退出全屏" : "进入全屏";
   const expanded = (id) => `aria-expanded="${open === id}" aria-controls="lb-fly-${id}"`;
-  const strip = (entry, index) => `<button class="lb-strip s${index + 1}${open === entry.id ? " on" : ""}" data-nav="${entry.id}" style="--c:${colours[entry.id]}" ${expanded(entry.id)} title="${entry.name}（${index + 1}）"><s class="lb-ink"></s>
+  const strip = (entry, index) => `<button class="lb-strip s${index + 1}${open === entry.id ? " on" : ""}${scarlet === entry.id ? " scarlet" : ""}" data-nav="${entry.id}" style="--c:${colours[entry.id]}" ${expanded(entry.id)} title="${entry.name}（${index + 1}）"><s class="lb-ink"></s>
       <i class="lb-strip-n">0${index + 1}</i>${railIcon(entry.id)}<em>${data[entry.id]}</em><b>${entry.name}</b></button>`;
   const key = (entry) => `<button class="lb-key${open === entry.id ? " on" : ""}" data-nav="${entry.id}" ${expanded(entry.id)} aria-label="${entry.name}" title="${entry.name}">${railIcon(entry.id)}</button>`;
   return `

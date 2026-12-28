@@ -19,7 +19,7 @@ import { ROOM, canEditBot, canMoveTo, humans, isAdmin, seatOf } from "../net/roo
 import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
 import { createSquadStage } from "./squad-stage.js";
-import { squadColour } from "./squad-colours.js";
+import { squadColour, squadInk } from "./squad-colours.js";
 import { STRIPS, SYSTEM, railHTML, railIcon } from "./lobby-rail.js";
 import { createFlyout } from "./flyout.js";
 import { createLobbyIdle } from "./lobby-idle.js";
@@ -159,6 +159,7 @@ export function createPrepUI(context, { session, menus }) {
       const people = squad.seats.filter((seat) => seat.player).length;
       const side = sides[team];
       side.style.setProperty("--squad", colour);
+      root.style.setProperty(`--side-${team}`, colour);
       side.lastElementChild.textContent = squad.callsign;
       patch(side.firstElementChild, `<b>${squad.name}</b>${own ? "<em>你的阵营</em>" : ""}<small>真人 ${people} · AI ${squad.seats.length - people}</small>`);
 
@@ -170,6 +171,7 @@ export function createPrepUI(context, { session, menus }) {
         const ready = human ? human.ready : true;
         const plate = pin(key, "lb-plate");
         plate.style.setProperty("--squad", colour);
+        plate.style.setProperty("--on-squad", squadInk(squad.id));
         plate.dataset.seat = key;
         plate.dataset.kind = human ? "human" : "bot";
         plate.dataset.state = ready ? "ready" : "wait";
@@ -221,15 +223,19 @@ export function createPrepUI(context, { session, menus }) {
   }
 
   // A strip's colour is what it is about: the room's mode, your squad, the other one, your gear.
-  // The squads' own hues, driven up to a fluorescent ink: the figures' paint is too soft for print.
-  const acid = (colour) => `oklch(from ${colour} max(l, 0.74) max(c, 0.21) h)`;
+  // Keep scarlet saturated under white type. The lighter strips use dark type.
+  const stripColour = (squad) => {
+    if (!squad) return "var(--ax-paper)";
+    const colour = squadColour(squad.id);
+    return squad.id === "hounds" ? colour : `oklch(from ${colour} max(l, 0.74) max(c, 0.21) h)`;
+  };
   const stripColours = (state) => {
     const own = ownSquad(state), other = state.squads.find((squad) => squad !== own);
     return {
       room: "var(--lb-mode)",
-      operator: own ? acid(colourOf(state, own)) : "var(--ax-paper)",
-      teams: other ? acid(colourOf(state, other)) : "var(--ax-paper)",
-      kit: "var(--ax-accent)",
+      operator: stripColour(own),
+      teams: stripColour(other),
+      kit: "var(--lb-kit, var(--ax-accent))",
       brief: "var(--ax-paper)",
     };
   };
@@ -238,10 +244,12 @@ export function createPrepUI(context, { session, menus }) {
     const at = seatOf(state, session.me);
     const mode = MODES.find((entry) => entry.id === state.settings.mode) || MODES[0];
     const colours = stripColours(state);
+    const scarlet = at?.squad === "hounds" ? "operator" : "teams";
     patch(rail, railHTML({
       fullscreen: menus.lobby.fullscreen,
       open: panel,
       colours,
+      scarlet,
       data: {
         room: `${people.length}/${ROOM.maxHumans}`,
         operator: at ? `P${at.seat + 1}` : "—",
@@ -253,7 +261,11 @@ export function createPrepUI(context, { session, menus }) {
       people,
       seats: ROOM.maxHumans,
     }));
-    for (const entry of STRIPS) layers.get(entry.id).element.style.setProperty("--c", colours[entry.id]);
+    for (const entry of STRIPS) {
+      const layer = layers.get(entry.id).element;
+      layer.style.setProperty("--c", colours[entry.id]);
+      layer.classList.toggle("scarlet", entry.id === scarlet);
+    }
   }
 
   function renderFoot(state, player) {
@@ -373,6 +385,7 @@ export function createPrepUI(context, { session, menus }) {
         }).join("")}
       </div>
       ${ladder ? `<p class="lb-note lb-note-hot">3v3 对抗里武器随小队等级发放，从 ${itemDef(SKIRMISH.ladder[0]).name} 起手，一路换到 ${itemDef(SKIRMISH.ladder[SKIRMISH.ladder.length - 1]).name}。装备包决定护甲、药品和投掷物。下方显示起手武器和备弹。</p>` : ""}
+      ${ownSquad(state)?.id === "hounds" ? '<p class="lb-note">猎犬在大厅固定持展示枪。下方为本局起手武器。</p>' : ""}
       ${section(weapon.name, `<i style="color:${RARITY[weapon.rarity].color}">${TIER_NAMES[weapon.tier]}</i> // ${weapon.class}`, meters(weaponStats(primary, supplies.find((entry) => entry.id === weapon.ammo).qty)))}
       ${section("护甲与负重", "ARMOR · LOAD", `
         <dl class="lb-dl">
@@ -429,7 +442,7 @@ export function createPrepUI(context, { session, menus }) {
         : state.settings.lockTeams
           ? admin ? "阵营已锁定：玩家不能自己换边，由你调度。" : "阵营已锁定：换阵营请找管理员，同阵营内可以换位。"
           : admin ? "点“调度”把玩家放到任意座位；碰到真人就互换。" : "点“坐这里”换阵营或换位，碰到真人就互换。"}</p>
-      ${state.squads.map((squad) => `<section class="lb-team${squad === own ? " own" : ""}" style="--squad:${colourOf(state, squad)}">
+      ${state.squads.map((squad) => `<section class="lb-team${squad === own ? " own" : ""}" data-squad="${squad.id}" style="--squad:${colourOf(state, squad)}">
         <h3><b>${squad.name}</b><span>${squad.callsign}</span>${squad === own ? "<em>你的阵营</em>" : ""}</h3>
         ${squad.seats.map((seat, index) => seatRow(state, squad, seat, index)).join("")}
       </section>`).join("")}
@@ -494,7 +507,7 @@ export function createPrepUI(context, { session, menus }) {
       <dl class="lb-sysdata">
         <div><dt>已准备</dt><dd>${people.filter((entry) => entry.ready).length}/${people.length}</dd></div>
         <div><dt>房间人数</dt><dd>${people.length}/${ROOM.maxHumans}</dd></div>
-        <div><dt>武器模型</dt><dd>${weaponFailed ? "失败" : `${data}%`}</dd></div>
+        <div><dt>展示模型</dt><dd>${weaponFailed ? "失败" : `${data}%`}</dd></div>
         <div><dt>主音量</dt><dd>${Math.round(menus.lobby.volume * 100)}%</dd></div>
       </dl>
       <div class="lb-rows">
@@ -579,6 +592,8 @@ export function createPrepUI(context, { session, menus }) {
     if (placing && !state.players[placing]) placing = null;
     root.dataset.role = player.role;
     const own = ownSquad(state);
+    root.dataset.own = own?.id || "";
+    root.style.setProperty("--on-squad", squadInk(own?.id));
     root.style.setProperty("--own", own ? colourOf(state, own) : "var(--ax-paper)");
     renderTop(state, player);
     renderRail(state, player);
@@ -588,12 +603,12 @@ export function createPrepUI(context, { session, menus }) {
     renderMode(state);
   }
 
-  // Progress counts visible kit weapons, including GLB decoding and mounting.
+  // Count a seat once its body and showcase weapon are mounted.
   let data = 0, weaponFailed = false;
   const dataState = () => weaponFailed ? "failed" : data >= 100 ? "ready" : "loading";
   function dataText() {
-    if (weaponFailed) return "武器模型 加载失败";
-    return data >= 100 ? "武器模型 就绪" : `武器模型 ${String(data).padStart(2, "0")}%`;
+    if (weaponFailed) return "展示模型 加载失败";
+    return data >= 100 ? "展示模型 就绪" : `展示模型 ${String(data).padStart(2, "0")}%`;
   }
   function setData(fraction, failed) {
     const next = Math.round(fraction * 100);

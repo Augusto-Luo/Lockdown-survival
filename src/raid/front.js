@@ -22,7 +22,7 @@ import { quitNote } from "../net/sync.js";
 import { forgetPlayerSaves } from "../app/forget-saves.js";
 import { shutterSwap } from "../ui/shutter.js";
 import { createDeployIntro, DEPLOY } from "../ui/deploy-intro.js";
-import { squadColour, squadNumber } from "../ui/squad-colours.js";
+import { squadColour, squadInk, squadNumber } from "../ui/squad-colours.js";
 import { gateDoorCentres } from "../world/campus-level.js";
 
 // A frame reaches the screen before the next piece of the world is built, so the readout on the
@@ -183,18 +183,19 @@ function createFront(context, { loadWorld }) {
     const squad = room.squads.find((entry) => entry.id === seatOf(room, session.me)?.squad) || room.squads[0];
     const crew = squad.seats.map((seat) => (seat.player ? room.players[seat.player]?.name : BOUNTY.archetypes[seat.bot.archetype].name)).filter(Boolean);
     const gates = gateDoorCentres();
+    const identity = { id: squad.id, callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) };
     if (room.settings.mode === "skirmish") {
       // 3v3 对抗: the arena and the ladder; the gates are on the card as the doors that stay shut
       const brief = skirmishBrief(room.settings);
       return {
-        squad: { callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) },
+        squad: identity,
         lines: [brief.intro.head, `${squad.name}小队 · ${crew.join(" / ")}`],
         notes: brief.intro.notes,
         gates,
       };
     }
     return {
-      squad: { callsign: squad.callsign, name: squad.name, colour: squadColour(squad.id) },
+      squad: identity,
       lines: [`3V3 BOUNTY EXTRACTION | ${room.settings.matchMinutes}:00 | SECTOR FOLD`, `${squad.name}小队 · ${crew.join(" / ")}`],
       notes: [`${gates.length} GATES · ${BOUNTY.elites.zones.length} ELITE SITES · ${BOUNTY.elites.keys} KEYS`, "ONE BOUNTY · ONE WAY OUT"],
       gates,
@@ -208,7 +209,7 @@ function createFront(context, { loadWorld }) {
     const squad = ownSquad();
     const colour = squad ? squadColour(squad.id) : "var(--ax-paper)";
     return [
-      { color: colour, big: squad ? squadNumber(squad.id) : "", text: squad ? `${squad.callsign} // ${squad.name}` : "LOBBY" },
+      { color: colour, ink: squadInk(squad?.id), big: squad ? squadNumber(squad.id) : "", text: squad ? `${squad.callsign} // ${squad.name}` : "LOBBY" },
       { kind: "grid", text: "LOBBY // 大厅" },
       { kind: "dither", color: colour },
     ];
@@ -217,7 +218,7 @@ function createFront(context, { loadWorld }) {
     const squad = setup?.own ? BOUNTY.teams.find((team) => team.id === setup.own) : ownSquad();
     const colour = squad ? squadColour(squad.id) : "var(--ax-paper)";
     return [
-      { color: colour, big: squad ? squadNumber(squad.id) : "GO", text: "DEPLOYING // 部署中" },
+      { color: colour, ink: squadInk(squad?.id), big: squad ? squadNumber(squad.id) : "GO", text: "DEPLOYING // 部署中" },
       { kind: "grid", text: "INSERTION · SECTOR FOLD" },
       { kind: "dither", color: colour },
       { color: "var(--ax-paper)", text: squad ? `${squad.callsign} // ${squad.name}` : "3V3" },
