@@ -67,13 +67,10 @@ export class ShapeBuilder {
     this.surfaceValues = [];
     this.skinIndex = [];
     this.skinWeight = [];
-    this.teamMask = [];
-    this.hasTeam = false;
     this.matrix = new Matrix4();
     this.stack = [];
     // Current paint: used by every primitive that is not given its own.
-    // `team` marks vertices whose colour is multiplied by a team colour later.
-    this.ink = { bone: 0, color: 0xffffff, glow: 0, team: 0 };
+    this.ink = { bone: 0, color: 0xffffff, glow: 0 };
   }
 
   // --- paint and transform state --------------------------------------------
@@ -118,11 +115,8 @@ export class ShapeBuilder {
     tmpColor.setHex(style.color);
     this.color.push(tmpColor.r, tmpColor.g, tmpColor.b);
     this.glow.push(style.glow || 0);
-    // (a team mark that is not a light is dyed cloth: an armband, a patch, a painted stripe)
-    const surface = style.glow > 0.5 ? SURFACE.lamp : style.surface || (style.team ? SURFACE.cloth : surfaces.get(style.color)) || PLAIN;
+    const surface = style.glow > 0.5 ? SURFACE.lamp : style.surface || surfaces.get(style.color) || PLAIN;
     this.surfaceValues.push(surface[0], surface[1]);
-    this.teamMask.push(style.team ? 1 : 0);
-    if (style.team) this.hasTeam = true;
     if (this.skinned) {
       this.skinIndex.push(style.bone, 0, 0, 0);
       this.skinWeight.push(1, 0, 0, 0);
@@ -135,7 +129,7 @@ export class ShapeBuilder {
 
   // Flat-shaded triangle wound to face away from `center`. Points are final.
   tri(a, b, c, center, bone, color, glow) {
-    const style = bone === undefined ? this.ink : { bone, color, glow, team: 0 };
+    const style = bone === undefined ? this.ink : { bone, color, glow };
     this.flat(a, b, c, center, style);
   }
 
@@ -161,7 +155,7 @@ export class ShapeBuilder {
   // --- hard primitives --------------------------------------------------------
   // Axis-aligned block; `top` scales the +Y face to taper plates and helmets.
   box(cx, cy, cz, sx, sy, sz, bone, color, glow = 0, top = [1, 1]) {
-    this.block(cx, cy, cz, sx, sy, sz, bone === undefined ? null : { bone, color, glow, team: 0 }, top);
+    this.block(cx, cy, cz, sx, sy, sz, bone === undefined ? null : { bone, color, glow }, top);
   }
 
   // The same block painted with the current ink (plus `over`).
@@ -236,7 +230,7 @@ export class ShapeBuilder {
 
   // Thin limb segment: an n-gon prism between two joints (flat shaded).
   prism(from, to, r0, r1, sides, bone, color, glow = 0) {
-    const style = bone === undefined ? this.ink : { bone, color, glow, team: 0 };
+    const style = bone === undefined ? this.ink : { bone, color, glow };
     va.set(to[0] - from[0], to[1] - from[1], to[2] - from[2]).normalize();
     vb.set(Math.abs(va.y) > 0.9 ? 1 : 0, Math.abs(va.y) > 0.9 ? 0 : 1, 0);
     const u = new Vector3().crossVectors(va, vb).normalize();
@@ -403,35 +397,10 @@ export class ShapeBuilder {
       geometry.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(this.skinIndex), 4));
       geometry.setAttribute("skinWeight", new BufferAttribute(new Float32Array(this.skinWeight), 4));
     }
-    if (this.hasTeam) geometry.userData.teamMask = new Uint8Array(this.teamMask);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return geometry;
   }
-}
-
-// A copy of `base` whose team-marked vertices carry `hex`. Everything but the
-// colour buffer is shared with the base geometry.
-export function tintTeam(base, hex) {
-  const mask = base.userData.teamMask;
-  if (!mask) return base;
-  const geometry = new BufferGeometry();
-  for (const [name, attribute] of Object.entries(base.attributes)) {
-    if (name !== "color") geometry.setAttribute(name, attribute);
-  }
-  const color = base.attributes.color.array.slice();
-  tmpColor.setHex(hex);
-  for (let i = 0; i < mask.length; i++) {
-    if (!mask[i]) continue;
-    color[i * 3] *= tmpColor.r;
-    color[i * 3 + 1] *= tmpColor.g;
-    color[i * 3 + 2] *= tmpColor.b;
-  }
-  geometry.setAttribute("color", new BufferAttribute(color, 3));
-  geometry.boundingBox = base.boundingBox?.clone() || null;
-  geometry.boundingSphere = base.boundingSphere?.clone() || null;
-  Object.assign(geometry.userData, base.userData, { team: hex });
-  return geometry;
 }
 
 // Scale a colour's brightness: darker seams, sun-faded panels.

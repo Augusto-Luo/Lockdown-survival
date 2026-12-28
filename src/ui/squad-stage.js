@@ -182,6 +182,7 @@ export function createSquadStage(onWeapons = () => {}) {
 
   function makeFigure(slot) {
     const holder = new Group();
+    holder.visible = false;
     const [x, z] = SPOTS[slot.team][slot.seat];
     holder.position.set(x, 0, z);
     stages[slot.team].scene.add(holder);
@@ -192,13 +193,28 @@ export function createSquadStage(onWeapons = () => {}) {
     };
   }
 
-  function reportWeapons() {
+  function syncFigures() {
     let ready = 0, failed = false;
     for (const figure of figures.values()) {
       if (figure.failed || figure.lookFailed) failed = true;
-      if (!figure.loadingLook && figure.human.weaponId === figure.weapon) ready++;
+      // Wait for the first gun too, but keep a dressed operator on kit changes.
+      const equipped = figure.human.weaponId === figure.weapon;
+      if (figure.loadingLook || figure.lookFailed) figure.holder.visible = false;
+      else if (equipped || figure.failed) figure.holder.visible = true;
+      if (figure.holder.visible && equipped) ready++;
     }
     onWeapons(ready / Math.max(1, figures.size), failed);
+  }
+
+  function watchLook(figure) {
+    figure.lookFailed = false;
+    const loading = figure.loadingLook = figure.human.lookReady;
+    loading?.then((ok) => {
+      if (figures.get(figure.slot.key) !== figure || figure.loadingLook !== loading) return;
+      figure.loadingLook = null;
+      figure.lookFailed = !ok;
+      syncFigures();
+    });
   }
 
   async function equip(figure, slot, prop) {
@@ -228,7 +244,7 @@ export function createSquadStage(onWeapons = () => {}) {
       figure.failed = true;
       console.warn(`[lobby] ${weapon} unavailable`, error);
     }
-    reportWeapons();
+    syncFigures();
   }
 
   // slots: [{ key, team: 0 | 1, seat: 0..2, style, weapon, color, ready, me, own }]
@@ -248,14 +264,7 @@ export function createSquadStage(onWeapons = () => {}) {
         figure.style = slot.style;
         figure.tint = slot.color;
         figure.actor.archetype = slot.style;
-        figure.lookFailed = false;
-        const loading = figure.loadingLook = figure.human.lookReady;
-        loading?.then((ok) => {
-          if (figures.get(slot.key) !== figure || figure.loadingLook !== loading) return;
-          figure.loadingLook = null;
-          figure.lookFailed = !ok;
-          reportWeapons();
-        });
+        watchLook(figure);
       }
       const pose = portraitPose(slot.team, slot.seat, slot.weapon);
       figure.actor.anim.portraitPose = pose;
@@ -271,7 +280,7 @@ export function createSquadStage(onWeapons = () => {}) {
       figure.holder.removeFromParent();
       figures.delete(key);
     }
-    reportWeapons();
+    syncFigures();
   }
 
   function place(element, x, y, z) {
@@ -376,6 +385,12 @@ export function createSquadStage(onWeapons = () => {}) {
       if (running) return true;
       try {
         if (!renderer) init();
+        // Retry failed seats only on re-entry, never on every room refresh.
+        else for (const figure of figures.values()) {
+          if (!figure.lookFailed) continue;
+          figure.human.reloadLook();
+          watchLook(figure);
+        }
       } catch (error) {
         console.error("[ui] squad stage unavailable", error);
         return false;

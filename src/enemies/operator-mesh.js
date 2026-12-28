@@ -1,31 +1,21 @@
-// Procedural bodies and third-person weapons.
-//
-// Every body is ONE rigid-skinned mesh: each vertex is bound to exactly one
-// bone, and paint, team colour and glow are baked into vertex attributes, so
-// all bodies share a single material and each costs one draw call. Two
-// families are modelled on the same rig (bodies/rig.js):
-//   - operators (bodies/operator-body.js): the human hunters, by class;
-//   - garrison robots (bodies/robot-body.js): the security units, by grade.
+// Procedural garrison meshes and third-person weapons. Squad bodies come
+// exclusively from squad-models.js and use the same skeleton as the robots.
 //
 // Operator coordinates: +X forward, +Y up, +Z anatomical right.
 import { MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Sphere, Vector3 } from "../vendor/three-r180.js";
-import { OPERATOR_SPECS, buildOperator } from "./bodies/operator-body.js";
-import { TEAM_COLORS, isHound } from "./bodies/operator-palette.js";
+import { TEAM_COLORS, SQUAD_ROLES } from "./bodies/operator-palette.js";
 import { ROBOT_SPECS, buildRobot } from "./bodies/robot-body.js";
-import { SURFACE, ShapeBuilder, paintSurface, tintTeam } from "./bodies/shape-builder.js";
+import { SURFACE, ShapeBuilder, paintSurface } from "./bodies/shape-builder.js";
 
 export { BONE_NAMES, FOREARM, REST, SHIN, THIGH, UPPER_ARM } from "./bodies/rig.js";
 export { ShapeBuilder };
 
-// Every look a body can take. `family` picks the builder; `accent` is the
-// colour an operator's team marks take when no team is given (menu figures).
-export const OPERATOR_STYLES = Object.freeze({
-  ...Object.fromEntries(Object.entries(ROBOT_SPECS).map(([id, spec]) => [id, { family: "robot", accent: spec.palette.light, spec }])),
-  ...Object.fromEntries(Object.entries(OPERATOR_SPECS).map(([id, spec]) => [id, { family: "operator", accent: spec.accent, spec }])),
-});
+export const HUNTER_STYLES = Object.freeze(Object.fromEntries(SQUAD_ROLES.map(id => [id, id])));
 
-// The look a hunter bot archetype (BOUNTY.archetypes) wears.
-export const HUNTER_STYLES = Object.freeze({ vanguard: "vanguard", sentinel: "sentinel", vulture: "vulture" });
+export const OPERATOR_STYLES = Object.freeze({
+  ...Object.fromEntries(Object.keys(ROBOT_SPECS).map(id => [id, { family: "robot" }])),
+  ...Object.fromEntries(["warden", "ghost", "quartermaster", ...SQUAD_ROLES].map(id => [id, { family: "operator" }])),
+});
 
 // Team colours by team id. A match may register its own with setTeamColor;
 // any call that takes a team also takes a plain 0xRRGGBB number.
@@ -45,34 +35,17 @@ export function teamColor(team) {
 
 const bodyCache = new Map();
 
-// Geometry for a style, built once and cached. Operators carry team marks
-// (armbands, shoulder patches, helmet stripe, lit markers): `team` is a team id
-// from TEAM_COLORS or a 0xRRGGBB colour and defaults to the style's accent.
-// Within each uniform all tints share every buffer except colour. Robots ignore teams.
-export function buildOperatorGeometry(styleId = "raider", team = null) {
-  const id = OPERATOR_STYLES[styleId] ? styleId : "raider";
-  const style = OPERATOR_STYLES[id];
-  const outfit = style.family === "operator" && isHound(team) ? `${id}:hound` : id;
-  let base = bodyCache.get(outfit);
-  if (!base) {
-    const b = new ShapeBuilder(true);
-    if (style.family === "robot") buildRobot(b, style.spec);
-    else buildOperator(b, style.spec, team);
-    base = b.build();
-    // Fixed culling volume: covers every pose including a body lying on the ground.
-    base.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.9);
-    base.userData.style = id;
-    bodyCache.set(outfit, base);
+export function buildRobotGeometry(id) {
+  if (!ROBOT_SPECS[id]) throw new Error(`Unknown robot grade: ${id}`);
+  if (!bodyCache.has(id)) {
+    const builder = new ShapeBuilder(true);
+    buildRobot(builder, ROBOT_SPECS[id]);
+    const geometry = builder.build();
+    geometry.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.9);
+    geometry.userData.style = id;
+    bodyCache.set(id, geometry);
   }
-  if (!base.userData.teamMask) return base;
-  const hex = teamColor(team) ?? style.accent;
-  const key = `${outfit}|${hex}`;
-  let tinted = bodyCache.get(key);
-  if (!tinted) {
-    tinted = tintTeam(base, hex);
-    bodyCache.set(key, tinted);
-  }
-  return tinted;
+  return bodyCache.get(id);
 }
 
 // Third-person weapon silhouettes in view-model space: grip at the origin,
@@ -167,10 +140,6 @@ export function operatorDepthMaterial() {
   return (skinDepth ||= new MeshDepthMaterial({ depthPacking: RGBADepthPacking }));
 }
 
-// Prewarm both uniforms so a seat change never builds a body mid-match.
-export function prewarmBodies() {
-  for (const [id, style] of Object.entries(OPERATOR_STYLES)) {
-    buildOperatorGeometry(id, "alpha");
-    if (style.family === "operator") buildOperatorGeometry(id, "hounds");
-  }
+export function prewarmRobots() {
+  for (const id of Object.keys(ROBOT_SPECS)) buildRobotGeometry(id);
 }

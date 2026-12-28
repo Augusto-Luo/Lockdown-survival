@@ -68,7 +68,7 @@ export function buildRobot(b, spec) {
   const dark = shade(paint, 0.72);
 
   // --- pelvis ---------------------------------------------------------------
-  b.set({ bone: BONE.pelvis, color: MECH, glow: 0, team: 0 });
+  b.set({ bone: BONE.pelvis, color: MECH, glow: 0 });
   b.rbox(0, 0.895, 0, 0.17, 0.15, 0.25 * k, 0.025);
   b.rbox(0, 0.985, 0, 0.19 * k, 0.04, 0.275 * k, 0.012, { color: JOINT });
   b.rbox(0.088, 0.885, 0, 0.04, 0.16, 0.12 * k, 0.012, { color: paint }, [1, 1.35]);

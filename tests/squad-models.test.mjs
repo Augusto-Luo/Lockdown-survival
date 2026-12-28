@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createOperator, updateHumanShell } from "../src/enemies/human-shells.js";
-import { squadBody, loadSquadMesh } from "../src/enemies/bodies/squad-models.js";
+import { squadBody, loadSquadMesh, preloadSquadBodies } from "../src/enemies/bodies/squad-models.js";
 import { operatorMaterial, TEAM_COLORS } from "../src/enemies/operator-mesh.js";
 import { portraitPose } from "../src/ui/portrait-poses.js";
 import { ARSENAL } from "../src/weapons/arsenal.js";
@@ -44,13 +44,15 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
 
   const actor = (style, team = "hounds") => createOperator({ id: style, style, team });
   assert.equal(squadBody("boss", "alpha"), null);
-  assert.equal(squadBody("warden", null), null);
+  assert.deepEqual(squadBody("warden", null), { squad: "wolves", role: "sentinel" });
   const swapped = actor("vanguard");
   const pending = swapped.lookReady;
   swapped.setStyle("warden", "alpha");
-  assert.equal(swapped.skin.material, operatorMaterial());
+  assert.equal(swapped.body.visible, false);
+  assert.equal(swapped.skin.geometry.attributes.position, undefined);
   assert.equal(await pending, false);
   assert.equal(await swapped.lookReady, true);
+  assert.ok(swapped.body.visible);
   assert.equal(swapped.skin.geometry, (await loadSquadMesh("wolves", "sentinel")).geometry);
 
   for (const [role, wolfStyle, houndStyle] of [
@@ -85,10 +87,24 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
       assert.equal(player.bones.hem.rotation.z, 0);
       assert.equal(bot.weaponId, "m77");
       bot.setStyle(role, null);
+      assert.equal(await bot.lookReady, true);
+      assert.equal(bot.skin.geometry, (await loadSquadMesh("wolves", role)).geometry);
+      bot.setStyle("heavy");
+      assert.ok(bot.body.visible);
       assert.equal(bot.skin.material, operatorMaterial());
       assert.equal(bot.lookReady, null);
     }
   }
+  await preloadSquadBodies();
+  assert.equal(requests.length, 6, "deployment reuses all six lobby models");
+  const pooled = actor("raider");
+  pooled.setStyle("ghost", "alpha");
+  assert.equal(pooled.body.visible, false);
+  const late = pooled.lookReady;
+  pooled.setStyle("heavy");
+  assert.equal(await late, false);
+  assert.equal(pooled.skin.geometry.userData.style, "heavy");
+  assert.ok(pooled.body.visible);
   for (const id of ["lever", "revolver"]) {
     const { geometry, material } = await loadSquadMesh("hounds", id);
     assert.ok(material.map && !geometry.attributes.skinIndex);
@@ -145,7 +161,13 @@ test("Meshy bodies fit independent live rigs and stale loads cannot repaint a Wo
   const warn = t.mock.method(console, "warn", () => {});
   const failed = actor("ghost", "alpha");
   assert.equal(await failed.lookReady, false);
-  assert.equal(failed.skin.material, operatorMaterial());
+  assert.equal(failed.body.visible, false);
+  assert.equal(failed.skin.geometry.attributes.position, undefined);
   assert.equal(warn.mock.callCount(), 1);
-  assert.equal(await actor("ghost", "alpha").lookReady, true);
+  await assert.rejects(preloadSquadBodies(), /offline/);
+  await preloadSquadBodies();
+  failed.reloadLook();
+  assert.equal(await failed.lookReady, true);
+  assert.ok(failed.body.visible && failed.skin.material.map);
+  assert.equal(requests.filter(url => url.includes("/retry/")).length, 12);
 });

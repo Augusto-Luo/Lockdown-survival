@@ -19,6 +19,7 @@ import { createInput } from "../input/input.js";
 import { createPlayer } from "../player/player.js";
 import { createCombat } from "../combat/combat.js";
 import { createWeapon } from "../weapons/weapon.js";
+import { preloadSquadBodies } from "../enemies/bodies/squad-models.js";
 import { createEnemies } from "../enemies/enemies.js";
 import { createHUD } from "../ui/hud.js";
 import { createRaidFlow } from "../raid/raid.js";
@@ -102,7 +103,7 @@ async function startGame() {
   // ---------------------------------------------------------------- the world, on demand
   // Everything a match needs and the entrance does not: the map, its physics and weather, effects,
   // the player, weapons, enemies, the HUD and the match itself. Built once, the first time a match
-  // deploys (src/raid/front.js). Only the guns on the lobby stage may already be in memory.
+  // deploys (src/raid/front.js). The lobby may already have loaded the suits and guns.
   // report(label, 0..1) is awaited between the pieces, so whoever shows it can draw a frame.
   let front = null,
     world = null;
@@ -124,7 +125,7 @@ async function startGame() {
     try {
       await report("接收战区数据", 0.45 * progressOf(files));
       // nav.bin is optional and a gun has a stand-in: the level reports what it cannot do without
-      await Promise.allSettled(files.map((url) => hold(url)));
+      await Promise.all([preloadSquadBodies(), Promise.allSettled(files.map((url) => hold(url)))]);
     } finally {
       stop();
     }

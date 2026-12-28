@@ -4,14 +4,20 @@ import { loadBuffer } from "../../app/preload.js";
 import { GLTFLoader } from "../../vendor/GLTFLoader.js";
 import { PropertyBinding } from "../../vendor/three-r180.js";
 import { BONE_NAMES } from "./rig.js";
-import { isHound, operatorRole, TEAM_COLORS } from "./operator-palette.js";
+import { isHound, operatorRole, SQUAD_ROLES } from "./operator-palette.js";
 
 export function squadBody(style, team) {
   const role = operatorRole(style, team);
   if (!role) return null;
-  if (isHound(team)) return { squad: "hounds", role };
-  if (team === "alpha" || team === TEAM_COLORS.alpha) return { squad: "wolves", role };
-  return null;
+  // Unassigned showcase actors use the Wolf suit, like their first-person arms.
+  return { squad: isHound(team) ? "hounds" : "wolves", role };
+}
+
+// A match may use any seat. Reuse the lobby promises and reject deployment
+// before spawning actors if a required suit could not be decoded.
+export function preloadSquadBodies() {
+  return Promise.all(["wolves", "hounds"].flatMap(squad =>
+    SQUAD_ROLES.map(role => loadSquadMesh(squad, role))));
 }
 
 // The lobby and field share one decoded material per suit. Lift mirror-like

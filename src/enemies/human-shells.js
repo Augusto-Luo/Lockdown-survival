@@ -7,6 +7,7 @@
 import {
   Bone,
   BoxGeometry,
+  BufferGeometry,
   Euler,
   Group,
   Mesh,
@@ -30,11 +31,11 @@ import {
   SHIN,
   THIGH,
   UPPER_ARM,
-  buildOperatorGeometry,
+  buildRobotGeometry,
   buildRifleGeometry,
   operatorDepthMaterial,
   operatorMaterial,
-  prewarmBodies,
+  prewarmRobots,
 } from "./operator-mesh.js";
 
 const LOADOUTS = ["m77", "bully", "wstr", "magnum"];
@@ -124,6 +125,8 @@ function createSkeleton() {
   return { list, root, pelvis, spine, chest, neck, head, arms, legs, hem };
 }
 
+const emptySkin = new BufferGeometry();
+
 function createRigInstance(template) {
   const root = new Group();
   root.name = `human-${template.id}`;
@@ -131,7 +134,7 @@ function createRigInstance(template) {
   body.name = "human-body";
   root.add(body);
   const bones = createSkeleton();
-  const skin = new SkinnedMesh(buildOperatorGeometry(template.style, template.team), operatorMaterial());
+  const skin = new SkinnedMesh(emptySkin, operatorMaterial());
   skin.name = `human-skin-${template.id}`;
   skin.castShadow = true;
   skin.customDepthMaterial = operatorDepthMaterial();
@@ -148,9 +151,8 @@ function createRigInstance(template) {
   return { root, body, bones, skin, rifle };
 }
 
-// The procedural shells also cover a failed or pending squad download.
 export async function loadHumanShells() {
-  prewarmBodies();
+  prewarmRobots();
   return [{ id: "operator", style: "raider" }];
 }
 
@@ -236,28 +238,37 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
   function fitBody() {
     const look = squadBody(human.style, human.team);
     human.lookReady = null;
-    if (!look || typeof document === "undefined") return;
+    // Hide the whole mount, including its weapon, while changing suits.
+    // Pooled robots must never stand in for a hunter, even for one frame.
+    human.body.visible = !look;
+    human.skin.material = operatorMaterial();
+    if (!look) {
+      human.skin.geometry = buildRobotGeometry(OPERATOR_STYLES[human.style]?.family === "robot" ? human.style : "raider");
+      return;
+    }
+    human.skin.geometry = emptySkin;
+    if (typeof document === "undefined") return;
     const { squad, role } = look;
     const pending = loadSquadMesh(squad, role).then(({ geometry, material }) => {
       if (human.lookReady !== pending) return false;
       human.skin.geometry = geometry;
       human.skin.material = material;
+      human.body.visible = true;
       return true;
     }).catch((error) => {
-      console.warn(`[operator] ${squad}/${role} using fallback`, error);
+      if (human.lookReady === pending) console.warn(`[operator] ${squad}/${role} unavailable`, error);
       return false;
     });
     human.lookReady = pending;
   }
+  human.reloadLook = fitBody;
   fitBody();
   // Swap the look without rebuilding the rig. `team` is a team id or a colour
-  // (see buildOperatorGeometry); leave it out to keep the current one.
+  // and defaults to the current team.
   human.setStyle = (style, team = human.team) => {
     if (!style || (human.style === style && human.team === team)) return;
     human.style = style;
     human.team = team;
-    human.skin.geometry = buildOperatorGeometry(style, team);
-    human.skin.material = operatorMaterial();
     fitBody();
   };
   return human;
