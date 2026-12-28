@@ -1,4 +1,5 @@
 import { createInterfaceClips, INTERFACE_CUES } from "./interface-clips.js";
+import { createHandlingClips, HANDLING_STANDS } from "./handling-clips.js";
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
 import { createShotSpace, probeShotSpace } from "./shot-space.js";
@@ -1012,6 +1013,18 @@ function u_(i, e, t) {
       }
     });
   }).catch(error => console.warn("[audio] using synthesized Hound cues", error));
+  // The hands on the gun, behind the UI preload as well.
+  const handling = clips && createHandlingClips(e, H.near, {
+    load: () => clips.ready.then(() => fetch(`${import.meta.env?.BASE_URL || "./"}audio/handling.ogg`)).then((file) => {
+      if (!file.ok) throw new Error(`handling.ogg: ${file.status}`);
+      return file.arrayBuffer();
+    }),
+  });
+  function handle(weapon, cue) {
+    if (!o() || handling?.play(weapon, cue)) return;
+    const stand = HANDLING_STANDS[cue];
+    stand && ze(...stand);
+  }
   // The charge weapon's coil: one loop whose pitch and level follow the charge.
   let coil = null,
     coilAt = 0;
@@ -1026,11 +1039,8 @@ function u_(i, e, t) {
     ((J = Math.min(J, 0.55)),
       Y > 0.3 && (Y = Math.min(1, Y + 0.015)));
   }),
-    ln("weapon:dry", () =>
-      ze("rifle_dry", {
-        gain: 0.9,
-      }),
-    ),
+    ln("weapon:dry", (ev) => handle(ev.weapon, "dry")),
+    ln("weapon:handling", (ev) => handle(ev.weapon, ev.cue)),
     ln("weapon:charge", (ev) => {
       coilAt = e.currentTime;
       if (ev.phase === "end" || ev.phase === "fire" || !(ev.level > 0)) {
@@ -1047,19 +1057,8 @@ function u_(i, e, t) {
       if (te.weapon === "lever" || te.weapon === "revolver") {
         const id = te.weapon + "_" + te.phase;
         if (Go[id]) ze(id, { jitter: .022 });
-        return;
       }
-      te.phase === "magout"
-        ? ze("reload_magout")
-        : te.phase === "magin"
-          ? ze("reload_magin")
-          : te.phase === "bolt"
-            ? ze("reload_bolt")
-            : te.phase === "start" &&
-              ze("jump", {
-                gain: 0.5,
-                pitch: 1.3,
-              });
+      te.phase === "cancel" && handling?.cut();
     }),
     ln("weapon:melee", () =>
       ze("jump", {
@@ -1190,6 +1189,7 @@ function u_(i, e, t) {
         (Y = Math.min(1, Math.max(Y, 0.6) + 0.15)));
     }),
     ln("player:dead", () => {
+      handling?.cut();
       (e.currentTime - _e > 1 &&
         ((_e = e.currentTime),
         ze("death", {

@@ -64,3 +64,41 @@
 ## HOUND 第一人称声音
 
 `public/audio/hound.ogg` 为项目方提供的 `44397758087-1-192.mp4` 中 02:53–02:58 和 11:07–11:20 的枪声、装填与机械声切片，经过剪辑、滤波与淡化。来源视频未纳入仓库，公开发行前需确认录音的使用授权。
+
+## 第一人称枪械操作声
+
+`public/audio/handling.ogg` 由 `scripts/build-handling-sounds.py` 从下列录音剪出并叠加合成。各条目自己的页面均标明 CC0（公有领域贡献），允许使用、修改和再分发，不要求署名；这里仍列出来源备查。所有素材都经过剪辑、变调、滤波、叠层与饱和处理，原始下载不在仓库中。Freesound 的条目使用站点公开的高质量预览文件。
+
+| 素材 | 作者 | 用途（均已改动） |
+| --- | --- | --- |
+| [AR15 Various Sounds](https://freesound.org/s/263513/) | wadaltmon | M77、B33 的弹匣与拉机柄，ZEUS 卸电池 |
+| [AR15 M4 Gun Hardware Magazine Movement Sounds](https://freesound.org/s/393732/) | jackthemurray | M77 全套，B33 弹匣磕碰 |
+| [Assault Rifle AR15 - Airsoft Lancer Tactical LT-15 - Foley and Firing](https://freesound.org/s/689395/) | Joblez | Twin Tap 入匣与拉机柄，M77、B33 的手掌拍击 |
+| [M1911 Pistol .45 - KWC M1911A1 Airsoft Pistol Foley](https://freesound.org/s/689396/) | Joblez | Magnum 套筒与空击 |
+| [.40 Pistol Various Foley](https://freesound.org/s/567612/) | e9118586020 | Bully、Magnum 的弹匣、套筒与晃动 |
+| [Single Action Army (SAA) Various Foley](https://freesound.org/s/567611/) | e9118586020 | 猎犬左轮的手部动作与空击 |
+| [Desert Eagle .50AE slide release](https://freesound.org/s/151070/) | vabadus | Magnum 套筒复位的尾音 |
+| [GUNMech_M1 GARAND HANDLING_MP](https://freesound.org/s/460850/) | MPierluissi | Twin Tap 全套，B33 的松动声 |
+| [GUNRif_M1 GARAND DRY FIRE_MP](https://freesound.org/s/460852/) | MPierluissi | Twin Tap、B33 空击 |
+| [AK47 chambering](https://freesound.org/s/142892/) | ceremonialchapstick | Twin Tap、B33、ZEUS 拉机柄 |
+| [Winchester 1873, cock and dry fire](https://freesound.org/s/218319/) | SpliceSound | 猎犬杠杆枪抬枪与空击 |
+| [Realoding a 30-30 Rifle. OWI](https://freesound.org/s/706980/) | JesterWhoo | 猎犬杠杆枪逐发取弹 |
+| [Mosin Nagant Bolt Action Cycle](https://freesound.org/s/370345/) | Zott820 | Longshot 栓动，B33 拉机柄 |
+| [Hunting Rifle](https://freesound.org/s/701049/) | Kohnn | Longshot 全套 |
+| [Single Barreled Shotgun Loading](https://freesound.org/s/52202/) | sentryx86 | WSTR 开锁、折开、装弹、合膛、空击，ZEUS 入仓 |
+| [EQUIPTact_Leather Revolver Holster Equip_HvD_OwSFX](https://freesound.org/s/767308/) | Hano_van_Dalen | 猎犬左轮、Magnum 枪套 |
+| [Shotgun Reload Sound Effects（5 Shell Reload）](https://opengameart.org/content/shotgun-reload-sound-effects) | zer0_sol | WSTR 弹壳入膛与合膛 |
+| Pistol Cocking 1–3（[1984](https://bigsoundbank.com/pistol-cocking-1-s1984.html)、[1985](https://bigsoundbank.com/pistol-cocking-2-s1985.html)、[1986](https://bigsoundbank.com/pistol-cocking-3-s1986.html)） | Joseph Sardin / BigSoundBank | Bully 枪机 |
+| Gun Loading 1–4（[1988](https://bigsoundbank.com/gun-loading-1-s1988.html)、[1989](https://bigsoundbank.com/gun-loading-2-s1989.html)、[1990](https://bigsoundbank.com/gun-loading-3-s1990.html)、[1991](https://bigsoundbank.com/gun-loading-4-s1991.html)） | Joseph Sardin / BigSoundBank | Bully、Magnum 弹匣 |
+| Pistol Cocking Hammer 1、Disarming Hammer 2（[1992](https://bigsoundbank.com/pistol-cocking-hammer-1-s1992.html)、[1995](https://bigsoundbank.com/pistol-disarming-hammer-2-s1995.html)） | Joseph Sardin / BigSoundBank | 空击、WSTR 开锁 |
+| Empty Firecracker Gun 1–2（[2003](https://bigsoundbank.com/empty-firecracker-gun-1-s2003.html)、[2004](https://bigsoundbank.com/empty-firecracker-gun-2-s2004.html)） | Joseph Sardin / BigSoundBank | Bully 空击 |
+| Bullet Case 7.62mm on Concrete 1、4（[1367](https://bigsoundbank.com/bullet-case-7-62mm-on-concrete-1-s1367.html)、[1370](https://bigsoundbank.com/bullet-case-7-62mm-on-concrete-4-s1370.html)） | Joseph Sardin / BigSoundBank | WSTR 弹壳、左轮弹鼓落地 |
+| Seat Belt In（[1506](https://bigsoundbank.com/seat-belt-in-s1506.html)） | Joseph Sardin / BigSoundBank | ZEUS 卡扣 |
+| Barn Lock (Unlocking / Locking)（[1539](https://bigsoundbank.com/barn-lock-unlocking-s1539.html)、[1540](https://bigsoundbank.com/barn-lock-locking-s1540.html)） | Joseph Sardin / BigSoundBank | ZEUS 全套，B33 金属撞击 |
+| Stapler on Wood（[1580](https://bigsoundbank.com/stapler-on-wood-s1580.html)） | Joseph Sardin / BigSoundBank | Bully 入匣 |
+| Cutter（[0443](https://bigsoundbank.com/cutter-s0443.html)） | Joseph Sardin / BigSoundBank | Bully 薄钢片滑动 |
+| Synthetic Coat Rubbed（[1104](https://bigsoundbank.com/synthetic-coat-rubbed-s1104.html)） | Joseph Sardin / BigSoundBank | 各枪的衣料摩擦 |
+| Wooden Drawer 1 / Opening / Closing（[1267](https://bigsoundbank.com/wooden-drawer-1-s1267.html)、[1499](https://bigsoundbank.com/wooden-drawer-opening-s1499.html)、[1500](https://bigsoundbank.com/wooden-drawer-closing-s1500.html)） | Joseph Sardin / BigSoundBank | WSTR、杠杆枪的木质声 |
+| Flag 1–2（[1787](https://bigsoundbank.com/flag-1-s1787.html)、[1788](https://bigsoundbank.com/flag-2-s1788.html)） | Joseph Sardin / BigSoundBank | 抬枪、收枪的带动声 |
+| Industrial Switch 1–3（[3061](https://bigsoundbank.com/industrial-switch-1-s3061.html)、[3062](https://bigsoundbank.com/industrial-switch-2-s3062.html)、[3063](https://bigsoundbank.com/industrial-switch-3-s3063.html)） | Joseph Sardin / BigSoundBank | ZEUS 入仓、合栓、空击 |
+| Electric Strike 1（[3442](https://bigsoundbank.com/electric-strike-1-s3442.html)） | Joseph Sardin / BigSoundBank | ZEUS 电磁声 |

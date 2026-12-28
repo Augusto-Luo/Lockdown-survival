@@ -16,6 +16,7 @@ import { ARSENAL, buildWeaponModel } from "./arsenal.js";
 import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linearms.js";
 import { createAimReticle } from "./reticle.js";
 import { beginHoundReload, advanceHoundReload, moveAction, muzzleKick, poseHound } from "./hound-action.js";
+import { boltCues, crossedCues, reloadCues } from "./handling-cues.js";
 import { bountyWeapon, weaponShotProfile } from "./damage.js";
 import { N_, Wv } from "./rig.js";
 import {
@@ -858,6 +859,10 @@ async function createWeapon(context) {
     k.t += Me;
     let s = cur(),
       def = s.def;
+    // Sounds of the hands on the gun. Nothing is scheduled ahead: a cue is emitted by the frame
+    // that reaches it, so a reload that stops has no cues left to come.
+    const handling = (cue) => context.events.emit("weapon:handling", { weapon: def.id, cue });
+    const handle = (cues, from, to) => crossedCues(cues, from, to).forEach(handling);
 
     // slot hotkeys
     if (be.pressed)
@@ -865,6 +870,7 @@ async function createWeapon(context) {
         be.pressed("slot" + (i + 1)) && Qe(i);
     if (k.switch) {
       let sw = k.switch;
+      if (!sw.t) handling("holster");
       sw.t += Me * 0.42 / sw.duration;
       if (!sw.swapped && sw.t >= 0.21) {
         cancelAim();
@@ -883,6 +889,8 @@ async function createWeapon(context) {
           (def = s.def),
           (k.boltLocked = s.ammo <= 0),
           (k.cooldown = Math.max(k.cooldown, 0.1)));
+        k.boltT = 9;
+        handling("draw");
       }
       sw.t >= 0.42 && (k.switch = null);
     }
@@ -934,7 +942,11 @@ async function createWeapon(context) {
           s.reserve -= n;
           return n;
         };
-        if (advanceHoundReload(s, reload, Me, reload.stop, take, cue)) {
+        const heard = reload.t / reload.speed;
+        const over = advanceHoundReload(s, reload, Me, reload.stop, take, cue);
+        reload.cues ||= reloadCues(def.id, { ...reload, T: reload.T / reload.speed });
+        if (!reload.closing) handle(reload.cues, heard, reload.t / reload.speed);
+        if (over) {
           k.reload = null;
           k.boltLocked = !s.ammo;
           if (reload.stop && s.ammo) k.buffer = Me + 0.06;
@@ -953,6 +965,8 @@ async function createWeapon(context) {
               !0)
             : !1;
       let broke = timeline.style === "break";
+      if (ce.reloadT == null) handle((Je.cues ||= reloadCues(def.id, Je, timeline)), Je.heard ?? 0, Pt);
+      Je.heard = Pt;
       if (Vt("magout", timeline.magout)) {
         k.bump.v -= 0.25;
         // The barrels drop and the spent cases come out over the hand.
@@ -1105,6 +1119,7 @@ async function createWeapon(context) {
       if (k.boltSound < 0)
         context.events.emit("weapon:reload", { phase: "bolt", weapon: def.id });
     }
+    if (def.boltAction) handle(boltCues(s.ammo), k.boltT, k.boltT + Me);
     k.boltT += Me;
     let cycle = 0;
     if (def.boltAction && k.boltT < 0.62 && s.ammo > 0) {
@@ -1115,6 +1130,7 @@ async function createWeapon(context) {
     k.useT = damp(k.useT, k.useActive ? 1 : 0, 14, Me);
     let Os = e.visible && !we.downed && !!be.ads && !k.useActive && !we.climbing && !k.reload && !k.switch && k.sprintT < 0.35;
     let adsWas = k.adsLin;
+    if (Os ? !adsWas : adsWas >= 1) handling(Os ? "aim" : "lower");
     // Finish lowering the old optic by the midpoint of a fast swap.
     const aimTime = k.switch ? Math.min(def.adsTime, k.switch.duration / 2) : def.adsTime;
     ((k.adsLin = clamp(k.adsLin + (Os ? Me : -Me) / aimTime, 0, 1)),

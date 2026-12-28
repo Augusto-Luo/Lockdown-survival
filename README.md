@@ -54,7 +54,7 @@ macOS 也可以直接双击 `start.command`：首次运行会自动执行 `npm c
 npm run dev        # http://127.0.0.1:5173/
 ```
 
-本地调试用的地址参数：`?lobby=admin`（或 `player`，可加 `&name=代号`）跳过标题页直接进大厅；`?autostart=1` 跳过大厅直接开一局（开场就载入地图）；`?lag=200` 让房间的权威端离本机 200 毫秒（单程），用来体验联网后的大厅手感；`?relay=ws://127.0.0.1:8787` 改用中继上的房间（本机试联机的步骤见“部署到公网前”）；`?show=enemies&eshow=bodies&set=robots`（或 `operators`、`bots`、`all`，另有 `pose=`、`view=`、`spin=1`）打开人物模型陈列；`?mode=skirmish&arena=bunker`（或 `tower`，可加 `&kills=1`、`2`、`3`，每级要几次击杀）配合 `autostart` 或 `lobby` 直接开对抗模式；`?gate=1` 强制出现入场前的“按任意键”门槛页；`?q=high`（或 `low`、`medium`）固定画质档，自动降档时地面倒影会被关掉，验收画面要带上它。入场时间线记在 `window.__entrance`。
+本地调试用的地址参数：`?lobby=admin`（或 `player`，可加 `&name=代号`）跳过标题页直接进大厅；`?autostart=1` 跳过大厅直接开一局（开场就载入地图）；`?lag=200` 让房间的权威端离本机 200 毫秒（单程），用来体验联网后的大厅手感；`?relay=ws://127.0.0.1:8787` 改用中继上的房间（本机试联机的步骤见“部署到公网前”）；`?show=enemies&eshow=bodies&set=robots`（或 `operators`、`bots`、`all`，另有 `pose=`、`view=`、`spin=1`；`strip=reload&weapon=m77` 把一个动作按时间从左到右排开，动作名见 `showcase.js` 的 `SCENARIOS`）打开人物模型陈列；`?mode=skirmish&arena=bunker`（或 `tower`，可加 `&kills=1`、`2`、`3`，每级要几次击杀）配合 `autostart` 或 `lobby` 直接开对抗模式；`?gate=1` 强制出现入场前的“按任意键”门槛页；`?q=high`（或 `low`、`medium`）固定画质档，自动降档时地面倒影会被关掉，验收画面要带上它。入场时间线记在 `window.__entrance`。
 
 ## 操作
 
@@ -314,7 +314,7 @@ Boss 的投掷物不限数量，只对真人玩家扔（bot 读不懂投掷动�
 
 #### 枪声和命中反馈
 
-十把枪各有独立的合成枪声。猎犬双枪的第一人称枪声和机械动作另叠加本地录音切片，未加载或不支持 Vorbis 时使用合成声。玩家开火时，左右墙面的反射按距离和声速估算往返延迟，室内标记或上方顶棚与近墙共同决定空间类型。室内回声密集、收尾快，室外模拟更远的建筑反射，尾声更长。Longshot 的低频冲击和远处回声最突出。快速连发会减弱后续枪声的混响。队友、敌方猎手和守军的枪声先经过方位和距离衰减，再混入较轻的环境回声。
+十把枪各有独立的合成枪声。猎犬双枪的第一人称枪声和机械动作另叠加本地录音切片，未加载或不支持 Vorbis 时使用合成声。换弹、拉栓、抬枪、收枪、举镜和空击另有一套按枪区分的操作声，由公有领域录音剪辑叠成（`public/audio/handling.ogg`），逐个对在第一人称动画的时间点上，动作中断就不再响。玩家开火时，左右墙面的反射按距离和声速估算往返延迟，室内标记或上方顶棚与近墙共同决定空间类型。室内回声密集、收尾快，室外模拟更远的建筑反射，尾声更长。Longshot 的低频冲击和远处回声最突出。快速连发会减弱后续枪声的混响。队友、敌方猎手和守军的枪声先经过方位和距离衰减，再混入较轻的环境回声。
 
 当前校园弹道网格区分混凝土、金属和玻璃。音效库还支持木、水、泥土和橡胶。
 
@@ -465,6 +465,7 @@ WSTR 是中折式双管霰弹枪，只在战场上捡得到，不进装备包。
 | `src/ui/ui-cues.js`、`src/audio/interface-clips.js` | 界面音效：一次操作只出一声的分发器，和从 `interface.ogg` 里切出的片段 |
 | `src/ui/deploy-intro.js` | 出击序列：倒计时、地图、满屏本队颜色、碎裂揭开。每一帧只由时间算出；房间的倒计时由 `net/local-transport.js` 计时（联机时这段代码跑在中继里），到点才发 `launch` |
 | `src/ui/acid.css`、`acid-hud.css`、`shutter.js` | 界面皮肤：变量与大厅、入口（`acid.css`），局内 HUD、背包、菜单和结算（`acid-hud.css`），遮板转场（`shutter.js`）。`ui.css` 与 `marathon.css` 是更早的底层样式 |
+| `src/enemies/tactical-motion.js` | 战术动作层：在 `human-shells.js` 的步态与瞄准之上叠加全身偏移（静止时全部归零）。受力的反应（起步、急停、转向、开火、中弹、落地）用弹簧，有时序的动作（四种换弹、近战、投掷、换枪、拉杠杆）用关键帧；另管支撑手的路线、跪姿与腾空的落脚点 |
 | `src/enemies/bodies/` | 骨架尺寸（`rig.js`）、小队 GLB 加载与缓存（`squad-models.js`）、形体构建器、守军机器人（`robot-body.js`）、陈列场景（`showcase.js`） |
 | `src/world/regions.js`、`region-query.js` | 设定集的大区与地点（由 `tools/map/artbook_build.py` 生成）及坐标查询 |
 | `src/world/campus-level.js` | 官方原图加载、原图支撑查询、出生候选、地堡入口、大厅候选点与分层补给点 |
@@ -475,6 +476,7 @@ WSTR 是中折式双管霰弹枪，只在战场上捡得到，不进装备包。
 | `src/world/campus-weather.js`、`src/campus-weather/` | 遮雨、湿材质、雨丝和积水反射 |
 | `src/player/player.js`、`ladder.js` | 玩家移动、跳跃与二段跳、生命、视角和直梯 |
 | `src/enemies/`、`src/weapons/`、`src/combat/` | 敌人、枪械、投掷物（`weapons/throwables.js`）和交战判定 |
+| `src/weapons/handling-cues.js`、`src/audio/handling-clips.js`、`handling-cuts.js` | 第一人称枪械操作声：每把枪在换弹时钟上的声音点，播放与中断，以及由 `scripts/build-handling-sounds.py` 生成的切片表 |
 | `src/audio/enemy-sounds.js`、`src/audio/enemy-audio.js` | 守军音色、威胁层级、出场和行动声音触发 |
 | `src/audio/` | 混音器（`audio.js`）、配乐声部、场景混合表、出击蓄势循环和启动音（`score.js`）、枪声与空间反射（`gunshots.js`、`shot-space.js`）、敌我音色（`combat-sounds.js`）、猎杀线索的声音（`hunt-sounds.js`）、命中与击杀音效（`impact-sounds.js`、`hit-feedback.js`） |
 | `src/vendor/` | Three.js r180 与 GLTFLoader |
