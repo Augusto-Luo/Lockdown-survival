@@ -19,7 +19,8 @@ import {
 } from "../vendor/three-r180.js";
 
 import { createGripSolver } from "./human-pose.js";
-import { houndRole, loadHoundMesh } from "./bodies/hound-models.js";
+import { operatorRole } from "./bodies/operator-palette.js";
+import { squadBody, loadSquadMesh } from "./bodies/squad-models.js";
 import {
   FOREARM,
   HUNTER_STYLES,
@@ -115,7 +116,7 @@ function createSkeleton() {
     const thigh = add(`thigh.${label}`, pelvis, 0, 0, side * 0.15);
     const shin = add(`shin.${label}`, thigh, 0, -0.43, 0);
     const foot = add(`foot.${label}`, shin, 0, -0.36, 0);
-    legs[label] = { thigh, shin, foot, side };
+    legs[label] = { thigh, shin, foot, side, ankle: new Vector3(), takeoff: new Vector3() };
   }
   // Last joint only affects the imported back panels, clear of the leg IK.
   const hem = add("hem", pelvis, 0, 0.1, 0);
@@ -146,7 +147,7 @@ function createRigInstance(template) {
   return { root, body, bones, skin, rifle };
 }
 
-// The procedural shells also cover a failed or pending Hound download.
+// The procedural shells also cover a failed or pending squad download.
 export async function loadHumanShells() {
   prewarmBodies();
   return [{ id: "operator", style: "raider" }];
@@ -185,6 +186,10 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     turn: 0,
     shot: 0,
     moveW: 0,
+    travel: new Vector3(),
+    strideActive: false,
+    plantTime: 0,
+    firstStep: 0,
     run: 0,
     velF: 0,
     velR: 0,
@@ -221,16 +226,17 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     human.weaponId = weaponId;
   };
   function fitBody() {
-    const role = houndRole(human.style, human.team);
+    const look = squadBody(human.style, human.team);
     human.lookReady = null;
-    if (!role || typeof document === "undefined") return;
-    const pending = loadHoundMesh(role).then(({ geometry, material }) => {
+    if (!look || typeof document === "undefined") return;
+    const { squad, role } = look;
+    const pending = loadSquadMesh(squad, role).then(({ geometry, material }) => {
       if (human.lookReady !== pending) return false;
       human.skin.geometry = geometry;
       human.skin.material = material;
       return true;
     }).catch((error) => {
-      console.warn(`[operator] ${role} using fallback`, error);
+      console.warn(`[operator] ${squad}/${role} using fallback`, error);
       return false;
     });
     human.lookReady = pending;
@@ -318,6 +324,14 @@ export function gaitFoot(out, phase, stanceFraction, stride, lift) {
   return out;
 }
 
+// Ankle marks in metres. Positive step leads with the support foot. Keep
+// them independent of aim so shouldering the gun transfers weight in place.
+const READY_STANCES = {
+  vanguard: { step: 0.175, width: 0.091, shift: -0.036, drop: 0.058 },
+  sentinel: { step: 0.196, width: 0.059, shift: 0.028, drop: 0.054 },
+  vulture: { step: 0.205, width: 0.071, shift: -0.046, drop: 0.063 },
+};
+
 const foot = { along: 0, lift: 0, pitch: 0 };
 const NO_ANIM = Object.freeze({});
 const RELOAD_KEYS = [0, 0.14, 0.3, 0.5, 0.68, 0.76, 0.9, 1];
@@ -338,6 +352,7 @@ function trackEnemyMotion(human, dt, enemy) {
   } else if (!pos) forward = enemy.speed || 0;
   if (pos) (human.lastPos ||= new Vector3()).copy(pos);
   human.lastYaw = yaw;
+  human.travel.set(forward * dt, 0, right * dt);
   human.velF = damp(human.velF, forward, 12, dt);
   human.velR = damp(human.velR, right, 12, dt);
   // Filter network corrections and wraparound before driving the feet.
@@ -345,10 +360,49 @@ function trackEnemyMotion(human, dt, enemy) {
   return human.turn;
 }
 
+// Use measured displacement here. The filtered velocity still drives the
+// torso and gait, but lags behind the moment a boot should stop travelling.
+function trackFootPlant(human, dt, turning, stanceFraction) {
+  if (dt <= 0) return;
+  const walking = human.travel.lengthSq() > (0.08 * dt) ** 2 || turning > 0.12;
+  const { L, R } = human.bones.legs;
+  if (walking && !human.strideActive) {
+    // Phase zero belongs to the firing leg. Start it in swing when going forward.
+    human.firstStep = 0;
+    const distance = human.travel.length();
+    if (distance > 0.08 * dt && human.moveW < 0.45 && L.ankle.y > 0 && R.ankle.y > 0) {
+      human.dirF = human.travel.x / distance;
+      human.dirR = human.travel.z / distance;
+      human.firstStep = Math.abs(human.dirF) >= Math.abs(human.dirR) ?
+        Math.sign(human.dirF) : Math.sign(human.dirR);
+      const support = human.firstStep > 0 ? R : L;
+      support.takeoff.copy(support.ankle);
+      human.phase = stanceFraction - (human.firstStep < 0 ? 0.5 : 0);
+    }
+  } else if (!walking && human.strideActive) {
+    human.firstStep = L.ankle.y >= R.ankle.y ? 1 : -1;
+    for (const leg of [L, R]) {
+      leg.takeoff.copy(leg.ankle);
+      leg.startPitch = leg.pitch;
+      leg.startTurn = leg.turnout;
+    }
+    human.plantTime = 0;
+  }
+  human.strideActive = walking;
+  if (!walking && human.firstStep) {
+    human.plantTime += dt;
+    if (human.plantTime >= 0.36 && human.moveW < 0.0001) human.firstStep = 0;
+  }
+}
+
 export function resetHumanMotion(human, enemy) {
   human.ground = human.crawlPhase = human.turn = human.shot = 0;
   human.aim = 0.42;
   human.recoil = human.crouch = human.peek = human.melee = human.reload = human.reloadW = 0;
+  human.travel.set(0, 0, 0);
+  human.strideActive = false;
+  for (const leg of Object.values(human.bones.legs)) leg.ankle.set(0, 0, 0);
+  human.plantTime = human.firstStep = 0;
   human.dirF = 1;
   human.dirR = 0;
   human.deadT = 0;
@@ -441,7 +495,13 @@ export function updateHumanShell(human, dt, enemy) {
   const stagger = Math.max(human.stagger, anim.stagger || 0);
 
   // --- gait ---------------------------------------------------------------
+  const marks = !anim.portrait && READY_STANCES[operatorRole(human.style, human.team)];
   const stanceFraction = lerp(0.62, 0.4, run);
+  if (marks && !ground) trackFootPlant(human, dt, turning, stanceFraction);
+  else {
+    human.firstStep = 0;
+    human.strideActive = false;
+  }
   const stride = lerp(0.3, 0.62, clamp(speed / 1.8, 0, 1)) + 0.34 * run;
   const cadence = Math.max(speed > 0.08 ? (stanceFraction * speed) / stride : 0, turning * 1.5);
   human.phase = (human.phase + dt * cadence) % 1;
@@ -451,7 +511,13 @@ export function updateHumanShell(human, dt, enemy) {
   const heavy = human.style === "boss" || human.style === "heavy";
   const breath = Math.sin(human.clock * (robot ? 1.1 : 1.7)) * (robot ? 0.45 : 1);
   const rest = (1 - moveW) * (1 - smooth(0.42, 0.9, aim)) * (1 - kneel);
-  const shift = still ? still.shift : rest * Math.sin(human.clock * 0.89) * (robot ? 0.013 : 0.027);
+  const planted = marks ? (1 - moveW) * (1 - kneel) : 0;
+  const uprightWeight = planted * (1 - crouch);
+  const load = smooth(0.42, 1, aim);
+  const bias = marks ? lerp(marks.shift, -0.043, load) : 0;
+  const shift = still ? still.shift : planted * bias + rest * Math.sin(human.clock * 0.89) * (marks ? 0.012 : robot ? 0.013 : 0.027);
+  const hipTurn = -0.2 * planted;
+  const hipTilt = bias * uprightWeight * 0.58;
   const pivot = yawRate * (heavy ? 0.054 : 0.038);
   const transfer = Math.cos(TAU * (phase - stanceFraction / 2)) * moveW;
   const forwardness = human.dirF * moveW;
@@ -461,21 +527,28 @@ export function updateHumanShell(human, dt, enemy) {
 
   // --- pelvis -------------------------------------------------------------
   const bob = moveW * (0.016 + 0.032 * run) * Math.cos(2 * TAU * (phase - stanceFraction / 2));
-  const drop = (still ? 0.023 : 0) + 0.05 * moveW + 0.05 * run + 0.37 * crouch + 0.05 * stagger + 0.03 * Math.max(0, melee);
+  // Leave enough leg reach for a staggered stance even at the top of a breath.
+  const settle = still ? 0.023 : marks ? uprightWeight * (marks.drop + 0.015 * load) : 0;
+  const drop = settle + 0.05 * moveW + 0.05 * run + 0.37 * crouch + 0.05 * stagger + 0.03 * Math.max(0, melee);
   const pelvisPitch = -(0.05 * moveW + 0.2 * run) * human.dirF - 0.16 * crouch - 0.12 * Math.max(0, melee);
   const blade = 0.28 * clamp(aim, 0, 1);
   const twist = Math.sin(TAU * phase) * (0.05 + 0.07 * run) * moveW;
   bones.pelvis.position.set(
-    0.02 * forwardness + 0.12 * Math.max(0, melee) - 0.05 * stagger,
+    -bias * uprightWeight + 0.02 * forwardness + 0.12 * Math.max(0, melee) - 0.05 * stagger,
     human.pelvisY - drop + bob + breath * 0.004,
     0.13 * peek + shift + transfer * (heavy ? 0.044 : 0.029),
   );
   bones.pelvis.rotation.set(
-    0.14 * peek + 0.05 * human.dirR * moveW,
-    -blade * 0.2 + twist - pivot,
+    hipTilt + 0.14 * peek + 0.05 * human.dirR * moveW,
+    hipTurn - blade * 0.2 + twist - pivot,
     pelvisPitch,
   );
-  bones.spine.rotation.set(-0.06 * peek - shift, -blade * 0.25 - twist * 0.6 + pivot * 0.6, -rest * breath * 0.016);
+  // Counter-rotate above the belt so the muzzle still tracks the aim frame.
+  bones.spine.rotation.set(
+    -hipTilt - 0.06 * peek - shift,
+    -hipTurn - blade * 0.25 - twist * 0.6 + pivot * 0.6,
+    -rest * breath * 0.016 - uprightWeight * (0.035 + 0.05 * load),
+  );
 
   // --- torso / head -------------------------------------------------------
   const tyaw = enemy.tyaw || 0;
@@ -543,8 +616,17 @@ export function updateHumanShell(human, dt, enemy) {
   const oz = pose.mount[2] - portrait * 0.092 - REST.chest[2] + 0.04 * carry;
   vMount.set(vChest.x + ox * cosYaw + oz * sinYaw, vChest.y + oy, vChest.z - ox * sinYaw + oz * cosYaw);
   if (still && portrait) {
-    const [x, y, z] = still.grip;
-    vMount.lerp(vTmp.set(x, y + vChest.y - REST.chest[1], z), portrait);
+    if (still.stock) {
+      // Seat the measured butt pad under the firing arm. Rotate the offset
+      // from the pad to the palm before blending back to the aiming pose.
+      vTmp.fromArray(still.stock).applyQuaternion(qChest).add(vChest);
+      qTmp.setFromEuler(mountEuler.set(0, still.yaw, still.pitch));
+      vTmp.add(vTmp2.fromArray(pose.mount).sub(pose.stock).applyQuaternion(qTmp));
+    } else {
+      const [x, y, z] = still.grip;
+      vTmp.set(x, y + vChest.y - REST.chest[1], z);
+    }
+    vMount.lerp(vTmp, portrait);
   }
   if (brace > 0) {
     vMount.lerp(vTmp.set(0.23 + 0.15 * reach, 0.115 + 0.08 * Math.max(0, -pull), 0.39), brace);
@@ -632,27 +714,55 @@ export function updateHumanShell(human, dt, enemy) {
   // --- legs ---------------------------------------------------------------
   qPelvisInv.copy(qPelvis).invert();
   const stance = smooth(0.5, 1, aim) * (1 - moveW);
+  const step = still ? still.step : marks ? marks.step * planted : 0.1 * stance + 0.07 * crouch;
+  const width = still ? still.width : marks ? marks.width * planted : 0.03 * stance + 0.04 * crouch;
   const pivotStep = turning * (1 - smooth(0.05, 0.8, speed));
   for (const label of ["L", "R"]) {
     const leg = bones.legs[label];
     const side = leg.side;
     gaitFoot(foot, phase + (side > 0 ? 0 : 0.5), stanceFraction, stride, liftHeight);
-    // Shooter's stance: support-side foot leads, firing-side foot braces back.
-    const restX = -side * (still ? still.step : 0.1 * stance + 0.07 * crouch) + 0.02;
-    const restZ = side * (REST.hipZ + (still ? still.width : 0.03 * stance + 0.04 * crouch));
+    const restX = 0.02 - side * step;
+    const restZ = side * (REST.hipZ + width);
+    // The forward knee tracks the sights. The trailing knee opens over its toes.
+    const toeAngle = side > 0 ? 0.46 : 0.095;
+    let turnout = planted * toeAngle;
     const stepF = lerp(human.dirF, side * Math.sign(yawRate), pivotStep);
-    const pitch = foot.pitch * moveW * stepF;
+    let pitch = foot.pitch * moveW * stepF;
     const rollLift = Math.max(0, -pitch) * 0.19 + Math.max(0, pitch) * 0.075;
     vTarget.set(
       restX + stepF * foot.along * moveW,
       REST.ankleY + rollLift + foot.lift * moveW + (side > 0 ? 0.34 * kneel * (1 - kneel) : 0),
       restZ + (1 - pivotStep) * human.dirR * foot.along * moveW,
-    ).sub(vPelvis).applyQuaternion(qPelvisInv);
+    );
+    if (human.firstStep && !human.strideActive) {
+      // Finish the airborne step, then bring the other boot back under load.
+      const u = smooth(0, 0.18, human.plantTime - (side === human.firstStep ? 0 : 0.18));
+      vTarget.set(0.02 - side * marks.step, REST.ankleY, side * (REST.hipZ + marks.width));
+      const lift = Math.min(0.058, leg.takeoff.distanceTo(vTarget) * 0.23);
+      vTarget.lerp(leg.takeoff, 1 - u);
+      vTarget.y += lift * 4 * u * (1 - u);
+      pitch = lerp(leg.startPitch, 0, u);
+      turnout = lerp(leg.startTurn, toeAngle, u);
+    } else if (human.firstStep && side !== human.firstStep) {
+      if (dt > 0) leg.takeoff.sub(human.travel);
+      // Let go smoothly if a sprint carries the hip beyond the planted foot.
+      const distance = Math.hypot(leg.takeoff.x, leg.takeoff.z - side * REST.hipZ);
+      const swing = Math.max(smooth(0, 0.055, foot.lift), smooth(0.22, 0.42, distance));
+      if (swing === 1) human.firstStep = 0;
+      vTarget.lerp(leg.takeoff, 1 - swing);
+      vTarget.y += 0.12 * swing * (1 - swing);
+      pitch *= swing;
+      turnout = lerp(toeAngle, turnout, swing);
+    }
+    leg.ankle.copy(vTarget);
+    leg.pitch = pitch;
+    leg.turnout = turnout;
+    vTarget.sub(vPelvis).applyQuaternion(qPelvisInv);
     vTmp.set(0, 0, side * REST.hipZ);
-    vPole.set(1, 0, side * (0.12 + 0.25 * crouch)).applyQuaternion(qPelvisInv);
+    vPole.set(1, 0, side * (0.12 + 0.25 * crouch + turnout)).applyQuaternion(qPelvisInv);
     solveLimb(leg.thigh.quaternion, leg.shin.quaternion, vTmp, vTarget, vPole, THIGH, SHIN, DOWN, DOWN);
     // Keep the sole level with the ground apart from heel-strike / toe-off.
-    footEuler.set(0, 0, pitch);
+    footEuler.set(0, -side * turnout, pitch);
     qFoot.setFromEuler(footEuler);
     qTmp.copy(qPelvis).multiply(leg.thigh.quaternion).multiply(leg.shin.quaternion).invert();
     leg.foot.quaternion.copy(qTmp).multiply(qFoot);

@@ -11,8 +11,8 @@ export function isHound(team) {
 }
 
 const wolf = {
-  gear: 0x202f3b, pouch: 0x354956, pack: 0x304652, roll: 0x5b7378,
-  glove: 0x1a232d, boot: 0x202831, trim: 0xcadddf,
+  gear: 0x151924, pouch: 0x202635, pack: 0x102598, roll: 0x39405b,
+  glove: 0x101116, boot: 0x12141b, trim: 0xf3f5f8,
 };
 const hound = {
   gear: 0x151519, pouch: 0x9c061c, pack: 0x27252d, roll: 0x55081c,
@@ -22,18 +22,12 @@ const hound = {
 // Shades are chosen per role so squads stay recognisable even in silhouette
 // lighting. The team stripes still use the match's configurable colour.
 const uniform = (base, cloth, legs, hard, cloak) => ({ ...base, cloth, legs, hard, cloak });
-const wolves = {
-  warden: uniform(wolf, 0x405a68, 0x263440, 0xb6ccd3, 0x526c79),
-  ghost: uniform(wolf, 0x293a48, 0x202b38, 0x7492a3, 0x48596c),
-  quartermaster: uniform(wolf, 0x627782, 0x343e4a, 0x8da8ad, 0x465a6a),
-  vanguard: uniform(wolf, 0x253544, 0x273540, 0x66849b, 0x3a5467),
-  sentinel: uniform(wolf, 0x354653, 0x293a4d, 0x8ca3b7, 0x516879),
-  vulture: uniform(wolf, 0x334657, 0x1f2d39, 0x91a8b8, 0x617b8a),
-};
+// The view arms and the procedural fallback follow the three Meshy suits.
+const vanguard = uniform(wolf, 0x111d54, 0x10121a, 0x153fff, 0x132990);
+const sentinel = uniform(wolf, 0x161b2b, 0x141622, 0x292e3c, 0x243fbc);
+const vulture = uniform(wolf, 0x101429, 0x16192e, 0xebeef6, 0x172a85);
+const wolves = { vanguard, sentinel, vulture };
 const hounds = {
-  warden: uniform(hound, 0x29252c, 0x211e24, 0xe61029, 0xb20823),
-  ghost: uniform(hound, 0x191922, 0x17171f, 0xb40825, 0x940619),
-  quartermaster: uniform(hound, 0x39343b, 0x24232a, 0xe5e6ea, 0xc3041b),
   vanguard: uniform(hound, 0x29252c, 0x211e24, 0xe61029, 0xb20823),
   sentinel: uniform(hound, 0x39343b, 0x24232a, 0xe5e6ea, 0xc3041b),
   vulture: uniform(hound, 0x191922, 0x17171f, 0xb40825, 0x940619),
@@ -48,7 +42,18 @@ for (const outfit of [...Object.values(wolves), ...Object.values(hounds)]) {
   paintSurface(SURFACE.polymer, outfit.trim);
 }
 
+// Wolf's shield and ammunition carrier distinguish the default player from the Vanguard bot.
+export function operatorRole(style, team) {
+  switch (style) {
+    case "warden": return isHound(team) ? "vanguard" : "sentinel";
+    case "quartermaster": return isHound(team) ? "sentinel" : "vanguard";
+    case "ghost": return "vulture";
+    case "vanguard": case "sentinel": case "vulture": return style;
+    default: return null;
+  }
+}
+
 export function operatorPalette(styleId, team) {
   const outfits = isHound(team) ? hounds : wolves;
-  return outfits[styleId] ?? outfits.warden;
+  return outfits[operatorRole(styleId, team) ?? operatorRole("warden", team)];
 }

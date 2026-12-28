@@ -3,11 +3,11 @@
 // says who stands where with `set()`, and hands over the HTML captions the stage keeps pinned
 // under the figures with `bind()`.
 import {
-  AmbientLight, CanvasTexture, CircleGeometry, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial,
-  PerspectiveCamera, PlaneGeometry, RingGeometry, Scene, Source, Vector3, WebGLRenderer,
+  AmbientLight, CanvasTexture, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial,
+  PerspectiveCamera, PlaneGeometry, Scene, Source, Vector3, WebGLRenderer,
 } from "../vendor/three-r180.js";
 import { createOperator, updateHumanShell } from "../enemies/human-shells.js";
-import { loadHoundMesh } from "../enemies/bodies/hound-models.js";
+import { loadSquadMesh } from "../enemies/bodies/squad-models.js";
 import { portraitPose } from "./portrait-poses.js";
 import { squadColour } from "./squad-colours.js";
 import { ARSENAL, buildWeaponModel } from "../weapons/arsenal.js";
@@ -53,16 +53,16 @@ function portraitMaterial(original) {
 }
 
 // One look for each mode of the room: the light the squads stand in and the floor under them.
-// bounty: a low warm sun from the side, long and golden. skirmish: hard cold light from straight
+// bounty: a side key with cool fill on the blue shells. skirmish: hard cold light from straight
 // above, dark at eye level, the squads' own colours strong at their backs.
 const MOODS = {
-  bounty: { ambient: [0xcbb487, 1.05], key: [0xffdf9e, 3.1], at: [5.2, 2.5, 5.5], rim: 1.5, floor: "dots" },
-  skirmish: { ambient: [0x8f8cd6, 0.8], key: [0xe4e0ff, 4.2], at: [0.4, 8.5, 2.6], rim: 3.4, floor: "rings" },
+  bounty: { ambient: [0xc4d3ff, 1.22], key: [0xf6fbff, 2.5], at: [3.6, 3.8, 6], rim: 1.8, floor: "dots" },
+  skirmish: { ambient: [0x8f8cd6, 0.86], key: [0xe4e0ff, 3.35], at: [0.4, 8.5, 2.6], rim: 2.45, floor: "rings" },
 };
 // The red shell needs a neutral key to keep white details clean in both modes.
 const HOUND_LIGHTS = {
-  bounty: { ambient: [0xd8dce7, 0.9], key: [0xfffafb, 3.2], at: [-3, 4, 6], rim: 4.5 },
-  skirmish: { ambient: [0xb8bdcf, 0.78], key: [0xf3f5ff, 4.3], at: [-1, 8, 3.5], rim: 6 },
+  bounty: { ambient: [0xd8dce7, 0.97], key: [0xfffafb, 2.55], at: [-3, 4, 6], rim: 3.25 },
+  skirmish: { ambient: [0xb8bdcf, 0.84], key: [0xf3f5ff, 3.4], at: [-1, 8, 3.5], rim: 4.3 },
 };
 
 function floorTexture(kind) {
@@ -111,10 +111,10 @@ export function createSquadStage(onWeapons = () => {}) {
   const figures = new Map(); // key -> figure
   const point = new Vector3();
   const stages = [], floors = {};
-  let renderer = null, camera, running = false, frameId = 0, last = 0, time = 0, width = 0, height = 0;
+  let renderer = null, camera, running = false, frameId = 0, last = 0, width = 0, height = 0;
   let inset = 0, shown = { inset: 0, zoom: 1 };
   let plates = new Map(), host = null;
-  // reduced motion: the camera cuts instead of gliding and the "me" mark stays still
+  // reduced motion: the camera cuts instead of gliding
   const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   let pending = null;
   let mood = "bounty", flash = 0;
@@ -184,19 +184,11 @@ export function createSquadStage(onWeapons = () => {}) {
     const holder = new Group();
     const [x, z] = SPOTS[slot.team][slot.seat];
     holder.position.set(x, 0, z);
-    const ring = new Mesh(new RingGeometry(0.4, 0.44, 48), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
-    const disc = new Mesh(new CircleGeometry(0.4, 48), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
-    const mark = new Mesh(new RingGeometry(0.52, 0.535, 48, 1, 0, Math.PI * 1.5), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
-    for (const mesh of [disc, ring, mark]) {
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = 0.004;
-      holder.add(mesh);
-    }
     stages[slot.team].scene.add(holder);
     return {
-      holder, ring, disc, mark, human: null, style: null, weapon: null, request: 0, slot,
+      holder, human: null, style: null, weapon: null, request: 0, slot,
       actor: { alive: true, anim: { portrait: true }, mode: "idle", flare: 0, hp: 100, pos: new Vector3(x, 0, z), yaw: 0, tyaw: 0, tpitch: 0, hyaw: 0, hpitch: 0, archetype: slot.style },
-      salute: 0, phase: slot.team * 1.9 + slot.seat * 2.7,
+      salute: 0,
     };
   }
 
@@ -220,7 +212,7 @@ export function createSquadStage(onWeapons = () => {}) {
     try {
       let model;
       if (prop) {
-        const { geometry, material } = await loadHoundMesh(prop);
+        const { geometry, material } = await loadSquadMesh("hounds", prop);
         // The exported origin is the firing palm, barrel along -Z.
         const fore = prop === "lever" ? [0, 0.039, -0.36] : [0, 0, -0.05];
         const root = new Mesh(geometry, material);
@@ -271,21 +263,14 @@ export function createSquadStage(onWeapons = () => {}) {
           reportWeapons();
         });
       }
-      const pose = portraitPose(slot.team, slot.seat);
+      const pose = portraitPose(slot.team, slot.seat, slot.weapon);
       figure.actor.anim.portraitPose = pose;
       figure.human.group.rotation.y = pose.turn;
       if (figure.weapon !== (pose.prop ?? slot.weapon) || figure.failed) equip(figure, slot, pose.prop);
       if (!pose.prop && slot.ready && !figure.slot.ready && figure.seen) figure.salute = calm.matches ? 0 : 1.1;
       figure.seen = true;
       figure.slot = slot;
-      const colour = new Color(slot.color);
-      stages[slot.team].rim.color.copy(colour);
-      figure.ring.material.color.copy(colour);
-      figure.disc.material.color.copy(colour);
-      figure.mark.material.color.set(slot.me ? 0xffffff : slot.color);
-      figure.ring.material.opacity = slot.ready ? 1 : 0.38;
-      figure.disc.material.opacity = slot.ready ? 0.16 : 0.04;
-      figure.mark.visible = Boolean(slot.me);
+      stages[slot.team].rim.color.set(slot.color);
     }
     for (const [key, figure] of figures) {
       if (seen.has(key)) continue;
@@ -307,7 +292,6 @@ export function createSquadStage(onWeapons = () => {}) {
     frameId = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
-    time += dt;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     if (w !== width || h !== height) {
@@ -344,7 +328,6 @@ export function createSquadStage(onWeapons = () => {}) {
     for (const figure of figures.values()) {
       const { actor, human } = figure;
       if (!human) continue;
-      const t = time + figure.phase;
       const pose = actor.anim.portraitPose;
       figure.salute = Math.max(0, figure.salute - dt);
       actor.mode = figure.salute > 0 ? "engage" : "idle";
@@ -352,7 +335,6 @@ export function createSquadStage(onWeapons = () => {}) {
       actor.hyaw = pose.look;
       actor.hpitch = pose.chin;
       updateHumanShell(human, calm.matches ? 0 : dt, actor);
-      if (figure.mark.visible && !calm.matches) figure.mark.rotation.z = -t * 0.6;
     }
     if (flash > 0) flash = Math.max(0, flash - dt * 2.2);
     lightTowards(calm.matches ? 1 : 1 - Math.exp(-dt * 10));

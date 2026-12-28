@@ -136,3 +136,59 @@ test("a second knock during recovery continues from the current pose", () => {
   tick(60);
   assert.ok(world(bones.head).y < 0.65);
 });
+
+test("squad operators load the forward knee without moving their boots when aiming", () => {
+  for (const team of ["alpha", "hounds"]) {
+    for (const style of ["warden", "ghost", "quartermaster", "vanguard", "sentinel", "vulture"]) {
+      const h = createOperator({ style, team });
+      const enemy = { alive: true, mode: "patrol", pos: new Vector3() };
+      const legs = Object.values(h.bones.legs);
+      const local = bone => h.body.worldToLocal(world(bone));
+      const ankles = [];
+      let readyHeight;
+      for (let frame = 0; frame < 240; frame++) {
+        if (frame === 120) enemy.mode = "engage";
+        updateHumanShell(h, step, enemy);
+        if (!frame) readyHeight = h.bones.pelvis.position.y;
+        for (const [index, leg] of legs.entries()) {
+          const foot = local(leg.foot);
+          const hip = local(leg.thigh), knee = local(leg.shin);
+          if (!frame) ankles.push(foot);
+          assert.ok(Math.abs(foot.y - 0.09) < 1e-5);
+          assert.ok(foot.distanceTo(ankles[index]) < 1e-5, style + " skate");
+          assert.ok(hip.sub(knee).angleTo(knee.sub(foot)) > 0.2, style + " locked knee");
+          assert.ok(h.lastReachError < 0.001);
+        }
+      }
+      const lead = local(h.bones.legs.R.foot), rear = local(h.bones.legs.L.foot);
+      assert.ok(lead.x - rear.x > 0.32 && rear.z - lead.z > 0.4);
+      assert.ok(h.bones.pelvis.position.y < readyHeight - 0.006);
+      assert.ok(h.bones.pelvis.position.x > 0 && h.bones.pelvis.position.z < 0);
+    }
+  }
+});
+
+test("a forward step releases the rear boot first and a stop replants both feet", () => {
+  const { human, bones, enemy, tick } = actor("vanguard");
+  const feet = [bones.legs.L.foot, bones.legs.R.foot];
+  const sample = () => feet.map(b => world(b).add(enemy.pos));
+  const start = sample();
+  for (let frame = 0; frame < 120; frame++) {
+    enemy.pos.z += 1.5 * step;
+    tick();
+    if (frame === 5) {
+      const [swing, support] = sample();
+      assert.ok(swing.y > 0.12);
+      assert.ok(support.distanceTo(start[1]) < 1e-5);
+    }
+  }
+  tick(23);
+  const stop = sample();
+  for (let frame = 0; frame < 80; frame++) {
+    tick();
+    sample().forEach((foot, i) => {
+      assert.ok(stop[i].distanceTo(foot) < 0.001);
+      assert.ok(Math.abs(foot.z - enemy.pos.z - start[i].z) < 0.001);
+    });
+  }
+});

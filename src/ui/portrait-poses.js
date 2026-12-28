@@ -89,6 +89,15 @@ const hound = [
   },
 ];
 
-export function portraitPose(team, seat) {
-  return (team ? hound : wolf)[seat];
+// Two-handed Wolf carries pivot on the butt pad, relative to the chest.
+// Leave the one-handed radio pose and the stockless Magnum on their grips.
+const wolfLongGun = [
+  { ...wolf[0], yaw: 0.95, pitch: 0.28, stock: [0.073, -0.145, 0.255] },
+  wolf[1],
+  { ...wolf[2], yaw: 0.915, pitch: -0.255, stock: [0.105, -0.11, 0.25] },
+];
+
+export function portraitPose(team, seat, weapon) {
+  if (team) return hound[seat];
+  return (weapon === "m77" || weapon === "bully" ? wolfLongGun : wolf)[seat];
 }
