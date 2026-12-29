@@ -43,7 +43,8 @@ import {
   createMesh,
 } from "../core/geometry.js";
 import { Hy, Vy, createNoiseTexture } from "./sky.js";
-import { Gy, Xy, Yy, installSoftShadows } from "./shadows.js";
+import { Gy, Xy, Yy, followSun, installSoftShadows } from "./shadows.js";
+import { createMapLight } from "./map-light.js";
 import { skipDarkLights } from "./dark-lights.js";
 import { renderTargetSize } from "./resolution.js";
 import {
@@ -129,7 +130,8 @@ async function createRenderer(context) {
     u = Hy(c);
   const campus = context.campus === true;
   const sunDirection = campus
-    ? new Vector3(-0.72, 0.225, -0.655).normalize()
+    ? // 24 degrees up: lower, and the buildings' shadows close over nearly all of the ground
+      new Vector3(-0.6758, 0.4067, -0.6148).normalize()
     : SUN_LIGHT.dir;
   if (campus) {
     const skyUniforms = u.material.uniforms;
@@ -143,7 +145,7 @@ async function createRenderer(context) {
   let h = new DirectionalLight(SUN_LIGHT.color, SUN_LIGHT.intensity);
   if (campus) {
     h.color.setHex(0xffd2a1);
-    h.intensity = 3.1;
+    h.intensity = 4.8;
   }
   if (campus)
     context.campusLighting = {
@@ -154,19 +156,27 @@ async function createRenderer(context) {
       horizonAway: u.material.uniforms.uHorAway.value,
     };
   ((h.name = "sun"), (h.castShadow = !0));
-  let f = Gy(
-      h,
-      campus ? new Vector3(-105, -15, -56) : new Vector3(-41, -0.2, -33),
-      campus ? new Vector3(-26, 22, 26) : new Vector3(37, 32, 31),
-      campus ? new Vector3(-142, -16, -95) : new Vector3(-41, -3, -64),
-      campus ? new Vector3(-18, 34, 37) : new Vector3(72, 36, 34),
-      sunDirection,
-    ),
-    p = () =>
-      Math.min(context.quality.shadow || 2048, n.capabilities.maxTextureSize);
-  (h.shadow.mapSize.set(p(), p()),
+  // Campus: the map's own shadows are worked out once (map-light.js); the live map holds what moves,
+  // around the camera, half as tall as it is wide since the sun is low.
+  const mapLight = campus
+    ? createMapLight({ renderer: n, direction: sunDirection, quality: context.quality.name })
+    : null;
+  let p = () =>
+      Math.min(context.quality.shadow || 2048, n.capabilities.maxTextureSize),
+    sizeShadow = () => h.shadow.mapSize.set(p(), campus ? p() / 2 : p());
+  sizeShadow();
+  let f = campus
+    ? followSun(h, sunDirection)
+    : Gy(
+        h,
+        new Vector3(-41, -0.2, -33),
+        new Vector3(37, 32, 31),
+        new Vector3(-41, -3, -64),
+        new Vector3(72, 36, 34),
+        sunDirection,
+      );
+  ((h.shadow.normalBias = 0.02),
     (h.shadow.bias = -12e-5),
-    (h.shadow.normalBias = 0.02),
     (h.shadow.radius = 1),
     (h.shadow.autoUpdate = !0),
     r.add(h, h.target));
@@ -175,6 +185,7 @@ async function createRenderer(context) {
     d = installSoftShadows(f, {
       taps: context.quality.name === "low" ? 10 : 16,
       searchTaps: 8,
+      past: mapLight?.glsl,
     });
   } catch (ie) {
     console.warn("[render] soft shadows unavailable: " + ie);
@@ -396,7 +407,6 @@ async function createRenderer(context) {
     ) {
       S.floorHits = (S.floorHits || 0) + 1;
       let ne = {
-        ultra: "high",
         high: "medium",
         medium: "low",
       }[context.quality.name];
@@ -478,8 +488,10 @@ async function createRenderer(context) {
       // not drawn, so the map from before the descent is kept as it is.
       (!h.shadow.map ||
         (!Se() &&
-          (context.quality.name === "ultra" || e.shot || (T & 1) === 0))) &&
-        (n.shadowMap.needsUpdate = !0),
+          (context.quality.name === "high" || e.shot || (T & 1) === 0))) &&
+        ((n.shadowMap.needsUpdate = !0),
+        mapLight &&
+          (mapLight.watch(h.shadow.map?.texture, f.width, f.height), mapLight.follow(f.move(a)))),
       n.render(r, a),
       E && (A.copyDepth(b), n.setRenderTarget(m)),
       s.depthRange(0, 0.05));
@@ -533,10 +545,10 @@ async function createRenderer(context) {
     context.level &&
       context.level.updateVisibility &&
       context.level.updateVisibility(a, !h.shadow.map);
-    // The sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
+    // Below high the sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
     // themselves are told which frames those are, so they can keep off them.
     let shadowFrame =
-      !Se() && context.quality.name !== "ultra" && !e.shot && (T & 1) === 0;
+      !Se() && context.quality.name !== "high" && !e.shot && (T & 1) === 0;
     // Down in the hall everything that has no environment of its own (bodies, the weapons they
     // carry, crates, doors, effects) is lit by the hall's probe, like the hall's walls and floor,
     // not by the sky over the roof. Both maps are the same size, so no program changes with it.
@@ -593,6 +605,7 @@ async function createRenderer(context) {
       camera: a,
       viewCamera: l,
       sun: h,
+      mapLight,
       sky: u.mesh,
       sunDir: sunDirection.clone(),
       lightPool: x,
@@ -664,6 +677,8 @@ async function createRenderer(context) {
       },
       async onLevelReady() {
         n.shadowMap.needsUpdate = !0;
+        // before the hall's probe below: its shadows are looked up through the live map's place
+        mapLight && mapLight.follow(f.move(a));
         const warmRoots = context.campus ? [
           context.enemies?.debug?.hounds?.[0]?.rig?.group,
           context.enemies?.debug?.gulls?.[0]?.rig?.group,
@@ -705,7 +720,7 @@ async function createRenderer(context) {
         context.quality = ie;
         let F = p();
         h.shadow.mapSize.x !== F &&
-          (h.shadow.mapSize.set(F, F),
+          (sizeShadow(),
           h.shadow.map && (h.shadow.map.dispose(), (h.shadow.map = null)));
         let X = ie.msaa | 0;
         (m.samples !== X && ((m.samples = X), m.dispose()),
@@ -723,9 +738,8 @@ async function createRenderer(context) {
               {
                 low: 1e6,
                 medium: 15e5,
-                high: 23e5,
-                ultra: 37e5,
-              }[context.quality.name] || 23e5;
+                high: 37e5,
+              }[context.quality.name] || 37e5;
           let [me,ee] = renderTargetSize(ie,F,X,ne,S.scale,$);
           (m.setSize(me, ee),
             (b.image.width !== me || b.image.height !== ee) &&

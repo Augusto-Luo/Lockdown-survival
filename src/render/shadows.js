@@ -57,7 +57,8 @@ function Gy(i, e, t, n, s, direction = SUN_LIGHT.dir) {
   );
 }
 
-function installSoftShadows(i, { taps: e = 16, searchTaps: t = 8 } = {}) {
+// `past`: GLSL of the sun past the map itself and of the sky's share (map-light.js).
+function installSoftShadows(i, { taps: e = 16, searchTaps: t = 8, past = null } = {}) {
   let n = ShaderChunk.shadowmap_pars_fragment;
   xf === null && (xf = n);
   let s = xf,
@@ -81,10 +82,8 @@ function installSoftShadows(i, { taps: e = 16, searchTaps: t = 8 } = {}) {
 		float th = float( i ) * 2.39996323 + phi;
 		return r * vec2( cos( th ), sin( th ) );
 	}
-	float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
-		shadowCoord.xyz /= shadowCoord.w;
-		vec3 sc = shadowCoord.xyz;
-		vec3 dx = dFdx( sc ), dy = dFdy( sc );
+	// sc: where in the map; dx, dy: how that changes to the next pixel (taken by the caller, outside any branch)
+	float slSoftShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec3 sc, vec3 dx, vec3 dy ) {
 		bool inFrustum = sc.x >= 0.0 && sc.x <= 1.0 && sc.y >= 0.0 && sc.y <= 1.0;
 		if ( ! ( inFrustum && sc.z <= 1.0 ) ) return 1.0;
 		// receiver plane depth bias: depth gradient of the receiver in shadow-map uv space
@@ -120,21 +119,116 @@ function installSoftShadows(i, { taps: e = 16, searchTaps: t = 8 } = {}) {
 		lit /= float( ${e} );
 		// fade to lit at the very edge of the map so the frustum border never shows
 		vec2 e = min( sc.xy, 1.0 - sc.xy );
-		lit = mix( 1.0, lit, smoothstep( 0.0, 0.02, min( e.x, e.y ) ) );
-		return mix( 1.0, lit, shadowIntensity );
+		return mix( 1.0, lit, smoothstep( 0.0, 0.02, min( e.x, e.y ) ) );
 	}
+	float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+		vec3 sc = shadowCoord.xyz / shadowCoord.w;
+		return mix( 1.0, slSoftShadow( shadowMap, shadowMapSize, shadowBias, shadowRadius, sc, dFdx( sc ), dFdy( sc ) ), shadowIntensity );
+	}
+	#ifdef SL_MAP_LIGHT
+	${past?.sun ?? ""}
+	#endif
 
 	`;
-  return (
-    (ShaderChunk.shadowmap_pars_fragment = s.slice(0, o) + l + s.slice(a)),
-    !0
+  ShaderChunk.shadowmap_pars_fragment = s.slice(0, o) + l + s.slice(a);
+  // outside the chunk's own #ifdef: the weapon in the hand has the sky but no sun
+  if (past) ShaderChunk.shadowmap_pars_fragment += `\n#ifdef SL_MAP_LIGHT\n${past.sky}\n#endif\n`;
+  if (past) sunPastMap();
+  return !0;
+}
+
+// The sun's line of the light loop: the map first, then, where it lets the sun through, what moves.
+// A surface turned away from the sun asks neither.
+var stockLights = null,
+  stockMaps = null;
+function sunPastMap() {
+  // the sky's light: as much of it as reaches the place, and what the sunlit walls around throw back
+  stockMaps ??= ShaderChunk.lights_fragment_maps;
+  ShaderChunk.lights_fragment_maps = `${stockMaps}
+	#if defined( SL_MAP_LIGHT ) && defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse ) && defined( RE_IndirectSpecular )
+	{
+		vec3 slThrown;
+		vec2 slShare = slSkyReach( vViewPosition, nonPerturbedNormal, geometryNormal, geometryViewDir, slThrown );
+		iblIrradiance = iblIrradiance * slShare.x + slThrown;
+		radiance *= slShare.y;
+		clearcoatRadiance *= slShare.y;
+	}
+	#endif
+`;
+  stockLights ??= ShaderChunk.lights_fragment_begin;
+  const line =
+    /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap\[ i \], (directionalLightShadow\.shadowMapSize), directionalLightShadow\.shadowIntensity, (directionalLightShadow\.shadowBias), (directionalLightShadow\.shadowRadius), vDirectionalShadowCoord\[ i \] \) : 1\.0;/;
+  if (!line.test(stockLights)) {
+    console.warn("[render] map light: unexpected Three light chunk layout");
+    return;
+  }
+  ShaderChunk.lights_fragment_begin = stockLights.replace(
+    line,
+    (stock, size, bias, radius) => `
+		#ifdef SL_MAP_LIGHT
+		{
+			vec3 slAt = vDirectionalShadowCoord[ i ].xyz, slX = dFdx( slAt ), slY = dFdy( slAt );
+			if ( receiveShadow && directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0 ) {
+				float slLit = slSunPastMap( slAt, slX, slY );
+				if ( slLit > 0.0 && slAnyMoving( slAt ) ) slLit = min( slLit, slSoftShadow( directionalShadowMap[ i ], ${size}, ${bias}, ${radius}, slAt, slX, slY ) );
+				directLight.color *= slLit;
+				directLight.visible = slLit > 0.0;
+			}
+		}
+		#else
+		${stock}
+		#endif`,
   );
 }
 
 function Xy() {
   xf !== null && (ShaderChunk.shadowmap_pars_fragment = xf);
+  stockLights !== null && (ShaderChunk.lights_fragment_begin = stockLights);
+  stockMaps !== null && (ShaderChunk.lights_fragment_maps = stockMaps);
 }
 
 var Yy = SHADOW_SHADER_MARKER;
 
-export { Gy, installSoftShadows, Xy, Yy, SHADOW_SHADER_MARKER };
+// The live map of what moves: a box around the camera, the greater part of it ahead. It moves in whole
+// texels, so the edges of a shadow do not crawl as one walks. `reach`: metres to either side.
+const LIVE = { reach: 46, ahead: 26, below: 14, above: 30, toward: 150, beyond: 70 };
+function followSun(light, direction) {
+  const sun = direction.clone().normalize(),
+    shadow = light.shadow,
+    box = shadow.camera,
+    tall = LIVE.reach * sun.y + LIVE.above * Math.hypot(sun.x, sun.z);
+  const right = new Vector3(0, 1, 0).cross(sun).normalize(),
+    up = sun.clone().cross(right);
+  box.left = -LIVE.reach;
+  box.right = LIVE.reach;
+  box.bottom = -(LIVE.reach * sun.y + LIVE.below * Math.hypot(sun.x, sun.z));
+  box.top = tall;
+  box.near = 1;
+  box.far = LIVE.toward + LIVE.beyond;
+  box.updateProjectionMatrix();
+  const at = new Vector3(),
+    ahead = new Vector3();
+  const size = { width: box.right - box.left, height: box.top - box.bottom, depth: box.far - box.near };
+  return {
+    ...size,
+    move(camera) {
+      camera.getWorldDirection(ahead).setY(0);
+      if (ahead.lengthSq() > 1e-6) ahead.normalize();
+      at.setFromMatrixPosition(camera.matrixWorld).addScaledVector(ahead, LIVE.ahead);
+      const stepX = size.width / shadow.mapSize.x,
+        stepY = size.height / shadow.mapSize.y;
+      const x = Math.round(at.dot(right) / stepX) * stepX,
+        y = Math.round(at.dot(up) / stepY) * stepY,
+        z = at.dot(sun);
+      at.set(0, 0, 0).addScaledVector(right, x).addScaledVector(up, y).addScaledVector(sun, z);
+      light.target.position.copy(at);
+      light.position.copy(at).addScaledVector(sun, LIVE.toward);
+      light.updateMatrixWorld(true);
+      light.target.updateMatrixWorld(true);
+      shadow.updateMatrices(light);
+      return shadow.matrix;
+    },
+  };
+}
+
+export { Gy, followSun, installSoftShadows, Xy, Yy, SHADOW_SHADER_MARKER };

@@ -5,15 +5,13 @@ import { createWeather } from '../src/campus-weather/weather.js';
 import { createRoomSun } from '../src/campus-weather/room-sun.js';
 import { INTERIOR_ROOMS } from '../src/world/interior-rooms.js';
 
-const direction = new THREE.Vector3(-0.72, 0.225, -0.655);
-
 function setup(t) {
-  const roomSun = createRoomSun({ THREE, renderer: { capabilities: { maxTextureSize: 4096 } }, rooms: INTERIOR_ROOMS, direction });
+  const roomSun = createRoomSun({ THREE, rooms: INTERIOR_ROOMS });
   const weather = createWeather({
     THREE, roomSun, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
     renderer: { shadowMap: { needsUpdate: false } }, shelters: [],
   });
-  t.after(() => { weather.dispose(); roomSun.dispose(); });
+  t.after(() => weather.dispose());
   return { roomSun, weather };
 }
 
@@ -29,19 +27,7 @@ function compiled(weather, set) {
   return { shader, key: material.customProgramCacheKey() };
 }
 
-test("the sun's depth picture holds every corner of every listed room", t => {
-  const { roomSun } = setup(t);
-  for (const room of INTERIOR_ROOMS) {
-    const n = Math.hypot(...room.along), [ax, az] = room.along.map(v => v / n);
-    for (const x of room.x) for (const z of room.z) for (const y of room.y) {
-      const p = new THREE.Vector3(room.at[0] + ax * x - az * z, y, room.at[1] + az * x + ax * z)
-        .applyMatrix4(roomSun.uniforms.cwSunVP.value);
-      assert.ok([p.x, p.y, p.z].every(v => Math.abs(v) < 1), `${room.id} ${p.toArray()}`);
-    }
-  }
-});
-
-test('walls, paints, decals and glass all ask the rooms for the sun; the sealed bunker does not', t => {
+test('walls, paints, decals and glass all ask which room they stand in; the sealed bunker does not', t => {
   const { roomSun, weather } = setup(t);
   for (const set of [
     { name: 'DRY_wall' },
@@ -50,13 +36,13 @@ test('walls, paints, decals and glass all ask the rooms for the sun; the sealed 
     { name: 'GLASS_pane' },
   ]) {
     const { shader, key } = compiled(weather, set);
-    assert.match(shader.fragmentShader, /directLight\.color\*=cwSunIn;/, set.name);
+    assert.match(shader.fragmentShader, /cwRoom\(vCwWorld,normalize\(vCwNormal\)\);/, set.name);
     assert.match(shader.vertexShader, /vCwWorld=/, set.name);
-    assert.equal(shader.uniforms.cwSunMap, roomSun.uniforms.cwSunMap, set.name);
+    assert.equal(shader.uniforms.cwRoomPlan, roomSun.uniforms.cwRoomPlan, set.name);
     assert.match(key, /rooms/, set.name);
   }
   const { shader } = compiled(weather, { name: 'DRY_hall', userData: { hallLight: [0.35, 1, 1, 1] } });
-  assert.doesNotMatch(shader.fragmentShader, /cwSunIn/);
+  assert.doesNotMatch(shader.fragmentShader, /cwRoom\(/);
 });
 
 test("a room's daylight comes in through openings that lie in its own walls and roof", t => {
@@ -66,7 +52,8 @@ test("a room's daylight comes in through openings that lie in its own walls and 
   for (const room of INTERIOR_ROOMS) for (const o of room.daylight?.openings || []) {
     const [axis, end] = sides[o.face], [u, v] = ['x', 'y', 'z'].filter(a => a !== axis);
     count++;
-    assert.ok(Math.abs(o.at - room[axis][end]) < 1.5, `${room.id} ${o.face}`);
+    // the station's hall is six-sided: its box reaches the corners, 2.2 m further out than the windows
+    assert.ok(Math.abs(o.at - room[axis][end]) < 2.5, `${room.id} ${o.face}`);
     for (const [name, [a, b]] of [[u, o.u], [v, o.v]])
       assert.ok(a < b && a >= room[name][0] - 0.1 && b <= room[name][1] + 0.1, `${room.id} ${o.face} ${name}`);
   }

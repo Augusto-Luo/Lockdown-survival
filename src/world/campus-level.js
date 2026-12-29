@@ -6,14 +6,12 @@ import {
   Group,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   Vector3,
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "../vendor/meshopt_decoder.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { castsNoShadowName, isGroundName } from "../campus-weather/material-kinds.js";
-import { sunReach } from "./sun-reach.js";
+import { isGroundName } from "../campus-weather/material-kinds.js";
 import { carveGeometry } from "./map-cuts.js";
 import { LOOT_SPOTS, standAt } from "./loot-spots.js";
 import { createLootCuts } from "./loot-cuts.js";
@@ -520,90 +518,6 @@ export function bakeInstancedScenery(scene) {
   return { trees: baked, meshes: buckets.size };
 }
 
-// The sun's shadow map is redrawn every other frame, and the light's frustum is long enough that
-// nearly every static caster's cell reaches into it: some two hundred draw calls for a depth-only
-// pass. The casters are merged into one geometry per face side, and that mesh casts in their place.
-// It is drawn in the shadow pass alone: its draw range is empty (three.js skips the draw) except
-// between onBeforeShadow and onAfterShadow. Casters whose depth depends on more than their side
-// (alpha-tested, displaced, material arrays) keep their own draw.
-export function buildShadowProxies(root) {
-  const groups = new Map();
-  root.updateMatrixWorld(true);
-  root.traverse((object) => {
-    if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || !object.castShadow) return;
-    const material = object.material,
-      position = object.geometry.attributes.position;
-    if (!position || Array.isArray(material) || object.customDepthMaterial) return;
-    if (!material.visible || material.alphaTest > 0 || material.alphaMap || material.displacementMap)
-      return;
-    const key = `${material.side}|${material.shadowSide}`;
-    let group = groups.get(key);
-    if (!group)
-      groups.set(
-        key,
-        (group = { side: material.side, shadowSide: material.shadowSide, meshes: [], vertices: 0, indices: 0 }),
-      );
-    group.meshes.push(object);
-    group.vertices += position.count;
-    group.indices += object.geometry.index ? object.geometry.index.count : position.count;
-  });
-  const proxies = new Group();
-  proxies.name = "campus-shadow";
-  for (const group of groups.values()) {
-    const positions = new Float32Array(group.vertices * 3),
-      index = new Uint32Array(group.indices);
-    let v = 0,
-      k = 0;
-    for (const mesh of group.meshes) {
-      const source = mesh.geometry.attributes.position,
-        e = mesh.matrixWorld.elements,
-        flip = mesh.matrixWorld.determinant() < 0; // a mirrored mesh: keep its faces outward
-      for (let i = 0, o = v * 3; i < source.count; i++, o += 3) {
-        const x = source.getX(i),
-          y = source.getY(i),
-          z = source.getZ(i);
-        positions[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
-        positions[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-        positions[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
-      }
-      const own = mesh.geometry.index,
-        count = own ? own.count : source.count;
-      for (let i = 0; i + 2 < count; i += 3) {
-        const a = own ? own.getX(i) : i,
-          b = own ? own.getX(i + 1) : i + 1,
-          c = own ? own.getX(i + 2) : i + 2;
-        index[k++] = v + a;
-        index[k++] = v + (flip ? c : b);
-        index[k++] = v + (flip ? b : c);
-      }
-      v += source.count;
-      mesh.castShadow = false;
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new BufferAttribute(positions, 3));
-    geometry.setIndex(new BufferAttribute(k === index.length ? index : index.subarray(0, k), 1));
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    geometry.drawRange.start = Infinity;
-    const material = new MeshBasicMaterial({ side: group.side });
-    material.shadowSide = group.shadowSide;
-    const proxy = new Mesh(geometry, material);
-    proxy.name = `shadow_${group.side}_${group.meshes.length}`;
-    proxy.userData.casters = group.meshes; // the meshes it casts for
-    proxy.castShadow = true;
-    proxy.matrixAutoUpdate = false;
-    proxy.raycast = () => {};
-    proxy.onBeforeShadow = () => {
-      geometry.drawRange.start = 0;
-    };
-    proxy.onAfterShadow = () => {
-      geometry.drawRange.start = Infinity;
-    };
-    proxies.add(proxy);
-  }
-  return proxies;
-}
-
 // The bunker and its shafts were built from the plain kit paints, and nothing told the renderer they
 // are indoors. Two things set them apart from the buildings above ground:
 //  - every building went through the material recipe (tools/map/recipe.py) and carries its panel
@@ -712,15 +626,13 @@ export async function createCampusLevel(context) {
     instanceGroups: 0,
     instances: 0,
     triangles: 0,
-    shadowCasters: 0,
     materials: 0,
     floorCells: query.cellCount,
   };
   const materials = new Set(),
     textures = new Set(),
     geometries = new Set();
-  // The underground stadium (V10) sits below the yard: its roof must shadow the
-  // hall, and the hall must receive, or the low sun lights it through the slab.
+  // The underground stadium (V10) sits below the yard.
   const stadium = mapConfig.undergroundStadium
     ? new Box3(
         new Vector3(...mapConfig.undergroundStadium.min),
@@ -729,15 +641,6 @@ export async function createCampusLevel(context) {
     : null;
   if (stadium && mapConfig.undergroundStadium.probe)
     stadium.probe = mapConfig.undergroundStadium.probe; // where the renderer captures the hall's ambient light
-  const reach = sunReach(mapConfig.undergroundStadium);
-  const shadowBounds = new Box3(
-    new Vector3(...reach.cast.min),
-    new Vector3(...reach.cast.max),
-  );
-  const receiverBounds = new Box3(
-    new Vector3(...reach.receive.min),
-    new Vector3(...reach.receive.max),
-  );
   const meshBounds = new Box3();
   const maxAnisotropy = Math.min(
     4,
@@ -766,17 +669,10 @@ export async function createCampusLevel(context) {
       const mats = Array.isArray(object.material)
         ? object.material
         : [object.material];
-      // Preserve the export's cells and tree instances; shadowing far foliage
-      // would redraw most of the campus without affecting the arena's light.
-      // A batch merged by scripts/diet-map.mjs carries the answer of the batches it was made from.
-      const told = object.userData.sunReach;
-      object.castShadow =
-        (told ? told.cast : meshBounds.intersectsBox(shadowBounds)) &&
-        mats.some((m) => !castsNoShadowName(m.name));
-      object.receiveShadow = told
-        ? told.receive
-        : meshBounds.intersectsBox(receiverBounds);
-      if (object.castShadow) stats.shadowCasters++;
+      // The map's own shadows are drawn once, from the sun, for the whole of it (render/map-light.js):
+      // nothing here is drawn into the live shadow map, and everything is lit through both.
+      object.castShadow = false;
+      object.receiveShadow = true;
       const copies = object.isInstancedMesh ? object.count : 1;
       stats.triangles +=
         ((object.geometry.index?.count ||
@@ -823,16 +719,10 @@ export async function createCampusLevel(context) {
       if (!object.isMesh) return;
       if (object.name.startsWith("playh")) {
         hallMeshes.push(object);
-        if (object.castShadow) stats.shadowCasters--;
-        object.castShadow = false; // the roof slab above shadows all of it
       } else if (!object.name.startsWith("playu")) surfaceMeshes.push(object);
     });
   stats.hallMeshes = hallMeshes.length;
   stats.bunkerFinishes = finishBunker(root, textures, hallFrame, hallAcross);
-  // Outside `root`: nothing that walks the level's meshes (weather materials, visibility) sees them.
-  const shadowProxies = buildShadowProxies(root);
-  context.scene.add(shadowProxies);
-  stats.shadowProxies = shadowProxies.children.length;
   const cutMeshes = [];
   root.traverse((object) => { if (object.isMesh) cutMeshes.push(object); });
   const lootCuts = createLootCuts(cutMeshes, LOOT_SPOTS);
@@ -1088,11 +978,7 @@ export async function createCampusLevel(context) {
     cullArena,
     update() {},
     dispose() {
-      context.scene.remove(root, shadowProxies);
-      for (const proxy of shadowProxies.children) {
-        proxy.geometry.dispose();
-        proxy.material.dispose();
-      }
+      context.scene.remove(root);
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const texture of textures) texture.dispose();

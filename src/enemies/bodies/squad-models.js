@@ -3,6 +3,7 @@
 import { loadBuffer } from "../../app/preload.js";
 import { GLTFLoader } from "../../vendor/GLTFLoader.js";
 import { PropertyBinding } from "../../vendor/three-r180.js";
+import { underMapLight } from "../../render/map-light.js";
 import { loadSquadLevels } from "./squad-detail.js";
 import { BONE_NAMES } from "./rig.js";
 import { isHound, operatorRole, SQUAD_ROLES } from "./operator-palette.js";
@@ -28,7 +29,8 @@ export function preloadSquadBodies() {
 
 // The lobby and field share one decoded material per suit. Lift mirror-like
 // texels after sampling the map, keeping its already matte areas intact.
-function satinFinish(shader) {
+function satinFinish(shader, renderer) {
+  underMapLight(shader, renderer);
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <roughnessmap_fragment>",
     "#include <roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, 0.43 + 0.33 * roughnessFactor);",

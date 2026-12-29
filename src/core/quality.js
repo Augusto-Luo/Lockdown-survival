@@ -1,6 +1,7 @@
 import { QUALITY_PRESETS } from "./config.js";
 
 function chooseQuality(i) {
+  if (i === "ultra") i = "high"; // a tier of its own until 2026-12-29: old links
   if (i && QUALITY_PRESETS[i])
     return {
       ...QUALITY_PRESETS[i],

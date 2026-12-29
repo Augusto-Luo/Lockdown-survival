@@ -16,6 +16,7 @@ import {
 } from "../vendor/three-r180.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 import { loadBuffer } from "../app/preload.js";
+import { underMapLight } from "../render/map-light.js";
 import { WEAPON_ICON_PATHS } from "../ui/weapon-icon-paths.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { itemDef, RARITY } from "./items.js";
@@ -58,7 +59,8 @@ function paint(colour = HOUSE_LIGHT, strength = 1) {
   if (paints.has(key)) return paints.get(key);
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   const light = new Color(colour).multiplyScalar(strength);
-  material.onBeforeCompile = (shader) => {
+  material.onBeforeCompile = (shader, renderer) => {
+    underMapLight(shader, renderer);
     shader.uniforms.kitLight = { value: light };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;\nvarying vec3 vSolid;")

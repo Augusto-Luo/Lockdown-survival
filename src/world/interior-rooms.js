@@ -68,7 +68,7 @@ export const INTERIOR_ROOMS = [
   ...arm("north", 258),
   ...arm("east", 18),
   ...arm("south-west", 138),
-  { id: "station-hall", ...STATION, x: [-14, 13.4], z: [-13.6, 13.6], y: [6.4, 16.9],
+  { id: "station-hall", ...STATION, x: [-14, 13.4], z: [-14.4, 14.4], y: [6.4, 16.9],
     daylight: { fill: 4, openings: [
       { face: "east", at: 12.9, u: [8.1, 15], v: [-3.2, 3.2], gain: 6 },
       { face: "north", at: -12.2, u: [-9.5, -3.6], v: [8.1, 15], gain: 6 },

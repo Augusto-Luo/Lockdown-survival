@@ -24,7 +24,7 @@ var DEFAULT_SETTINGS = {
   fov: PLAYER_DIMENSIONS.fov,
 };
 
-var QUALITY_NAMES = ["low", "medium", "high", "ultra"];
+var QUALITY_NAMES = ["low", "medium", "high"];
 
 function loadSettings() {
   let i = {
@@ -32,6 +32,7 @@ function loadSettings() {
   };
   try {
     let e = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+    if (e?.quality === "ultra") e.quality = "high"; // the tier above high is part of it now
     e &&
       typeof e == "object" &&
       ((e.quality === "auto" || QUALITY_NAMES.includes(e.quality)) &&
@@ -78,7 +79,7 @@ var CONTROLS_NOTES_HTML = `        <p class="panel-note">3v3 对抗：罗盘上�
 
 // The settings form, for as many places as show it (the entrance's panel, the lobby's popover):
 // one state, every copy in step (createMenus: `forms`). `k` keeps the ids of the copies apart.
-const settingsHTML = (k) => `        <div class="row"><label id="${k}l-q">画质</label><div class="seg" role="group" aria-labelledby="${k}l-q">${QUALITY_NAMES.map((U, i) => `<button data-q="${U}" aria-pressed="false">${["低", "中", "高", "极高"][i]}</button>`).join("")}</div></div>
+const settingsHTML = (k) => `        <div class="row"><label id="${k}l-q">画质</label><div class="seg" role="group" aria-labelledby="${k}l-q">${QUALITY_NAMES.map((U, i) => `<button data-q="${U}" aria-pressed="false">${["低", "中", "高"][i]}</button>`).join("")}</div></div>
         <div class="row"><label for="${k}s-sens">鼠标灵敏度</label><div class="slider"><input id="${k}s-sens" type="range" min="0.2" max="3" step="0.05"><output data-o="sens"></output></div></div>
         <div class="row"><label id="${k}l-inv">反转 Y 轴</label><button class="toggle" data-act="invert" aria-labelledby="${k}l-inv" aria-pressed="false"><i></i><span>关闭</span></button></div>
         <div class="row"><label for="${k}s-vol">主音量</label><div class="slider"><input id="${k}s-vol" type="range" min="0" max="100" step="1"><output data-o="vol"></output></div></div>

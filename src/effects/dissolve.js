@@ -27,6 +27,7 @@ import {
   Vector3,
 } from "../vendor/three-r180.js";
 import { createRandom } from "../core/random.js";
+import { underMapLight } from "../render/map-light.js";
 
 export const DISSOLVE = Object.freeze({
   // Seconds from `enemy:killed` to `enemy:dissolve`, when the first block lets go. One that is killed
@@ -149,7 +150,8 @@ void throwShard() {
 function shardMaterial(clock) {
   const material = new MeshStandardMaterial({ roughness: 0.6, metalness: 0.2, transparent: true });
   material.name = "fx_dissolve";
-  material.onBeforeCompile = (shader) => {
+  material.onBeforeCompile = (shader, renderer) => {
+    underMapLight(shader, renderer);
     shader.uniforms.uClock = clock;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>${SHARD_VERTEX}`)

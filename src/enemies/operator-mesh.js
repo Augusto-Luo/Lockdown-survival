@@ -3,6 +3,7 @@
 //
 // Operator coordinates: +X forward, +Y up, +Z anatomical right.
 import { MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Sphere, Vector3 } from "../vendor/three-r180.js";
+import { underMapLight } from "../render/map-light.js";
 import { TEAM_COLORS, SQUAD_ROLES } from "./bodies/operator-palette.js";
 import { ROBOT_SPECS, buildRobot } from "./bodies/robot-body.js";
 import { BOUNTY } from "../match/bounty-config.js";
@@ -117,7 +118,8 @@ export function buildMagazineGeometry(weaponId) {
 
 const BODY_FILL = 0.2; // share of the surface colour a body shows with no light on it
 
-function injectGlow(shader) {
+function injectGlow(shader, renderer) {
+  underMapLight(shader, renderer);
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "#include <common>\nattribute float glow;\nattribute vec2 surface;\nvarying float vGlow;\nvarying vec2 vSurface;")
     .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;\nvSurface = surface;");

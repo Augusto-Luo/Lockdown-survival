@@ -88,19 +88,6 @@ var QUALITY_PRESETS = {
     motionBlur: !0,
     rain: 1,
   },
-  ultra: {
-    name: "ultra",
-    scale: 1,
-    msaa: 4,
-    shadow: 4096,
-    tex: 2048,
-    volSteps: 40,
-    ao: !0,
-    planar: 1,
-    bloom: !0,
-    motionBlur: !0,
-    rain: 1,
-  },
 };
 
 export {

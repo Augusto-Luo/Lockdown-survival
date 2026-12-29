@@ -1,6 +1,7 @@
-// Where the sun's shadow map matters: the yard around the arena, plus the underground hall. A map
-// batch casts a shadow only if its bounding box reaches into `cast`, and is lit through the shadow map
-// only if it reaches into `receive`; everything further out is drawn without either.
+// How the exported map's batches are grouped: by whether their bounding box reaches into `cast` and
+// into `receive`, the yard around the arena plus the underground hall. That was once as far as the
+// sun's shadows went. The game no longer reads it (the whole map casts, src/render/map-light.js); only
+// scripts/diet-map.mjs and scripts/verify-map.mjs do.
 //
 // scripts/diet-map.mjs applies the same test to the batches of the exported model before it merges
 // them, and writes the answer on each merged batch (node extras `sunReach`). A merged batch is larger

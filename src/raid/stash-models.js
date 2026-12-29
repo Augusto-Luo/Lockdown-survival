@@ -10,6 +10,7 @@
 // both coming from the vertices.
 import { BufferAttribute, BufferGeometry, Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from "../vendor/three-r180.js";
 import { panelOf } from "../world/loot-spots.js";
+import { underMapLight } from "../render/map-light.js";
 
 // Linear colours and finishes [roughness, metalness] read off the export's own vertices: `skin` for
 // the part that opens, `trim` for the frame round it.
@@ -41,7 +42,8 @@ let paint = null;
 function material() {
   if (paint) return paint;
   paint = new MeshStandardMaterial({ name: "loot-stash", vertexColors: true, roughness: 1, metalness: 1 });
-  paint.onBeforeCompile = (shader) => {
+  paint.onBeforeCompile = (shader, renderer) => {
+    underMapLight(shader, renderer);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nvarying vec3 vSurface;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface;");

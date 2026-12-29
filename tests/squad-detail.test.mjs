@@ -7,14 +7,14 @@ test("tier thresholds keep high near geometry, upgrade immediately on ADS and re
   const camera = new PerspectiveCamera(70, 16 / 9, .08, 900);
   const target = new Vector3(0, 0, -25);
   for (const [tier, levels] of Object.entries({
-    low: [1, 2, 3], medium: [0, 1, 3], high: [0, 1, 2], ultra: [0, 0, 1],
+    low: [1, 2, 3], medium: [0, 1, 3], high: [0, 1, 2],
   })) {
-    assert.deepEqual([.35, tier === "high" ? .07 : .11, .01].map(h => squadLevel(tier, h)), levels);
+    assert.deepEqual([.35, tier === "high" ? .04 : .11, .01].map(h => squadLevel(tier, h)), levels);
   }
-  assert.equal(squadLevel("high", .095, 0), 0);
-  assert.equal(squadLevel("high", .085, 0), 1);
-  assert.equal(squadLevel("high", .095, 1), 1);
-  assert.equal(squadLevel("high", .037, 1), 1);
+  assert.equal(squadLevel("high", .055, 0), 0);
+  assert.equal(squadLevel("high", .05, 0), 1);
+  assert.equal(squadLevel("high", .055, 1), 1);
+  assert.equal(squadLevel("high", .018, 1), 1);
   assert.equal(squadLevel("high", projectedHeight(camera, target)), 1);
   camera.fov = 28;
   camera.updateProjectionMatrix();

@@ -3,6 +3,52 @@ import { createWeather } from "../campus-weather/weather.js";
 import { createRoomSun } from "../campus-weather/room-sun.js";
 import { isGlassName } from "../campus-weather/material-kinds.js";
 import { INTERIOR_ROOMS } from "./interior-rooms.js";
+import { bakeSkyReach } from "../render/sky-reach.js";
+
+// The folded campus (tools/map/fold.py) stands as walls west and north of the area and leans over it
+// from 22 m up. Taken at its word it would keep the low sun off the whole map, so it throws no shadow.
+const NOT_FOLDED = "vAt.x > -123. && vAt.z > -198. && (vAt.y < 21. || (vAt.x > -80. && vAt.z > -165.))";
+function bakeMapLight(context) {
+  const { boundary, undergroundStadium } = context.level.mapConfig;
+  const points = [];
+  for (const p of boundary) {
+    const [x, z] = Array.isArray(p) ? p : [p.x, p.z];
+    for (const y of [undergroundStadium ? -16 : -2, 46]) points.push(new THREE.Vector3(x, y, z));
+  }
+  const { mapLight, renderer, sun } = context.render,
+    { root } = context.level,
+    blocks = (m) => !m.transparent && m.userData.weatherProfile !== "decal" && !isGlassName(m.name || "");
+  const started = performance.now();
+  const stats = mapLight.bake(root, { points, keeps: NOT_FOLDED, blocks });
+  const xs = points.map((p) => p.x),
+    zs = points.map((p) => p.z);
+  const reach = bakeSkyReach({
+    renderer, root, blocks,
+    keeps: (x, y, z) => x > -123 && z > -198 && (y < 21 || (x > -80 && z > -165)),
+    keepsGLSL: NOT_FOLDED,
+    area: { minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 },
+    sun: context.campusLighting.dir,
+    sunColor: sun.color.toArray().map((c) => c * sun.intensity),
+    isOpen: insideRoom,
+  });
+  mapLight.setSky(reach);
+  return { ...stats, patches: reach.patches, grid: reach.grid.join("x"), ms: Math.round(performance.now() - started) };
+}
+
+// The listed rooms were lit by eye under the whole sky: they keep it.
+function insideRoom(x, y, z) {
+  return INTERIOR_ROOMS.some((room) => {
+    if (y < room.y[0] || y > room.y[1]) return false;
+    const n = Math.hypot(...room.along),
+      ax = room.along[0] / n,
+      az = room.along[1] / n,
+      dx = x - room.at[0],
+      dz = z - room.at[1];
+    const u = dx * ax + dz * az,
+      v = dz * ax - dx * az;
+    return u > room.x[0] && u < room.x[1] && v > room.z[0] && v < room.z[1];
+  });
+}
 
 export async function createCampusWeather(context) {
   const render = context.render;
@@ -15,13 +61,7 @@ export async function createCampusWeather(context) {
   let quality = tier(),
     disposed = false,
     reflections = true;
-  const roomSun = createRoomSun({
-    THREE,
-    renderer: render.renderer,
-    rooms: INTERIOR_ROOMS,
-    direction: context.campusLighting.dir,
-    size: quality === "low" ? [2048, 1024] : [4096, 2048],
-  });
+  const roomSun = createRoomSun({ THREE, rooms: INTERIOR_ROOMS });
   const weather = createWeather({
     THREE,
     renderer: render.renderer,
@@ -34,10 +74,7 @@ export async function createCampusWeather(context) {
     quality,
   });
   const materialStats = weather.applyMaterials(context.level.root);
-  const roomSunStats = roomSun.render(
-    context.level.root,
-    (m) => !m.transparent && m.userData.weatherProfile !== "decal" && !isGlassName(m.name || ""),
-  );
+  const mapLightStats = bakeMapLight(context);
   const removePass = render.addPrePass((renderer, scene, camera, frame) => {
     if (disposed || !reflections) return;
     // The mirror stands on the street, or on the bunker's polished floor while the camera is down there.
@@ -52,7 +89,7 @@ export async function createCampusWeather(context) {
       });
     }
   });
-  console.info("[campus] rain", materialStats, "room sun", roomSunStats);
+  console.info("[campus] rain", materialStats, "map light", mapLightStats);
   return {
     root: null,
     rain: weather,
@@ -97,7 +134,6 @@ export async function createCampusWeather(context) {
       disposed = true;
       removePass?.();
       weather.dispose();
-      roomSun.dispose();
     },
   };
 }

@@ -99,7 +99,7 @@ uniform sampler2D tDepthHalf, tShadow;
 uniform mat4 uShadowMatrix, uCamWorld;
 uniform vec3 uCamPos, uSunRad, uAmb;
 uniform vec2 uTanHalf;
-uniform float uHasShadow, uMaxDist, uSigma, uFarZ, uFarHaze, uFlicker, uBoxDust;
+uniform float uHasShadow, uMapSun, uMaxDist, uSigma, uFarZ, uFarHaze, uFlicker, uBoxDust;
 uniform vec3 uBoxMin, uBoxMax;
 ${SKY_COLOR_GLSL}
 float shape(float h){ return 0.30 + 0.70 * exp(-max(h, 0.0) / 5.5); }
@@ -107,7 +107,9 @@ float hg(float mu, float g){ float g2 = g * g; return (1.0 - g2) / (12.566371 * 
 float sunVis(vec3 p){
   vec4 sc = uShadowMatrix * vec4(p, 1.0);
   if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0 || sc.z < 0.0) return 1.0;
-  float d = dot(texture2D(tShadow, sc.xy), vec4(0.99609375, 0.99609375 / 256.0, 0.99609375 / 65536.0, 1.0 / 16777216.0));
+  // the picture of the whole map (map-light.js) is plain depth, the live shadow map packs it in four bytes
+  vec4 t = texture2D(tShadow, sc.xy);
+  float d = uMapSun > 0.5 ? t.r : dot(t, vec4(0.99609375, 0.99609375 / 256.0, 0.99609375 / 65536.0, 1.0 / 16777216.0));
   return step(sc.z - 0.0006, d);
 }
 void main(){
@@ -529,7 +531,7 @@ ${fe}`,
       },
     }),
     g = {
-      volSunScale: 0.85,
+      volSunScale: 0.6,
       volAmbient: 0.2,
       volSigma: 0.0034,
       volMaxDist: 170,
@@ -703,6 +705,9 @@ ${fe}`,
           value: new Vector2(),
         },
         uHasShadow: {
+          value: 0,
+        },
+        uMapSun: {
           value: 0,
         },
         uMaxDist: {
@@ -1023,9 +1028,7 @@ ${fe}`,
       fe =
         d().name === "test" || d().name === "low"
           ? 8
-          : d().name === "ultra"
-            ? 16
-            : 12;
+          : 12;
     (H.defines.VOL_STEPS !== oe &&
       ((H.defines.VOL_STEPS = oe), (H.needsUpdate = !0)),
       z.defines.AO_TAPS !== fe &&
@@ -1141,10 +1144,14 @@ ${fe}`,
           be.uBoxMax.value.copy(Oe.max),
           (be.uBoxDust.value = g.volInteriorDust))
         : (be.uBoxDust.value = 0);
-      let pt = le.shadow && le.shadow.map ? le.shadow.map.texture : null;
+      let whole = e.render?.mapLight?.ready ? e.render.mapLight : null,
+        pt = whole
+          ? whole.rough
+          : le.shadow && le.shadow.map ? le.shadow.map.texture : null;
       ((be.tShadow.value = pt),
         (be.uHasShadow.value = pt ? 1 : 0),
-        pt && be.uShadowMatrix.value.copy(le.shadow.matrix),
+        (be.uMapSun.value = whole ? 1 : 0),
+        pt && be.uShadowMatrix.value.copy(whole ? whole.matrix : le.shadow.matrix),
         be.uCamWorld.value.copy(fe.matrixWorld),
         be.uCamPos.value.setFromMatrixPosition(fe.matrixWorld),
         be.uTanHalf.value.set(Te, Pe),

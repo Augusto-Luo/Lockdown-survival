@@ -95,7 +95,7 @@ export function createWeather({
   sun,
   sky,
   shelters: initialShelters = [],
-  roomSun = null, // src/campus-weather/room-sun.js: keeps the sun out of rooms beyond its shadow map
+  roomSun = null, // src/campus-weather/room-sun.js: daylight in rooms
   quality = "balanced",
 }) {
   let rainy = true,
@@ -371,13 +371,10 @@ export function createWeather({
         ${assign}`,
       );
   }
-  function sunThroughRooms(fragmentShader) {
+  function lightInRooms(fragmentShader) {
     return fragmentShader.replace(
       "#include <lights_fragment_begin>",
-      `float cwSunIn=cwRoomSun(vCwWorld,normalize(vCwNormal));\n${THREE.ShaderChunk.lights_fragment_begin.replace(
-        "getDirectionalLightInfo( directionalLight, directLight );",
-        "getDirectionalLightInfo( directionalLight, directLight );directLight.color*=cwSunIn;",
-      )}`,
+      "cwRoom(vCwWorld,normalize(vCwNormal));\n#include <lights_fragment_begin>",
     ).replace(
       "#include <lights_fragment_maps>",
       `#include <lights_fragment_maps>
@@ -389,8 +386,8 @@ export function createWeather({
         #endif`,
     );
   }
-  // For surfaces the rain leaves alone (decals, glass): the rooms' sun and nothing else.
-  function patchSunOnly(material) {
+  // For surfaces the rain leaves alone (decals, glass): the rooms' light and nothing else.
+  function patchRoomsOnly(material) {
     if (!roomSun) return;
     const oldCompile = material.onBeforeCompile;
     const oldCache = material.customProgramCacheKey?.bind(material);
@@ -398,7 +395,7 @@ export function createWeather({
       oldCompile?.call(material, shader, renderer);
       Object.assign(shader.uniforms, roomSun.uniforms);
       shader.vertexShader = worldVaryings(shader.vertexShader);
-      shader.fragmentShader = sunThroughRooms(
+      shader.fragmentShader = lightInRooms(
         shader.fragmentShader.replace(
           "#include <common>",
           `#include <common>\nvarying vec3 vCwWorld,vCwNormal;${roomSun.glsl}`,
@@ -433,7 +430,7 @@ export function createWeather({
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -1;
       material.envMapIntensity = 0.55;
-      patchSunOnly(material);
+      patchRoomsOnly(material);
       return;
     }
     if (isLeafName(name)) {
@@ -446,7 +443,7 @@ export function createWeather({
       material.metalness = 0.48;
       material.envMapIntensity = 1.5;
       material.transmission = 0;
-      patchSunOnly(material);
+      patchRoomsOnly(material);
       return;
     }
     material.envMapIntensity = isGround ? 1.5 : 0.75;
@@ -494,7 +491,7 @@ export function createWeather({
         ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight,cwReflectionPlane;" : ""}
         ${noiseGLSL}${sunny ? roomSun.glsl : ""}`,
       );
-      if (sunny) shader.fragmentShader = sunThroughRooms(shader.fragmentShader);
+      if (sunny) shader.fragmentShader = lightInRooms(shader.fragmentShader);
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -519,6 +516,13 @@ export function createWeather({
             : ""
         }
         ${isGround ? "diffuseColor.rgb*=mix(.91,1.08,cwGrain);" : ""}
+        ${
+          hall
+            ? ""
+            : // The map's near-black paint and asphalt are darker than coal, and wet they took no light at
+              // all: sun and shadow were the same black on them. Black things keep a little of their own.
+              `diffuseColor.rgb+=${isGround ? "vec3(.078,.079,.082)" : "vec3(.024,.0248,.0265)"}*exp(-dot(diffuseColor.rgb,vec3(.3333))*22.);`
+        }
         ${
           paintedFacade
             ? `
@@ -584,9 +588,11 @@ export function createWeather({
           float cwValid=step(.001,cwProjected.w)*smoothstep(.005,.05,min(cwEdge.x,cwEdge.y));
           vec2 cwDistort=vec2(cwRipple,-cwRipple*.7)*.65;
           vec2 cwBlur=cwReflectionTexel*${hall ? "1.15" : "mix(1.5,.65,cwPool)"};
-          vec3 cwMirror=(texture2D(cwReflection,cwRuv+cwDistort+vec2(cwBlur.x,0.)).rgb+
-                         texture2D(cwReflection,cwRuv+cwDistort-vec2(cwBlur.x,0.)).rgb+
-                         texture2D(cwReflection,cwRuv+cwDistort+vec2(0.,cwBlur.y)).rgb)*.333333;
+          // a glint of the sun is one texel of the picture and would come out as a block: held down
+          const vec3 cwGlint=vec3(${hall ? "1e3" : "1.3"});
+          vec3 cwMirror=(min(texture2D(cwReflection,cwRuv+cwDistort+vec2(cwBlur.x,0.)).rgb,cwGlint)+
+                         min(texture2D(cwReflection,cwRuv+cwDistort-vec2(cwBlur.x,0.)).rgb,cwGlint)+
+                         min(texture2D(cwReflection,cwRuv+cwDistort+vec2(0.,cwBlur.y)).rgb,cwGlint))*.333333;
           float cwGrazing=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
           ${
             hall
@@ -710,7 +716,7 @@ export function createWeather({
     rainy = rainTarget > 0.005;
     fog.density = rainy ? 0.0041 : 0.0021;
     fog.color.setHex(rainy ? 0x5c707a : 0x8a9ba4);
-    if (sun) sun.intensity = rainy ? 3.1 : 3.7;
+    if (sun) sun.intensity = rainy ? 4.8 : 5.7;
     renderer.shadowMap.needsUpdate = true;
   }
   function setQuality(value) {

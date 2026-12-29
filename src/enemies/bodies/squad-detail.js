@@ -8,8 +8,7 @@ import { loadBuffer } from "../../app/preload.js";
 const ranges = {
   low:    { near: 0.20, mid: 0.08, levels: [1, 2, 3] },
   medium: { near: 0.16, mid: 0.06, levels: [0, 1, 3] },
-  high:   { near: 0.10, mid: 0.04, levels: [0, 1, 2] },
-  ultra:  { near: 0.06, mid: 0,    levels: [0, 0, 1] },
+  high:   { near: 0.06, mid: 0.02, levels: [0, 1, 2] },
 };
 
 export function squadLevel(quality, height, previous) {
