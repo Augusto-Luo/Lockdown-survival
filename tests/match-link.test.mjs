@@ -145,6 +145,50 @@ test("a time core out of a box goes to the guest the host heard first, and every
   assert.deepEqual(g.replayed.filter((event) => event.type === "core:picked").map((event) => event.by), ["player"]);
 });
 
+test("a guest starts its squad's beacon: what comes down hangs over the same ground everywhere, and whoever is taken along is gone from every page", async () => {
+  const { h, g, k, run } = await table({ ...awake, garrison: { ...awake.garrison, patrols: 1 }, hanging: BOUNTY.hanging });
+  run(0.5);
+  const at = v(120, 0, 0); // the hounds' own point
+  h.rules.eliteKilled({ site: "elite-N1", by: null, pos: g.context.player.pos.clone() });
+  run(0.4);
+  g.link.takeCore("core-elite-N1");
+  run(0.4);
+  assert.equal(g.rules.earned("hounds"), true);
+  g.context.player.pos.copy(at);
+  k.context.player.pos.set(300, 0, 200);
+  run(BOUNTY.extraction.operateSeconds + 0.6, undefined, ["g"]);
+  for (const page of [h, g, k]) assert.equal(page.rules.state.beacons.has("hounds"), true, page.me);
+  const drop = (page) => page.roster.members("garrison").map((entry) => entry.id).filter((id) => id.startsWith("drop-1"));
+  for (const page of [h, g, k]) {
+    assert.deepEqual(drop(page), ["drop-1-0", "drop-1-1", "drop-1-2"], page.me);
+    assert.equal(page.link.snapshot().mismatch, false, page.me);
+    if (page !== h) assert.equal(page.body("drop-1-0").remote.owner, "h");
+  }
+  for (const id of drop(h)) h.body(id).damage(99999, h.body(id).pos, null, "body");
+  h.rules.state.beacons.get("hounds").left = 1;
+  run(2);
+  assert.deepEqual([h.rules.statusOf("hounds-1"), g.rules.statusOf("player"), k.rules.statusOf("hounds-1")], ["gone", "gone", "gone"]);
+  const bodies = [h.body("hounds-1"), k.body("hounds-1")];
+  for (const body of bodies) assert.deepEqual([body.active, body.alive, Boolean(body.leaving)], [true, false, true], "on its way up, out of everybody's reach");
+  run(BOUNTY.extraction.lift.seconds);
+  for (const body of bodies) assert.deepEqual([body.active, body.leaving, body.hover], [false, null, 0]);
+  assert.equal(k.rules.statusOf("player"), "up", "the other human of the squad was elsewhere");
+  assert.deepEqual(k.rules.outcome("hounds"), h.rules.outcome("hounds"));
+});
+
+test("a time core put down by a guest lies there for everybody", async () => {
+  const { h, g, k, run } = await table();
+  run(0.3);
+  h.rules.eliteKilled({ site: "elite-N1", by: null, pos: g.context.player.pos.clone() });
+  run(0.4);
+  g.link.takeCore("core-elite-N1");
+  run(0.4);
+  assert.equal(g.rules.coresOf("player").length, 1);
+  g.link.leaveCore("core-elite-N1");
+  run(0.4);
+  assert.deepEqual([h, g, k].map((page) => page.rules.state.cores[0].state), ["ground", "ground", "ground"]);
+});
+
 test("a box is one box for everybody: whose hands are in it, what is left of it, and what somebody puts down", async () => {
   const { h, g, k, run } = await table();
   run(0.2);
@@ -176,8 +220,8 @@ test("the squad that turns up in the middle of a match stands in the same place 
   h.rules.state.injected = 1;
   h.rules.eliteKilled({ site: "elite-N1", by: "alpha-2", pos: v(5) });
   Object.assign(h.rules.state.cores[0], { state: "carried", carrier: "alpha-2", team: "alpha" });
-  Object.assign(h.rules.state.injectors, [{ id: "inject-UG01", pos: h.body("alpha-2").pos.clone(), used: 0 }]);
-  for (let i = 0; i < 60; i++) h.rules.update(0.1, { "alpha-2": { interact: true } });
+  h.rules.state.echoes.push({ id: "echo-1", pos: h.body("alpha-2").pos.clone() });
+  for (let i = 0; i < 75; i++) h.rules.update(0.1, { "alpha-2": { interact: true } });
   net.pump();
   run(1);
   assert.equal(h.rules.state.injected, 2);

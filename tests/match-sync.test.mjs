@@ -95,7 +95,7 @@ test("the digest of a deal changes when anything in it does", () => {
   const sites = () => ({
     lair: { pos: { x: 100, y: -12, z: 0 } },
     elites: [{ id: "elite-N1", pos: { x: 0, y: 0, z: 100 }, title: "matin" }, { id: "elite-W1", pos: { x: 60, y: 0, z: 100 }, title: "tide" }],
-    echoes: [{ id: "echo-1", pos: { x: 5, y: 0, z: 5 } }], injectors: [{ id: "inject-UG01", pos: { x: 9, y: 0, z: 5 } }],
+    echoes: [{ id: "echo-1", pos: { x: 5, y: 0, z: 5 } }],
     extractions: [{ id: "exit-alpha", pos: { x: 0, y: 0, z: -100 } }],
   });
   const ids = ["alpha-1@0,0", "alpha-2@2,1"];
@@ -132,7 +132,6 @@ function table(mirror = false) {
         { id: "elite-W1", zone: "W1", pos: { x: 60, y: 0, z: 100 }, label: "阵列场", title: "tide" },
       ],
       gates: [{ id: "UG01", label: "一号入口", pos: { x: 50, y: 0, z: 0 } }],
-      injectors: [{ id: "inject-UG01", pos: { x: 50, y: 0, z: 20 } }],
       echoes: [{ id: "echo-1", pos: { x: 0, y: 0, z: 50 } }],
       extractions: [
         { id: "exit-alpha", team: "alpha", label: "本队撤离点", pos: { x: 0, y: 0, z: -100 } },
@@ -149,13 +148,12 @@ test("a mirror restored from the referee's snapshot answers as the referee does"
   const host = table(), guest = table(true);
   // A Mini-Boss falls to alpha and its time core is picked up, a post is read, the gate is opening,
   // the Boss is in its second half; bravo loses one hunter and has one down.
-  host.rules.eliteHit({ site: "elite-N1", team: "alpha", amount: 50 });
   host.rules.eliteKilled({ site: "elite-N1", by: "alpha-1", pos: { x: 1, y: 0, z: 99 } });
   host.move("alpha-1", 1, 99);
   host.run(3, { "alpha-1": { interact: true } });
   host.move("alpha-2", 0, 50);
   host.move("alpha-3", 50, 0);
-  host.rules.state.injected = BOUNTY.gate.needs; // the terminals answer
+  host.rules.state.found = BOUNTY.gate.needs; // the terminals answer
   host.run(3, { "alpha-2": { interact: true }, "alpha-3": { interact: true } });
   host.rules.bossBroken({ pos: { x: 100, y: 0, z: 0 } });
   host.run(BOUNTY.boss.chargeSeconds + 1);
@@ -174,8 +172,8 @@ test("a mirror restored from the referee's snapshot answers as the referee does"
   }
   assert.equal(host.rules.coreOf("alpha-1")?.id, "core-elite-N1");
   assert.deepEqual(guest.rules.coreOf("alpha-1"), host.rules.coreOf("alpha-1"));
-  assert.equal(host.rules.halvesOf("alpha"), 3);
-  assert.equal(guest.rules.halvesOf("alpha"), 3);
+  assert.deepEqual([host.rules.earned("alpha"), guest.rules.earned("alpha"), guest.rules.earned("bravo")], [true, true, false]);
+  assert.equal(guest.rules.view("alpha").echoes[0].read, true);
   assert.equal(guest.rules.state.blackout, true, "a page that comes in late is in the dark too");
   assert.equal(guest.rules.state.boss.stage, "dark");
   near(guest.rules.timeLeft(), host.rules.timeLeft(), 0.011);

@@ -27,6 +27,39 @@ function voice(sr, seconds, { f, partials, flutter, attack }, scale = 1, length 
   return out;
 }
 
+// The light a squad leaves in (src/effects/ascent.js): it draws breath for a second, lifts for two, each
+// partial a little higher than it was, and lets go with a crack and a long way up.
+const LIFT = { pull: 1, seconds: 2.8 };
+function* ascend(sr, random) {
+  const out = buffer(sr, 5.4), length = Math.floor(LIFT.seconds * sr), bed = new Float32Array(length);
+  const notes = [98, 147, 196, 294, 392, 588, 880].map((f, i) => ({ f, phase: random() * TAU, gain: 0.34 / (1 + 0.45 * i), wobble: 3.1 + 1.7 * i }));
+  for (let i = 0; i < length; i++) {
+    const t = i / sr, k = t / LIFT.seconds, climb = Math.max(0, (t - LIFT.pull * 0.7) / (LIFT.seconds - LIFT.pull * 0.7));
+    const rise = 0.5 + 0.5 * Math.min(1, t / LIFT.pull) ** 2 + 1 * climb ** 2.3; // it goes up as they do
+    let x = 0;
+    for (const note of notes) {
+      note.phase += (TAU * note.f * rise) / sr;
+      x += Math.sin(note.phase) * note.gain * (0.75 + 0.25 * Math.sin(TAU * note.wobble * (1 + k) * t));
+    }
+    bed[i] = x * Math.min(1, t / 0.5) * (0.35 + 0.65 * k) * Math.min(1, (LIFT.seconds - t) / 0.012);
+    if (i % 12000 === 11999) yield;
+  }
+  mix(out, bed, 0, 0.8, sr);
+  yield;
+  const wind = noise(sr, random, LIFT.seconds, 9, { hp: 200, att: 1.6 });
+  movingFilter(wind, "bp", (k) => 260 + 4200 * k * k, 1.1, sr);
+  yield;
+  mix(out, wind, 0, 1.1, sr);
+  mix(out, sweep(sr, 1.1, 210, 46, 0.12, 0.5, 0.004), 0, 0.9, sr); // the ring goes up
+  mix(out, plate(sr, 0.6, [[310, 0.12, 0.4], [745, 0.08, 0.3], [1490, 0.05, 0.2]], random), 0, 0.4, sr);
+  yield;
+  // gone
+  mix(out, noise(sr, random, 0.3, 0.05, { hp: 700 }), LIFT.seconds, 0.7, sr);
+  mix(out, sweep(sr, 0.9, 130, 34, 0.06, 0.32, 0.002), LIFT.seconds, 1.2, sr);
+  mix(out, noise(sr, random, 2.2, 0.7, { bp: 2600, q: 0.6, att: 0.01 }), LIFT.seconds, 0.3, sr);
+  return fadeOut(saturate(out, 1.3), sr, 0.8);
+}
+
 const fadeOut = (out, sr, seconds) => {
   const n = Math.min(out.length, Math.floor(seconds * sr));
   for (let i = 0; i < n; i++) out[out.length - 1 - i] *= i / n;
@@ -61,14 +94,14 @@ function* bell(sr, random) {
   mix(out, voice(sr, 3.4, VOICES[0], 1.5, 1.3), 0.5, 0.28, sr); // and something winds on
   return fadeOut(saturate(out, 1.15), sr, 0.6);
 }
-// Half a diamond, whole diamonds (three takes, rising).
+// A squad comes to know its way out, and starts it (three takes, rising).
 function facet(sr, random, take) {
   const out = buffer(sr, 1.1);
   mix(out, voice(sr, 0.9, VOICES[0], 3 * [1, 1.122, 1.335][take], 0.35), 0, 0.6, sr);
   mix(out, voice(sr, 0.9, VOICES[0], 4.5 * [1, 1.122, 1.335][take], 0.3), 0.09, 0.45, sr);
   return fadeOut(out, sr, 0.1);
 }
-// All three: the same notes together, opening.
+// Out: the same notes together, opening.
 function* unlock(sr, random) {
   const out = buffer(sr, 3.4);
   for (const [ratio, at, gain] of [[1.5, 0, 0.5], [2.25, 0.1, 0.45], [3, 0.2, 0.42], [3.367, 0.3, 0.38], [4.5, 0.42, 0.34], [6, 0.54, 0.26]]) {
@@ -78,12 +111,25 @@ function* unlock(sr, random) {
   mix(out, sweep(sr, 1, 60, 120, 0.4, 0.4, 0.05), 0, 0.5, sr);
   return fadeOut(out, sr, 0.4);
 }
-// The way out, ticking. Pitch and rate are the player's (hunt-signs.js).
-function beacon(sr, random) {
-  const out = buffer(sr, 0.34);
-  mix(out, voice(sr, 0.3, { f: 988, partials: [[1, 0.06, 0.6], [2, 0.03, 0.25]], flutter: 0, attack: 0.002 }), 0, 1, sr);
-  mix(out, noise(sr, random, 0.02, 0.004, { hp: 3000 }), 0, 0.2, sr);
-  return fadeOut(out, sr, 0.04);
+// A beacon calling down whatever listens: two reeds a fifth apart that bend up into the note, through a
+// horn, and the slap of it coming back off the buildings.
+function* alarm(sr, random) {
+  const length = 1.15, blast = buffer(sr, length), out = buffer(sr, 2.1);
+  let low = 0, high = 0;
+  for (let i = 0; i < blast.length; i++) {
+    const t = i / sr, bend = 1 - 0.22 * Math.exp(-t / 0.07), f = 311 * bend * (1 + 0.004 * Math.sin(TAU * 6 * t));
+    low += f / sr;
+    high += (f * 1.498) / sr;
+    const reed = (phase) => 2 * (phase % 1) - 1;
+    blast[i] = (reed(low) * 0.6 + reed(high) * 0.45 + Math.sin(TAU * low * 0.5) * 0.5) * Math.min(1, t / 0.012) * Math.min(1, (length - t) / 0.16);
+  }
+  yield;
+  filter(blast, "bp", 900, 0.6, sr);
+  saturate(blast, 2.2);
+  yield;
+  for (const [late, much] of [[0, 1], [0.19, 0.24], [0.37, 0.14], [0.61, 0.07]]) mix(out, blast, late, much, sr);
+  mix(out, noise(sr, random, 0.06, 0.01, { hp: 1400 }), 0, 0.3, sr);
+  return fadeOut(out, sr, 0.3);
 }
 // The Boss will not die: everything it has is drawn in, then the hall's power goes with it.
 function* charge(sr, random) {
@@ -244,7 +290,8 @@ export const HUNT_SOUNDS = {
   hunt_bell: { gen: bell, n: 1, sr: SR, peak: 0.75, bus: "music", max: 1, pri: 9 },
   hunt_facet: { gen: facet, n: 3, sr: SR, peak: 0.45, bus: "music", max: 2, pri: 8 },
   hunt_unlock: { gen: unlock, n: 1, sr: SR, peak: 0.6, bus: "music", max: 1, pri: 9 },
-  hunt_beacon: { gen: beacon, n: 1, sr: SR, peak: 0.5, bus: "world", max: 2, pri: 5, ref: 10, roll: 0.6 },
+  hunt_ascend: { gen: ascend, n: 1, sr: SR, peak: 0.9, bus: "world", max: 2, pri: 9, ref: 24, roll: 0.7 },
+  hunt_alarm: { gen: alarm, n: 1, sr: SR, peak: 0.8, bus: "world", max: 3, pri: 8, ref: 26, roll: 0.75 },
   hunt_charge: { gen: charge, n: 1, sr: SR, peak: 0.8, bus: "world", max: 1, pri: 8, ref: 12, roll: 0.7 },
   hunt_dark: { gen: dark, n: 1, sr: SR, peak: 0.85, bus: "near", max: 1, pri: 10 },
   hunt_roar: { gen: roar, n: 2, sr: SR, peak: 0.95, bus: "world", max: 1, pri: 9, ref: 16, roll: 0.7 },

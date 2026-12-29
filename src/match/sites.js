@@ -1,8 +1,8 @@
 // Where one match happens: an insertion point per team, the Mini-Boss strongholds and the echo posts
-// inside the buildings, the injection posts outside the bunker, the Boss lair in the hall and each
-// team's own way out, back up on the surface. Pure selection over positions handed in, so the same
+// inside the buildings, the Boss lair in the hall and each team's own way out, back up on the
+// surface. Pure selection over positions handed in, so the same
 // picker serves the game, the headless arena and the tests.
-import { ECHO_WALLS, INDOOR_ROOMS } from "../world/indoor-spots.js";
+import { ECHO_SPOTS, INDOOR_ROOMS } from "../world/indoor-spots.js";
 import { BOUNTY } from "./bounty-config.js";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -86,15 +86,14 @@ function drawApart(pool, count, apart, rng) {
 }
 
 // starts: [{ id, label, pos, ... }]. candidates: surface positions a squad can stand on ({ pos } or
-// a bare vector). rooms, walls: what the insides of the buildings offer a Mini-Boss squad and an echo
-// post ([{ pos }], a wall with `at` and `out`). hall: positions on the bunker floor ({ pos, room } or
-// a bare vector). gates: [{ id, label, pos }] and shafts: [{ id, door, inside, post }] (every way out
-// of the bunker), passed through; `post` is where the injection post of that entrance stands (its
-// door when it has none of its own).
+// a bare vector). rooms, spots: what the insides of the buildings offer a Mini-Boss squad and an echo
+// post ([{ pos }], a post's with `body`, `at` and `out`: src/world/indoor-spots.js). hall: positions on the bunker floor ({ pos, room } or
+// a bare vector). gates: [{ id, label, pos }] and shafts: [{ id, door, inside }] (every way out of the
+// bunker), passed through.
 // zoneOf(pos) -> zone code, labelOf(pos) -> place name. squadFits(pos) -> room for an elite squad,
 // lairFits(pos) -> room for the Boss squad. own: the team whose recent insertions are `recent`
 // (positions); it is put down somewhere else this time.
-export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, walls = ECHO_WALLS, hall, gates, shafts = [], zoneOf, labelOf = () => "", lairFits = () => true, squadFits = lairFits, rng, config = BOUNTY, own = null, recent = [] }) {
+export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spots = ECHO_SPOTS, hall, gates, shafts = [], zoneOf, labelOf = () => "", lairFits = () => true, squadFits = lairFits, rng, config = BOUNTY, own = null, recent = [] }) {
   const surface = starts.filter((start) => zoneOf(start.pos) !== config.lairZone);
   const vector = (entry) => entry.pos || entry;
   const positions = candidates.map(vector);
@@ -171,25 +170,27 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, wal
     return { id: `exit-${team.id}`, team: team.id, pos: exits[index].pos };
   });
 
-  // The echo posts: on walls inside, off the insertions, the strongholds and the ways out. Of a few
-  // draws, all of them `apart`, the one that leaves the site's ground least far from a post is kept:
-  // spread evenly, and still somewhere else every time. What cannot be had is relaxed a step at a time.
-  const { count, apart: posted, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
+  // The echo posts: inside, off the insertions, the strongholds and the ways out. Of a few draws, all
+  // of them `apart`, the one that leaves the site's ground least far from a post is kept: spread
+  // evenly, and still somewhere else every time. What cannot be had is relaxed a step at a time.
+  const { count: [least, most], apart: posted, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
+  const count = least + Math.min(most - least, Math.floor(rng() * (most - least + 1)));
   const sample = open.filter((_, index) => index % 3 === 0);
   const reach = (set) => sample.reduce((sum, pos) => sum + Math.min(...set.map((post) => flat(post.pos, pos))), 0);
   let posts = [];
   for (let scale = 1; posts.length < count && scale > 0.2; scale *= 0.85) {
-    const free = walls.filter(({ pos }) => clearOf(chosen, pos, offStart * scale) && clearOf(elites, pos, offElites * scale) &&
-      clearOf(extractions, pos, offExits * scale) && doors.every((door) => flat(door, pos) >= 12 * scale));
-    let least = Infinity;
+    const free = spots.filter(({ pos }) => clearOf(chosen, pos, offStart * scale) && clearOf(elites, pos, offElites * scale) &&
+      clearOf(extractions, pos, offExits * scale));
+    let nearest = Infinity;
     for (let draw = 0; draw < 5; draw++) {
       const set = drawApart(free, count, posted * scale, rng);
       if (set.length < count) continue;
       const cost = reach(set);
-      if (cost < least) { posts = set; least = cost; }
+      if (cost < nearest) { posts = set; nearest = cost; }
     }
   }
-  const echoes = posts.map((wall, index) => ({ id: `echo-${index + 1}`, pos: wall.pos, at: wall.at, out: wall.out, coat: wall.coat }));
+  if (posts.length < least) throw new Error("sites: too few places for the echo posts");
+  const echoes = posts.map(({ zone, ...spot }, index) => ({ id: `echo-${index + 1}`, ...spot }));
 
   // Where the last Mini-Boss may turn up later: every room clear of the posts, the ways out, the run
   // home and the strongholds held from the start. The rules pick one when it is time.
@@ -200,8 +201,7 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, wal
       .map(({ pos }) => site(pos, opening));
     if (spots.length >= 6) late = { id: `elite-${opening + 1}`, title: titles[opening].id, spots };
   }
-  const injectors = shafts.map((shaft) => ({ id: `inject-${shaft.id}`, pos: shaft.post || shaft.door }));
 
   return { teams, elites, late, lair, gates: gates.map((gate) => ({ ...gate })), shafts: shafts.map((shaft) => ({ ...shaft })), extractions,
-    echoes, injectors };
+    echoes };
 }

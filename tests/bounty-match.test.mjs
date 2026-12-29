@@ -13,13 +13,13 @@ test("eight seeded hunts run the whole chain and end inside the shared clock", a
     const result = await simulate(seed);
     if (seed === 1) assert.deepEqual(await simulate(seed), result, "a replay must reproduce the entire event timeline");
     const { log, over, time } = result, at = type => Math.round(log.find(e => e.type === type)?.time ?? 0);
-    results.push({ seed, ...over, seconds: Math.round(time), injected: at("clock:added"), gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), leave: at("permit:unlocked") });
+    results.push({ seed, ...over, seconds: Math.round(time), injected: at("clock:added"), gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), read: log.filter(e => e.type === "echo:read").length, beacons: log.filter(e => e.type === "beacon:started").length, out: log.filter(e => e.type === "beacon:closed").map(e => e.team + ":" + e.who.length).join(), });
   }
   t.diagnostic(JSON.stringify(results));
   for (const r of results) {
-    assert.ok(r.seconds >= 240 && r.seconds <= BOUNTY.clock.maxSeconds + 1, "length of seed " + r.seed);
-    if (r.seconds > BOUNTY.clock.startSeconds + 1) assert.ok(r.injected && r.injected <= BOUNTY.clock.startSeconds, "a first core before the clock runs out at seed " + r.seed);
-    if (r.reason === "extract") assert.ok(r.gate && r.dark > r.gate && r.boss > r.dark && r.leave && r.seconds > r.boss, "the chain at seed " + r.seed);
+    assert.ok(r.seconds >= 240 && r.seconds <= BOUNTY.clock.maxSeconds + BOUNTY.extraction.seconds + 1, "length of seed " + r.seed);
+    if (r.seconds > BOUNTY.clock.startSeconds + BOUNTY.extraction.seconds + 1) assert.ok(r.injected && r.injected <= BOUNTY.clock.startSeconds, "a first core before the clock runs out at seed " + r.seed);
+    if (r.reason === "extract") assert.ok(r.gate && r.dark > r.gate && r.boss > r.dark && r.beacons && r.seconds > r.boss, "the chain at seed " + r.seed);
     else assert.equal(r.winner, null);
   }
   assert.ok(results.filter(r => r.injected).length >= 6, "the first core goes in, but for the odd match in which the squads wear each other out");
@@ -40,10 +40,10 @@ test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 
   // two cores in: the last Mini-Boss squad comes on top of all that
   const { state } = match.rules, bot = match.roster.members("alpha").find(entry => entry.id !== "player");
   const stood = bot.body.pos.clone();
-  bot.body.pos.copy(state.injectors[0].pos);
+  bot.body.pos.copy(state.echoes[0].pos);
   for (const core of state.cores.slice(0, 2)) {
     Object.assign(core, { state: "carried", carrier: bot.id, team: "alpha" });
-    for (let i = 0; i < 45; i++) match.rules.update(0.1, { [bot.id]: { interact: true } });
+    for (let i = 0; i < 70; i++) match.rules.update(0.1, { [bot.id]: { interact: true } });
   }
   bot.body.pos.copy(stood);
   assert.equal(match.roster.members("garrison").length, 19);

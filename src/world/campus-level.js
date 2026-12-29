@@ -219,11 +219,6 @@ const SHAFT_ACROSS = [-SHAFT_AXIS[1], SHAFT_AXIS[0]]; // from the first flight t
 const LANDING_GATE = { centre: [-29.126, -3.892], toCentreWall: 2.4, toOuterWall: 1.27, minY: -3.95, maxY: -0.45, terminal: 1.6, landingY: -3.6 };
 // The top of each east shaft's first flight: the street door (UG01; the others are GATE_STEP on).
 const STREET_DOOR = [-30.5, 11.8];
-// The injection post of each entrance (赏金撤离, src/match/bounty-rules.js), on open ground five
-// metres or so off its door and out of everyone's way: UG01's (the east ones are GATE_STEP apart)
-// and the two west ones, out on the terrace.
-const STREET_POST = [-25.2, 13.2];
-const TERRACE_POSTS = { WG02: [-106.4, -3.2], WG03: [-115.6, -39.9] };
 // The four west doors (WG01-04), side by side in the cliff of the sunken terrace (W2), facing west
 // at terrace level: the gate is not sunk, it shuts the opening itself, in the middle of the cliff
 // wall, and the terminal stands on the paving in front. `centre` is the middle of the opening on the
@@ -346,7 +341,7 @@ export function createCampusRaidPoints(query) {
   // Every way up out of the bunker. `door` is the ground just outside (the street at the top of an
   // east shaft, the terrace in front of a west door); `inside` is where a carrier coming up from the
   // hall has left the hall behind: the gate terminal, on the -1 landing in the east and on the
-  // terrace paving in the west, in front of the gate either way. `post`: where its injection post stands.
+  // terrace paving in the west, in front of the gate either way.
   const shafts = [
     ...east.map((gate) => {
       const n = Number(gate.id.slice(-1)) - 1;
@@ -354,15 +349,11 @@ export function createCampusRaidPoints(query) {
         id: gate.id, side: "east", gate: gate.id, inside: gate.pos,
         door: chooseOpen(STREET_DOOR[0] + n * GATE_STEP[0], STREET_DOOR[1] + n * GATE_STEP[1], 1.5) ||
           new Vector3(STREET_DOOR[0] + n * GATE_STEP[0], 0.4, STREET_DOOR[1] + n * GATE_STEP[1]),
-        post: chooseOpen(STREET_POST[0] + n * GATE_STEP[0], STREET_POST[1] + n * GATE_STEP[1], 1.5) ||
-          new Vector3(STREET_POST[0] + n * GATE_STEP[0], 0.46, STREET_POST[1] + n * GATE_STEP[1]),
       };
     }),
     ...west.map((gate) => {
       const [x, z] = WEST_DOORS[Number(gate.id.slice(-1)) - 1].out;
-      const post = TERRACE_POSTS[gate.id];
-      return { id: gate.id, side: "west", gate: gate.id, inside: gate.pos, door: chooseOpen(x, z, -1.5) || new Vector3(x, -2.7, z),
-        post: chooseOpen(post[0], post[1], -1.5) || new Vector3(post[0], -3, post[1]) };
+      return { id: gate.id, side: "west", gate: gate.id, inside: gate.pos, door: chooseOpen(x, z, -1.5) || new Vector3(x, -2.7, z) };
     }),
   ];
   // Where the Boss squad can be placed: the floor of the rooms big enough to hold it (the cold store,

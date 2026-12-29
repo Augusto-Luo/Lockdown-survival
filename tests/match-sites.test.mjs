@@ -8,7 +8,7 @@ import { zoneAt, locationLabel } from "../src/world/region-query.js";
 import { createRandom } from "../src/core/random.js";
 import { bunkerRoomAt } from "../src/world/bunker-rooms.js";
 import { behindGates } from "../src/match/gates.js";
-import { ECHO_WALLS, INDOOR_ROOMS } from "../src/world/indoor-spots.js";
+import { ECHO_SPOTS, INDOOR_ROOMS } from "../src/world/indoor-spots.js";
 
 const map = JSON.parse(readFileSync(new URL("../public/campus/map.json", import.meta.url), "utf8"));
 addCampusOriginalSolids(map);
@@ -72,25 +72,24 @@ test("two Mini-Bosses, far apart, at most one of them out in a street; the third
   assert.ok(rooms.size >= INDOOR_ROOMS.length * 0.6, `${rooms.size} of ${INDOOR_ROOMS.length} rooms used`);
 });
 
-test("four echo posts on walls indoors, spread over the map and away from the squads, and an injection post outside each bunker entrance", () => {
-  const used = new Set();
+test("four to six echo posts indoors, on walls, desks and panels, spread over the map and away from the squads", () => {
+  const used = new Set(), counts = new Set(), bodies = new Set();
   for (let seed = 1; seed <= 60; seed++) {
-    const sites = pick(seed), { count, apart, clearOfElites } = BOUNTY.echo;
-    assert.equal(sites.echoes.length, count);
+    const sites = pick(seed), { count: [least, most], apart, clearOfElites } = BOUNTY.echo;
+    assert.ok(sites.echoes.length >= least && sites.echoes.length <= most, `seed ${seed}: ${sites.echoes.length}`);
+    counts.add(sites.echoes.length);
     for (const [index, post] of sites.echoes.entries()) {
-      assert.ok(ECHO_WALLS.some((wall) => wall.pos.equals(post.pos)), `seed ${seed}: ${post.id}`);
+      const spot = ECHO_SPOTS.find((entry) => entry.pos.equals(post.pos));
+      assert.ok(spot, `seed ${seed}: ${post.id}`);
+      bodies.add(spot.body);
       for (const other of sites.echoes.slice(index + 1)) assert.ok(flat(other.pos, post.pos) >= apart * 0.8, `seed ${seed}: ${post.id} and ${other.id}`);
       for (const elite of sites.elites) assert.ok(flat(elite.pos, post.pos) >= clearOfElites * 0.8, `seed ${seed}: ${post.id} by ${elite.zone}`);
       used.add(post.pos);
     }
-    assert.deepEqual(sites.injectors.map((post) => post.id), ["inject-UG01", "inject-UG04", "inject-WG02", "inject-WG03"]);
-    for (const [index, post] of sites.injectors.entries()) {
-      const { door } = shafts[index];
-      assert.ok(flat(post.pos, door) < 9 && flat(post.pos, door) > 2, `${post.id} ${flat(post.pos, door).toFixed(1)} m from its door`);
-      assert.ok(!behindGates(gates, post.pos));
-    }
   }
-  assert.ok(used.size >= ECHO_WALLS.length * 0.6, `nobody learns them by heart: ${used.size} of ${ECHO_WALLS.length} walls`);
+  assert.ok(counts.size > 1, "not the same number every time");
+  assert.deepEqual([...bodies].sort(), ["desk", "panel", "wall"]);
+  assert.ok(used.size >= ECHO_SPOTS.length * 0.6, `nobody learns them by heart: ${used.size} of ${ECHO_SPOTS.length} spots`);
 });
 
 test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all four bunker doors, the strongholds and each other", () => {

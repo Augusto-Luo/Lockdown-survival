@@ -122,6 +122,7 @@ function createPlayer(context) {
       invulnerable: !1,
       // Bleeding out on the ground: can look around, cannot move, jump or stand up.
       downed: !1,
+      carried: null, // where something has them, if something does: no legs, no weight
       // Second jump: seconds until it is ready again (0 = ready), out of airJumpCooldown.
       airJumpLeft: 0,
       baseFov: PLAYER_DIMENSIONS.fov,
@@ -156,6 +157,7 @@ function createPlayer(context) {
           (C.crouching = !1),
           (C.invulnerable = !1),
           (C.downed = !1),
+          (C.carried = null),
           (C.airJumpLeft = 0),
           (C.speed = 0),
           (s = PLAYER_DIMENSIONS.eye),
@@ -340,6 +342,17 @@ function createPlayer(context) {
         )),
         (C.yaw > Math.PI * 4 || C.yaw < -Math.PI * 4) &&
           (C.yaw = C.yaw % (Math.PI * 2))));
+    // Carried (src/raid/raid.js, out by a beacon): whoever carries says where; only the view is theirs.
+    if (C.carried) {
+      C.pos.copy(C.carried);
+      C.vel.set(0, 0, 0);
+      C.speed = p = d = f = 0;
+      C.sprinting = C.crouching = C.onGround = l = !1;
+      C.ads = O = 0;
+      K(F);
+      ie(F);
+      return;
+    }
     // Downed: no stance, sprint, jump or ladder, but the legs still drag the body along.
     const crawling = re && C.downed;
     re = re && !C.downed;

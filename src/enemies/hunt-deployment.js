@@ -9,7 +9,7 @@ import { titleDef } from "../match/bounty-config.js";
 import { createRandom } from "../core/random.js";
 import { applyEnemyDifficulty } from "./difficulty.js";
 import { fitShield } from "./shield.js";
-import { hangUp } from "./hanging.js";
+import { hangHeight, hangUp, startle } from "./hanging.js";
 
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -119,6 +119,8 @@ export function deployHunt(context, match, teams, register) {
   function spawn(pos, options) {
     const enemy = enemies.spawn("hound", pos, options);
     if (!enemy) throw new Error("Hound pool exhausted during deployment");
+    // Late in a match the pool hands out the body of somebody long dead: their seat keeps a stand-in.
+    for (const entry of roster.list) if (entry.body === enemy) entry.body = { alive: false, active: false, downed: false, pos: enemy.pos.clone(), hp: 0, maxHp: 1 };
     enemy.markedUntil = 0;
     enemy.blindUntil = 0;
     return enemy;
@@ -196,15 +198,60 @@ export function deployHunt(context, match, teams, register) {
     if (formation.length !== profiles.length) throw new Error(`No reachable formation around ${id}`);
     return formation;
   }
-  // A Mini-Boss squad the rules have but the ground has not: those there from the start, and the one
-  // that comes later (src/match/bounty-rules.js `reinforce`).
+  // The squad a beacon brings down on itself (src/match/bounty-rules.js `light`): a Mini-Boss without a
+  // time core and its guards, all round it, awake and falling from high up one after the other.
+  function deployDrop({ id, pos }) {
+    const { squad, name, colour, ring: [least, most], height, after: [soon, late] } = config.extraction.drop;
+    const center = new Vector3().copy(pos), dice = createRandom(7000 + 131 * Number(id.split("-")[1])), taken = [];
+    const turn = dice() * Math.PI * 2;
+    squad.forEach((profile, i) => {
+      let spot = null;
+      for (let attempt = 0; attempt < 24 && !spot; attempt++) {
+        const yaw = turn + (i / squad.length + (attempt >> 1) * (attempt % 2 ? 0.04 : -0.04)) * Math.PI * 2, far = least + (most - least) * dice();
+        const raw = new Vector3(center.x + Math.cos(yaw) * far, center.y, center.z + Math.sin(yaw) * far);
+        raw.y = physics.groundHeight(raw.x, raw.z, center.y + 1.5);
+        const point = isSafeGroundPoint(physics, raw) ? raw : physics.nav.nearestPoint?.(raw, 2.5);
+        if (!point || !isSafeGroundPoint(physics, point) || Math.abs(point.y - center.y) > 3 || taken.some(other => other.distanceTo(point) < 3)) continue;
+        if (!physics.nav.canReach || physics.nav.canReach(point, center)) spot = new Vector3().copy(point);
+      }
+      const wait = soon + (late - soon) * dice();
+      if (!spot) return; // (no room for it round here: the others come)
+      taken.push(spot);
+      const leader = !i;
+      try {
+        garrison(`${id}-${i}`, profile, spot, { squadId: id, squadRole: leader ? "leader" : "guard", squadSlot: [0, -1, 1, 2][i] }, center, 30);
+      } catch (error) {
+        return console.warn("[hunt] a drop squad is one short:", error.message);
+      }
+      const { body } = roster.get(`${id}-${i}`);
+      body.lamp = colour;
+      if (leader) {
+        body.title = roster.get(`${id}-0`).name = name;
+        body.hp = body.maxHp = Math.round(body.maxHp * config.elites.leader.health);
+        fitShield(body, Math.round((body.difficulty.shield || 0) * config.elites.leader.shield));
+      }
+      if (!body.hang) return;
+      body.hover = body.hang.from = hangHeight(physics, body.pos, height, config.hanging);
+      body.poseHanging?.();
+      startle(body, { pos: center }, leader ? soon : wait);
+    });
+  }
+
+  // A squad the rules have but the ground has not: the Mini-Bosses there from the start, the one that
+  // comes later (src/match/bounty-rules.js `reinforce`), and what comes down on a beacon.
   match.muster = () => {
     for (const site of rules.state.elites) {
       if (roster.get(`${site.id}-0`)) continue;
       const dice = rules.state.late == null ? rng : createRandom(1 + rules.state.late * 7919);
       deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos), { apart: config.garrison.eliteApart, dice });
     }
+    for (const drop of rules.state.drops) {
+      if (match.dropped.has(drop.id)) continue;
+      match.dropped.add(drop.id);
+      deployDrop(drop);
+    }
   };
+  match.dropped = new Set();
   deploySquad("lair", config.garrison.bossSquad, lair);
   match.muster();
   const stations = field.filter(p => p.y > -2 && zoneAt(p.x, p.z, p.y)?.code !== "UG" &&

@@ -257,8 +257,7 @@ test("the bounty fields are there and inert", () => {
   live();
   const view = rules.view("alpha");
   assert.equal(view.gate.state, "sealed");
-  assert.deepEqual([view.elites, view.cores, view.items, view.bounties, view.echoes, view.injectors], [[], [], [], [], [], []]);
-  assert.deepEqual(view.permit, { halves: 0, unlocked: false });
+  assert.deepEqual([view.elites, view.cores, view.items, view.bounties, view.echoes, view.beacon], [[], [], [], [], [], null]);
   assert.equal(view.extraction, null);
   assert.equal(view.ladder, rules.state.ladder);
   assert.equal(rules.prompt("alpha-0"), null);

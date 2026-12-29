@@ -106,7 +106,6 @@ export function matchDigest(sites, ids) {
     `lair@${at(sites.lair.pos)}`,
     ...sites.extractions.map((point) => `${point.id}@${at(point.pos)}`),
     ...(sites.echoes || []).map((post) => `${post.id}@${at(post.pos)}`),
-    ...(sites.injectors || []).map((post) => `${post.id}@${at(post.pos)}`),
     ...ids,
   ].join("|");
   return hashText(text).toString(36);

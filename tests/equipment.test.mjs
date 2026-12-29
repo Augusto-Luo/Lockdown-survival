@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planEquipmentMove, moveEquipment } from "../src/raid/equipment.js";
+import { planEquipmentMove, planRaidMove, moveEquipment } from "../src/raid/equipment.js";
 
 const bag = (...ids) => ids.map((id) => ({ id, qty: 1 }));
 
@@ -66,4 +66,20 @@ test("the complete new loadout is applied before the backpack commits", async ()
   assert.equal(result.ok, true);
   assert.deepEqual(calls, [{ carry: ["m77", "bully"], active: 1 }]);
   assert.deepEqual(backpack.items, []);
+});
+
+test("a time core fills a cell of the pack, a full pack cannot take one, and who has it is the rules' affair", () => {
+  const full = Array.from({ length: 12 }, () => ({ id: "medkit", qty: 1 }));
+  const box = bag("core_tide", "bandage"), carry = ["m77", null];
+  const taken = planRaidMove({ carry, bag: full.slice(1), container: box }, { type: "container", index: 0 }, { type: "bag" });
+  assert.deepEqual([taken.ok, taken.core, taken.leave], [true, "core_tide", false]);
+  assert.deepEqual([taken.bag.length, taken.container.length], [11, 2], "nothing has moved yet");
+  const refused = planRaidMove({ carry, bag: full, container: box }, { type: "container", index: 0 }, { type: "bag" });
+  assert.deepEqual([refused.ok, refused.reason], [false, "背包已满"]);
+  for (const target of ["ground", "container"]) {
+    const left = planRaidMove({ carry, bag: box, container: [] }, { type: "bag", index: 0 }, { type: target });
+    assert.deepEqual([left.ok, left.core, left.leave], [true, "core_tide", true], target);
+  }
+  const beside = planRaidMove({ carry, bag: box, container: bag("medkit") }, { type: "container", index: 0 }, { type: "bag", index: 0 });
+  assert.deepEqual(beside.bag.map((entry) => entry.id), ["core_tide", "bandage", "medkit"], "dropped on its cell, a thing goes beside it");
 });

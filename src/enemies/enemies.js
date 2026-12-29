@@ -55,7 +55,7 @@ var ENEMY_TUNING = {
   exposureUp: 0.1,
   exposureDown: 0.45,
   poolGulls: 10,
-  poolHounds: 26,
+  poolHounds: 30, // both squads, the garrison with its last Mini-Boss, and two squads down on beacons
   maxWrecks: DISSOLVE.bodies, // the dead that are still coming apart; one more and the oldest is cut short
   maxBolts: 32,
 };
@@ -650,6 +650,10 @@ async function createEnemies(context) {
         }
       },
       rouse: (enemy, source) => h.rouse(enemy, source),
+      // One leaves the world alive: nobody killed it, and nothing of it stays. At once, or up in the
+      // light of a beacon at `centre`.
+      retire: (enemy) => enemy.active && h.retire(enemy),
+      depart: (enemy, centre, tune) => { if (enemy.active && enemy.alive) enemy._depart(centre, tune); },
       aliveCount() {
         let T = 0;
         for (let D of t) D.alive && T++;

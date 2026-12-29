@@ -303,7 +303,7 @@ export function createRaidOverlay(context, {
     if (!searchState) return;
     const items = searchState.items;
     q(".r-search-count").textContent = items.length ? `${String(items.length).padStart(2, "0")} / 12` : "已取空";
-    const fits = items.filter((entry) => itemDef(entry.id).kind === "core" || roomFor(lastBagItems, entry, 12) > 0);
+    const fits = items.filter((entry) => roomFor(lastBagItems, entry, 12) > 0);
     q('[data-search-act="all"]').disabled = !fits.length;
     q('[data-search-act="supplies"]').disabled = !fits.some(({ id }) => SUPPLY_KINDS.has(itemDef(id).kind));
     q(".inv-container-note").textContent = !items.length ? "容器已空，可从背包拖入物品存放。"

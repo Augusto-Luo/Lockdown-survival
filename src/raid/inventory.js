@@ -63,13 +63,14 @@ export function createInventory() {
       }
       if (extra) this.loot(extra, 1);
     },
-    // Collect what fits, leaving excess rounds and unselected equipment in the container.
-    takeAll(items, filter = null) {
+    // Collect what fits, leaving excess rounds and unselected equipment in the container. `keep`: cells
+    // to leave free for something that is on its way.
+    takeAll(items, filter = null, keep = 0) {
       let blocked = false, moved = 0;
       for (let i = items.length - 1; i >= 0; i--) {
         const entry = items[i];
         if (filter && !filter(entry)) continue;
-        const qty = Math.min(entry.qty, roomFor(backpack.items, entry, backpack.slots));
+        const qty = Math.min(entry.qty, roomFor(backpack.items, entry, backpack.slots - keep));
         if (qty && this.lootEntry({ ...entry, qty })) {
           moved++;
           entry.qty -= qty;

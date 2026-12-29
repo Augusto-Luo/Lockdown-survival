@@ -4,7 +4,8 @@
 // runs `applyAction` on every request and hands the new room to everyone in it.
 //
 //   room      { id, phase: "lobby" | "countdown" | "launching", players: { [id]: player }, order: [id], squads, settings, match, arm, seed, host }
-//   player    { id, name, role: "admin" | "player", character, kit, ready }
+//   player    { id, name, role: "admin" | "player", character, kit, ready, credit }
+//             credit: seconds a hunt left early has earned them for the next one (src/match/carryover.js)
 //   squad     { id, name, callsign, opening, seats: [seat, seat, seat] }
 //   seat      { player: id | null, bot: { archetype, kit } }   the bot plays the seat while it is empty
 //   settings  { lockTeams, mode, arena, killsPerLevel }
@@ -22,7 +23,8 @@
 //   move { squad, seat }                       your own seat
 //   setBot { squad, seat, archetype?, kit? }   an admin, or a human in that squad
 //   assign { player, squad, seat }   setSettings { lockTeams?, mode?, arena?, killsPerLevel? }   kick { player }   start   (admin)
-//   endMatch
+//   endMatch { results? }                      results: how it went, { [squad]: { result, cores } }; only the
+//                                              match's host is believed, once a match, also when it is late
 //   launch { arm, seed? }                      the transport's own, never a client's (it carries no `by`)
 // The moment every human is ready (bots always are) the room starts counting down: phase
 // "countdown", `arm` one higher. The transport keeps the clock and sends `launch` for that `arm`
@@ -34,6 +36,7 @@
 // and loot from it; null when the transport gives none, and the page uses its own), and `host`, the
 // player whose browser runs the garrison, the bots and the rules for everyone (matchHost()).
 import { BOUNTY } from "../match/bounty-config.js";
+import { creditAfter } from "../match/carryover.js";
 import { MODES, SKIRMISH } from "../match/skirmish-config.js";
 import { KITS } from "../raid/kits.js";
 import { CHARACTERS } from "../raid/characters.js";
@@ -91,6 +94,7 @@ export function createRoom({ id = "local", config = BOUNTY } = {}) {
     arm: 0, // countdowns so far: a new value tells every client one has begun
     seed: null, // the launched match's seed, from the authority (null: each page deals its own)
     host: null, // the launched match's host: the player whose browser runs its world
+    settled: 0, // the last match whose results are in the players' credits
     squads: config.teams.map((team) => ({
       id: team.id,
       name: team.name,
@@ -198,6 +202,18 @@ function removePlayer(room, playerId) {
   else launchIfReady(room); // the last one not ready is gone
 }
 
+// What the match just played leaves each player for the next one. A squad's own result counts for all
+// of it, whoever of them got out. True when anything was written.
+function settle(room, by, results) {
+  if (!results || typeof results !== "object" || by !== room.host || room.settled === room.match) return false;
+  room.settled = room.match;
+  for (const player of humans(room)) {
+    const squad = seatOf(room, player.id)?.squad;
+    if (squad && Object.hasOwn(results, squad)) player.credit = creditAfter(player.credit, results[squad]);
+  }
+  return true;
+}
+
 const fail = (room, error) => ({ ok: false, room, error });
 
 // The reducer. Returns { ok, room, error }; the input room is never modified.
@@ -225,7 +241,7 @@ export function applyAction(current, action) {
       const character = CHARACTER_IDS.includes(action.character) ? action.character : CHARACTER_IDS[0];
       const kit = KIT_IDS.includes(action.kit) ? action.kit : KIT_IDS[0];
       const role = action.role === "admin" ? "admin" : "player";
-      room.players[by] = { id: by, name: named.name, role, character, kit, ready: false };
+      room.players[by] = { id: by, name: named.name, role, character, kit, ready: false, credit: 0 };
       room.order.push(by);
       seat.squad.seats[seat.index].player = by;
       break;
@@ -340,7 +356,8 @@ export function applyAction(current, action) {
     }
     case "endMatch": {
       if (!me) return fail(current, ROOM_ERRORS.noPlayer);
-      if (room.phase !== "launching") return { ok: true, room: current };
+      const news = settle(room, by, action.results);
+      if (room.phase !== "launching") return { ok: true, room: news ? room : current };
       room.phase = "lobby";
       unready(room, ...room.order);
       break;
@@ -352,7 +369,8 @@ export function applyAction(current, action) {
 }
 
 // What a launch hands the raid: both squads with their three seats resolved to a human or a bot,
-// which one is this client, the room's settings, and the match's seed and host. A human seat that
+// which one is this client, the room's settings, the match's seed and host, and the seconds its
+// clock opens with on top (`bonus`: the best any of its players has earned). A human seat that
 // is not this client is the real player when the transport carries a match (src/net/match-link.js),
 // and is played by a bot with that player's kit when it does not.
 export function matchSetup(room, localId) {
@@ -374,7 +392,8 @@ export function matchSetup(room, localId) {
       return { seat: index, kind: "bot", id: null, name: BOUNTY.archetypes[seat.bot.archetype].name, local: false, character: null, ...seat.bot };
     }),
   }));
-  return { match: room.match, own, local: local && { ...local }, teams, settings: { ...room.settings }, seed: room.seed ?? null, host: room.host ?? null };
+  const bonus = room.settings.mode === "bounty" ? Math.max(0, ...humans(room).map((player) => player.credit || 0)) : 0;
+  return { match: room.match, bonus, own, local: local && { ...local }, teams, settings: { ...room.settings }, seed: room.seed ?? null, host: room.host ?? null };
 }
 
 // The bot behaviour that stands in for a remote human: the archetype that carries that kit.

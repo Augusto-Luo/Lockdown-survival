@@ -169,7 +169,7 @@ function createMenus(context, e) {
       <div class="mx-sting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b data-f="won-sting">已撤离</b><span data-f="won-code">EXTRACTED</span></div>
       <div class="mx-debrief-body">
         <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
-        <header class="mx-debrief-head"><span class="mx-k">DEBRIEF // 对局报告 · 获胜</span>
+        <header class="mx-debrief-head"><span class="mx-k" data-f="won-kicker">DEBRIEF // 对局报告 · 获胜</span>
           <h2 class="mx-hero cjk"><b data-f="won-title">已撤离</b></h2>
           <p class="mx-line" data-f="won-line"></p></header>
         <dl class="mx-stats">
@@ -180,6 +180,7 @@ function createMenus(context, e) {
         </dl>
         <div class="mx-haul" data-f="won-log"></div>
         <div class="mx-actions">
+          <button class="mx-btn mx-watch" data-act="spectate" data-f="won-spectate" hidden><b>自由视角观战</b><span>FREE CAM · 对局仍在进行</span></button>
           <button class="mx-btn mx-primary" data-act="lobby"><b>返回大厅</b><span>LOBBY →</span></button>
         </div>
       </div>
@@ -598,11 +599,11 @@ ${CONTROLS_NOTES_HTML}      </div>
           c("won-code").textContent = code || "EXTRACTED";
         }
         c(k + "-held-k").textContent = heldLabel || (won ? "带出核心" : "经手核心");
-        c("dead-spectate").hidden = won || !spectate;
+        c(k + "-spectate").hidden = !spectate;
+        c(k + "-kicker").textContent = kicker || `DEBRIEF // 对局报告 · ${won ? "获胜" : draw ? "流局" : "失败"}`;
         if (!won && sting) c("dead-sting").textContent = sting;
         if (!won) {
           c("dead-code").textContent = code || (draw ? "TIME OUT" : "SIGNAL LOST");
-          c("dead-kicker").textContent = kicker || `DEBRIEF // 对局报告 · ${draw ? "流局" : "失败"}`;
         }
         c(k + "-title").textContent = title;
         c(k + "-line").textContent = line;

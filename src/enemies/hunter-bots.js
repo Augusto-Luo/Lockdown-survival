@@ -6,8 +6,8 @@ import { chooseTarget, eyesClear, needsDetail, updateVolley } from "./hunt-perce
 import { squadState, hunterPlan, guardPlan, leaderOf } from "./hunt-plans.js";
 import { fitShield } from "./shield.js";
 import { intruder } from "./hanging.js";
-import { combatantId } from "../combat/combatants.js";
 import { behindGates } from "../match/gates.js";
+import { liftCentre } from "../effects/ascent.js";
 
 // How quickly a squad bot notices and answers. The garrison is not in this: its own brain runs
 // every frame (src/enemies/drone.js) and only its target choice waits on the beat below.
@@ -401,7 +401,9 @@ export function createHunterBots(context) {
           continue;
         }
       } else hunt.repairUntil = null;
-      hunt.working = hunt.interact && rules.prompt(id)?.kind === hunt.interact;
+      // (a post that has not been read yet is read on the way to putting a core in it)
+      const kind = hunt.interact && rules.prompt(id)?.kind;
+      hunt.working = Boolean(kind) && (kind === hunt.interact || kind === "echo" && hunt.interact === "inject");
       if (hunt.working) intents[id] = { interact: true };
       else updateVolley(body, context, now);
     }
@@ -447,18 +449,10 @@ export function createHunterBots(context) {
       wake(mate, now, BOT_PACE.hear);
     }
   });
-  // What the squads do to a Mini-Boss, its shield included: who had a part in its death (bounty-rules.js).
-  const tallied = (enemy, by, amount) => {
-    if (!match || match.remote || enemy?.hunt?.match !== match || enemy.squadRole !== "leader" || !enemy.squadId?.startsWith("elite-")) return;
-    const entry = by && match.roster.get(combatantId(match, by));
-    if (entry && entry.kind !== GARRISON) match.rules.eliteHit({ site: enemy.squadId, team: entry.team, amount });
-  };
   // The Boss, hit while it was still keeping quiet in the dark.
   events.on("enemy:hit", ({ enemy, remote }) => {
     if (match && !match.remote && !remote && enemy === bossUnit()) match.rules.bossFound?.();
   });
-  events.on("enemy:hit", ({ enemy, by, damage, absorbed, remote }) => { if (!remote) tallied(enemy, by, damage + (absorbed || 0)); });
-  events.on("enemy:shield", ({ enemy, by, blocked, remote }) => { if (!remote && blocked > 0) tallied(enemy, by, blocked); });
   // A frag in the air: the squad bots it will land on think again at once instead of on their beat.
   events.on("throwable:thrown", ({ kind, by, aim }) => {
     const tune = match?.config.throwables.dodge;
@@ -491,7 +485,12 @@ export function createHunterBots(context) {
         if (body !== victim?.body && (team === victim?.team || body.hunt?.target === victim?.body)) wake(body, now, BOT_PACE.hear);
       }
     }
-    if (event.type === "elite:arrived") muster();
+    if (event.type === "elite:arrived" || event.type === "beacon:started") muster();
+    // Out by its squad's beacon. (This page's own player: raid.js.)
+    if (event.type === "hunter:left" && unit?.hunter) {
+      const { lift, radius } = match.config.extraction;
+      enemies.depart?.(unit, liftCentre(unit.pos, event.pos, radius), lift);
+    }
     if (event.type === "hunter:downed") {
       if (unit?.hunter) unit.setDowned(true);
       match.downAt.set(event.id, match.rules.state.time);

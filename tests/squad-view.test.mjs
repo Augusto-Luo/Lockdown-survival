@@ -5,7 +5,7 @@ import { BOUNTY } from "../src/match/bounty-config.js";
 import { createRoster } from "../src/match/teams.js";
 import { createBountyRules } from "../src/match/bounty-rules.js";
 import { applyAction, createRoom, matchSetup } from "../src/net/room.js";
-import { deathLine, distinctNames, matchConfig, rescueLine, squadmates } from "../src/match/squad-view.js";
+import { deathLine, distinctNames, leaveReport, matchConfig, rescueLine, squadmates } from "../src/match/squad-view.js";
 
 function match(config = BOUNTY) {
   const roster = createRoster();
@@ -51,6 +51,22 @@ test("a death leaves one fact: what did it", () => {
   assert.equal(deathLine({ cause: "bleed", title: "晨钟" }), "流血身亡");
   assert.equal(deathLine({ over: "timeout" }), "计时归零");
   assert.equal(deathLine({ cause: "combat" }), "阵亡");
+});
+
+test("a squadmate who got out is neither alive on the field nor dead", () => {
+  const own = match();
+  own.rules.statusOf = (id) => (id === "alpha-2" ? "gone" : "up");
+  assert.deepEqual([squadmates(own)[0].state, squadmates(own)[0].health, squadmates(own)[0].note], ["gone", 0, "已撤离"]);
+});
+
+test("getting out without the Boss's core reads as out, and as not done, with what it is worth next time", () => {
+  const report = leaveReport({ name: "苍狼", cores: 2, seconds: 180 });
+  assert.equal(report.title, "撤离成功");
+  assert.match(report.kicker + report.line, /任务未完成/);
+  assert.match(report.line, /\+180 秒/);
+  assert.equal(report.heldText, "2 枚");
+  assert.ok(!/开局时间/.test(leaveReport({ name: "苍狼", cores: 0, seconds: 0 }).line));
+  assert.equal(leaveReport({ name: "苍狼", there: false }).title, "小队已撤离");
 });
 
 test("squadmates of one kind are told apart", () => {

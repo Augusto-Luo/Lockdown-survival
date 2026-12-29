@@ -533,7 +533,7 @@ export function updateHumanShell(human, dt, enemy) {
   if (!human) return;
   const { bones } = human;
   const flash = human.rifle.userData.flash;
-  if (!enemy.alive) {
+  if (!enemy.alive && !enemy.leaving) {
     if (flash) flash.visible = false;
     if (human.prop) human.prop.visible = false;
     if (human.stowed) dropStowed(human);

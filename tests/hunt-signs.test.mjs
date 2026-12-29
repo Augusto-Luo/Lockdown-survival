@@ -1,60 +1,64 @@
-// What a hunt says without words: that a Mini-Boss does not give itself away, how an echo and the way out
-// sound with distance, the torch's disturbances, and that no rule has slipped into the game's copy.
+// What a hunt says without words: that a Mini-Boss does not give itself away, how a post and a beacon
+// sound and who hears them, the torch's disturbances, and that no rule has slipped into the game's copy.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BOUNTY, HUNT_LINE } from "../src/match/bounty-config.js";
-import { beaconPace, createHuntSigns, echoBeats, wayOut } from "../src/raid/hunt-signs.js";
+import { createHuntSigns, hornPace, showBeats } from "../src/raid/hunt-signs.js";
 import { createTorchState } from "../src/raid/torch-state.js";
-import { ROPES } from "../src/world/ropes.js";
 
 test("no bell from afar: a match in which nothing happens is silent, however long it lasts", () => {
   const heard = [], at = { x: 0, y: 0, z: 0 };
-  const props = { sweep() {}, wave: () => heard.push("wave"), answer() {}, draw() {} };
+  const props = { show() {}, wave: () => heard.push("wave"), answer() {}, draw() {} };
   const context = { audio: { play: (name) => heard.push(name) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
-  const signs = createHuntSigns(context, props), state = { time: 0, over: null, gate: { state: "sealed", left: 0 }, elites: [{ id: "elite-1", alive: true, pos: { x: 60, y: 0, z: 0 }, title: "matin" }], boss: { stage: "whole", alive: true } };
-  signs.begin({ team: "alpha", sites: { gates: [] }, roster: { get: () => null }, rules: { state, view: () => ({ extraction: null }) } });
-  for (; state.time < 120; state.time += 0.5) signs.update(0.5, { extraction: null });
+  const signs = createHuntSigns(context, props), state = { time: 0, over: null, gate: { state: "sealed", left: 0 }, elites: [{ id: "elite-1", alive: true, pos: { x: 60, y: 0, z: 0 }, title: "matin" }], boss: { stage: "whole", alive: true }, beacons: new Map() };
+  signs.begin({ team: "alpha", sites: { gates: [] }, rules: { state } });
+  for (; state.time < 120; state.time += 0.5) signs.update(0.5);
   assert.deepEqual(heard, []);
 });
 
-test("an echo beats who it is, and beats faster the nearer it is", () => {
+test("a post gives out the beats of whoever it shows, twice, while it shows them", () => {
   for (const beats of [1, 2, 3]) {
-    const [near, middling, far] = [0, 1, 2].map((band) => echoBeats(beats, band));
-    assert.ok(near.length > middling.length && middling.length > far.length);
-    for (const strokes of [near, middling, far]) {
-      assert.equal(strokes.length % beats, 0, "whole groups");
-      assert.ok(strokes.every((at, i) => at < BOUNTY.echo.showSeconds && (!i || at > strokes[i - 1])));
-    }
+    const strokes = showBeats(beats);
+    assert.equal(strokes.length, 2 * beats);
+    assert.ok(strokes.every((at, i) => at < BOUNTY.echo.showSeconds && (!i || at > strokes[i - 1])));
   }
 });
 
-test("the way out ticks faster the closer it is, and starts at a rope from down in the hall", () => {
-  const pace = [250, 200, 120, 60, 20, 5, 0].map((distance) => beaconPace(distance).every);
-  assert.equal(pace[0], BOUNTY.beacon.far[1]);
-  assert.ok(pace.every((every, i) => !i || every <= pace[i - 1]));
-  assert.ok(Math.abs(pace.at(-1) - BOUNTY.beacon.near[1]) < 1e-9);
-  const exit = { x: 20, z: -100 };
-  assert.deepEqual(wayOut({ x: 0, y: 0, z: 0 }, exit), { ...exit, distance: Math.hypot(20, 100) });
-  const below = wayOut({ x: -60, y: -12, z: -30 }, exit);
-  assert.ok(ROPES.some((rope) => rope.foot[0] === below.x && rope.foot[2] === below.z));
+test("a running beacon's horn is heard by both squads from where it stands, quicker towards the end", () => {
+  const paces = [40, 20, 9, 5, 3, 1].map(hornPace);
+  assert.ok(paces.every((pace, i) => !i || pace <= paces[i - 1]) && paces.at(-1) < paces[0] / 3);
+  const heard = [], at = { x: 0, y: 0, z: 0 };
+  const props = { show() {}, wave() {}, answer() {}, draw() {} };
+  const context = { audio: { play: (name, { pos } = {}) => heard.push([name, pos?.x]) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
+  const signs = createHuntSigns(context, props), beacon = { pos: { x: 50, y: 0, z: 0 }, left: 40 };
+  const state = { over: null, gate: { state: "sealed", left: 0 }, beacons: new Map([["hounds", beacon]]) };
+  signs.begin({ team: "alpha", sites: { gates: [] }, rules: { state } });
+  const during = (seconds) => { heard.length = 0; for (let t = 0; t < seconds; t += 0.1) { signs.update(0.1); beacon.left -= 0.1; } return heard.length; };
+  const early = during(10);
+  assert.ok(early >= 3 && heard.every(([name, x]) => name === "hunt_alarm" && x === 50));
+  beacon.left = 10;
+  assert.ok(during(10) > early * 2);
+  state.beacons.clear();
+  assert.equal(during(10), 0);
 });
 
 test("what is meant for one squad is not played for the other, not even on the page that referees for both", () => {
   const heard = [], at = { x: 0, y: 0, z: 0 };
-  const props = { sweep: () => heard.push("sweep"), wave() {}, answer() {}, draw() {} };
+  const props = { show: (post, target) => heard.push(["show", post, target.id]), wave() {}, answer() {}, draw() {} };
   const context = { audio: { play: (name) => heard.push(name) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
   const signs = createHuntSigns(context, props);
-  signs.begin({ team: "alpha", sites: { gates: [] }, roster: { get: () => null }, rules: { state: {} } });
-  const echo = { post: "p", pos: at, title: null, beats: 1, bearing: 0, band: 0 };
-  signs.event("permit:unlocked", { team: "hounds", private: true });
-  signs.event("permit:gained", { team: "hounds", private: true, halves: 2 });
-  signs.event("echo:sent", { team: "hounds", private: true, ...echo });
+  signs.begin({ team: "alpha", sites: { gates: [] }, rules: { state: { over: null, gate: { state: "sealed" }, beacons: new Map() } } });
+  signs.event("leave:earned", { team: "hounds", private: true });
+  signs.update(5);
   assert.deepEqual(heard, []);
-  signs.event("permit:unlocked", { team: "alpha", private: true });
+  signs.event("leave:earned", { team: "alpha", private: true });
+  signs.update(5);
+  assert.deepEqual(heard, ["hunt_facet", "hunt_facet", "hunt_facet"]);
+  heard.length = 0;
   signs.event("clock:added", { team: "hounds", post: "p", pos: at, title: "matin" });
-  signs.event("echo:read", { team: "hounds", ...echo });
-  assert.deepEqual(heard, ["hunt_unlock", "hunt_bell", "sweep"]);
+  signs.event("echo:read", { team: "hounds", post: "p", pos: at, target: { kind: "elite", id: "elite-1", title: "tide", pos: at } });
+  assert.deepEqual(heard, ["hunt_bell", ["show", "p", "elite-1"]], "whoever stands by the post sees it");
 });
 
 test("a shaken torch never goes out, comes back by itself, and then has peace", () => {

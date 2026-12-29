@@ -9,7 +9,8 @@ import { ropeStep } from "../world/ropes.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
 import { sampleShotDirection } from "../weapons/spread.js";
 import { absorbEnemyDamage } from "./difficulty.js";
-import { startle, stepHanging } from "./hanging.js";
+import { hangSeed, startle, stepHanging } from "./hanging.js";
+import { liftAt } from "../effects/ascent.js";
 import { worthDrawing } from "./hunt-perception.js";
 import { createShieldPanel, fitShield, shieldAbsorb, shieldCovers, shieldUp, tickShield } from "./shield.js";
 
@@ -146,7 +147,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
   // posed when it was hung up and does not move. On a page that is only shown this body the flags
   // its owner sends wake it (match-link.js); everything after that runs here the same.
   let hungGun = null;
-  const chestPos = new Vector3();
+  const chestPos = new Vector3(), liftSpot = new Vector3();
   function poseHanging(dt = 0) {
     bossMark.position.y = 2.35 + m.hover;
     a.group.rotation.y = m.yaw;
@@ -218,6 +219,21 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     s.fx.dust(m.pos, jv);
     s.events.emit("enemy:drop", { enemy: m, pos: m.pos, dead: true });
     return false;
+  }
+  // Out of the match by a beacon (src/effects/ascent.js): limp in the light, up, and gone. To everybody
+  // else it has left already: nothing hits it, sees it or counts it.
+  function updateLift(dt) {
+    const lift = m.leaving, { tune } = lift;
+    lift.t += dt;
+    const left = liftAt(lift.t, { from: lift.from, centre: lift.centre, ...tune }, liftSpot);
+    m.pos.set(liftSpot.x, lift.from.y, liftSpot.z);
+    m.hover = liftSpot.y - lift.from.y;
+    m.yaw += dt * (0.6 + 1.6 * (lift.t / tune.seconds));
+    m.hang.weight = Math.min(1, lift.t / 0.4);
+    m.hang.t = lift.t;
+    if (human) poseHanging(dt);
+    a.group.scale.set(Math.max(0.03, left), 1 + 1.4 * (1 - left), Math.max(0.03, left));
+    if (lift.t >= tune.seconds) i.retire(m);
   }
   // The frontal shield of an elite or the Boss (src/enemies/shield.js), built the first time this body needs one.
   let shieldPanel = null, shieldRole = null;
@@ -294,6 +310,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       headPos: new Vector3(),
       push: new Vector3(),
       hang: null, // src/enemies/hanging.js
+      leaving: null, // on its way out of the match: src/effects/ascent.js
       hover: 0, // metres its feet are off the ground it belongs to
       poseHanging,
       mode: "patrol",
@@ -626,11 +643,27 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       },
       // The pool takes the body away (enemies.js retire), before its time or at the end of it.
       _retired() {
-        if (!m.alive) tellApart();
+        if (!m.alive && !m.leaving) tellApart();
+      },
+      // It leaves the match, alive. centre: the middle of the light. tune: BOUNTY.extraction.lift.
+      _depart(centre, tune) {
+        m.leaving = { t: 0, tune, from: { x: m.pos.x, y: m.pos.y, z: m.pos.z }, centre: { x: centre.x, y: centre.y, z: centre.z } };
+        m.hang = { asleep: false, wait: 0, t: 0, v: 0, by: null, seed: hangSeed(m.hunt?.id ?? m.id), kind: 1, limp: 1, jolt: 0, weight: 0, from: 0 };
+        m.alive = m.downed = m.torch = false;
+        m.anim.crouch = m.anim.reload = m.anim.interact = 0;
+        m.anim.sprint = m.anim.aiming = m.anim.air = m.anim.cover = false;
+        i.releaseToken(m);
+        m.loop?.setGain(0);
+        a.group.visible = true;
       },
       _deactivate() {
         if (human) i.dissolve.detach(human);
         Object.assign(m.anim, idleAnimation());
+        if (m.leaving) {
+          m.leaving = m.hang = null;
+          m.hover = 0;
+          a.group.scale.setScalar(1);
+        }
         if (
           ((m.active = !1),
           (m.alive = !1),
@@ -693,6 +726,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         bossMark.rotation.y += T * 2.4;
         updateShield(T);
         if (m.cut) i.retire(m);
+        else if (m.leaving) updateLift(T);
         else if (!m.alive) dropDead(T) || (human ? updateFallen(T) : U(T));
         else if (m.remote) updateRemote(T);
         else if (m.hang) updateHanging(T);

@@ -1,22 +1,24 @@
-// What a hunt puts into the world: the four bunker gates and their terminals, the injection posts
-// outside them, the echo posts, the Boss's core on the ground, our own way out, and the waves of
+// What a hunt puts into the world: the four bunker gates and their terminals, the echo posts
+// (echo-posts.js), the beacon each squad leaves by, the Boss's core on the ground, and the waves of
 // light that go out from a dying Mini-Boss, a post or the Boss. (A time core lies in the box of whoever
-// dropped it: field-loot.js.) Nothing here is labelled and nothing reaches
-// into the sky: a thing is found by walking up to it. Colour says whose it is, beats say which one.
-// Driven by the rules (update) and by what is announced (hunt-signs.js calls wave, sweep, answer
-// and draw); owns no rules itself. The gates are the one thing here with a body: while they are
+// dropped it: field-loot.js.) Nothing here is labelled, and nothing but a running beacon reaches into
+// the sky: a thing is found by walking up to it. Colour says whose it is, beats say which one.
+// Driven by the rules (update) and by what is announced (hunt-signs.js calls wave, show, answer,
+// draw and ascend); owns no rules itself. The gates are the one thing here with a body: while they are
 // shut each is a row of collision boxes that also stop bullets and sight.
 import {
   AdditiveBlending, BoxGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RingGeometry, TorusGeometry,
+  MeshBasicMaterial, MeshStandardMaterial, RingGeometry, TorusGeometry,
 } from "../vendor/three-r180.js";
 import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { ROPES } from "../world/ropes.js";
-import { ECHO_MARK, createEchoBoxes } from "./echo-models.js";
+import { createEchoPosts } from "./echo-posts.js";
+import { createAscents } from "../effects/ascent.js";
 
 const LIME = 0xb4ff33, RED = 0xff3b2f, AMBER = 0xffbc3d, BONE = 0xfff1c2, EMBER = 0xff2a18, UNLIT = 0x15130f;
 const LAMPS = 4; // on every gate and terminal: they come on one by one as it opens
-const POST_SHOWN = 90; // metres: a post further off than this is not drawn
+const DEVICE_SHOWN = 110; // metres: a beacon that is not running is not drawn from further off than this
+const ARC = 96; // steps of the arc that says how much longer a beacon runs
 const WAVES = 14; // waves of light in the air at once
 const GATE_THICKNESS = 0.2, GATE_SLICES = 4, GATE_SLIDE_SECONDS = 1.6;
 
@@ -50,25 +52,27 @@ export function createBountyProps(scene) {
   const root = new Group();
   root.name = "bounty-props";
   scene.add(root);
+  const stage = new Group(); // what belongs to one match
+  root.add(stage);
+  const posts = createEchoPosts(root);
   const unitBox = new BoxGeometry(1, 1, 1);
   const coreGeometry = new BoxGeometry(0.34, 0.34, 0.34);
   const hoopGeometry = new TorusGeometry(0.3, 0.018, 6, 28);
   // light on the ground under a thing, brightest in the middle
   const poolGeometry = faded(new CircleGeometry(1, 28), (x, y) => (1 - Math.hypot(x, y)) ** 2);
-  // a wall of light standing on a circle, gone at its top; and a slice of light, gone at its rim
+  // a wall of light standing on a circle, gone at its top; and a column of it, gone far up
   const wallGeometry = faded(new CylinderGeometry(1, 1, 1, 56, 6, true).translate(0, 0.5, 0), (x, y) => (1 - y) ** 2);
-  const slice = (Math.PI * 2) / BOUNTY.echo.sectors;
-  const sliceGeometry = faded(new RingGeometry(0.06, 1, 14, 8, -slice / 2, slice), (x, y) => 1 - Math.hypot(x, y));
-  // and the edge that stands on the slice's middle line: lying flat it cannot be read from the side
-  const edgeGeometry = faded(new PlaneGeometry(1, 0.24, 14, 4).translate(0.5, 0.12, 0).rotateX(Math.PI / 2), (x, y, z) => (1 - x) * (1 - z / 0.24) ** 1.5);
-  const shared = [unitBox, coreGeometry, hoopGeometry, poolGeometry, wallGeometry, sliceGeometry, edgeGeometry];
+  const columnGeometry = faded(new CylinderGeometry(0.75, 1, 1, 20, 10, true).translate(0, 0.5, 0), (x, y) => (1 - y) ** 1.4);
+  const drumGeometry = new CylinderGeometry(0.5, 0.56, 1, 10);
+  const ascents = createAscents(root, { wall: wallGeometry, column: columnGeometry, pool: poolGeometry });
+  const shared = [unitBox, coreGeometry, hoopGeometry, poolGeometry, wallGeometry, columnGeometry, drumGeometry];
   // One of each lamp colour for everything that has lamps: a lamp changes by changing its material.
   const lampOf = Object.fromEntries([["off", 0x1b1310], ["red", RED], ["amber", AMBER], ["lime", LIME]]
     .map(([name, color]) => [name, new MeshBasicMaterial({ color, toneMapped: false, fog: false })]));
   const pale = new MeshBasicMaterial({ color: BONE, toneMapped: false, fog: false });
   const steel = new MeshStandardMaterial({ color: 0x23262a, roughness: 0.62, metalness: 0.7 });
-  let owned = [], gates = [], pad = null, cores = new Map(), clock = 0, physics = null;
-  let injectors = [], echoes = [], embers = [], waves = [], drawn = null, slotLights = [];
+  let owned = [], gates = [], beacons = [], cores = new Map(), clock = 0, physics = null, ours = null;
+  let embers = [], waves = [], drawn = null, slotLights = [];
   const marks = new Map(); // "gate:UG01" -> where the hand goes on it (src/raid/reach.js)
 
   const keep = (resource) => (owned.push(resource), resource);
@@ -101,15 +105,16 @@ export function createBountyProps(scene) {
 
   function reset() {
     for (const gate of gates) unsealGate(gate);
-    for (const child of [...root.children]) root.remove(child);
+    stage.clear();
+    posts.reset();
+    ascents.reset();
     for (const resource of owned) resource.dispose();
     owned = [];
     gates = [];
-    pad = drawn = null;
+    beacons = [];
+    drawn = null;
     cores = new Map();
     marks.clear();
-    injectors = [];
-    echoes = [];
     embers = [];
     waves = [];
     slotLights = [];
@@ -170,8 +175,8 @@ export function createBountyProps(scene) {
     edge.position.y = 1.255;
     post.add(body, edge);
     const row = lampRow(post, 0.25, 0.17, 1.08, 0.11);
-    // Under them a slot for every time core it wants before it does anything, lit like the ones on the
-    // injection posts; until they all are, the lamps and the edge stay dark.
+    // Under them a slot for every time core it wants before it does anything, lit by the ones that have
+    // been found; until they all are, the lamps and the edge stay dark.
     const wants = BOUNTY.gate.needs;
     const slots = Array.from({ length: terminal ? wants : 0 }, (_, index) => {
       const slot = block(slotLight(index), 0.16, 0.13, 0.03);
@@ -180,9 +185,9 @@ export function createBountyProps(scene) {
       return slot;
     });
     lamps.push(row);
-    root.add(group);
+    stage.add(group);
     if (terminal) { // 3v3 对抗 has nothing to work here: the doors are walls there
-      root.add(post);
+      stage.add(post);
       const face = [normal[0] * outward, normal[1] * outward];
       marks.set(`gate:${site.id}`, { mark: { x: post.position.x + face[0] * 0.14, y: minY + 1.08, z: post.position.z + face[1] * 0.14 }, out: face });
     }
@@ -191,87 +196,74 @@ export function createBountyProps(scene) {
     return gate;
   }
 
-  // The light of the `index`-th core that went in, wherever it shows: one material for all of them.
+  // The light of the `index`-th core that was found: one material for all the terminals.
   function slotLight(index) {
     return slotLights[index] ||= keep(new MeshBasicMaterial({ color: UNLIT, toneMapped: false, fog: false }));
   }
 
-  // Outside a bunker entrance: a waist-high post with a socket on top and one slot for every time
-  // core there is. A slot fills with the light of the core that went in, on all the posts at once.
-  function buildInjector(site) {
-    const group = new Group();
-    group.position.set(site.pos.x, site.pos.y, site.pos.z);
-    const base = block(steel, 0.52, 0.1, 0.52), body = block(steel, 0.3, 1.16, 0.3), head = block(steel, 0.4, 0.08, 0.4);
-    base.position.y = 0.05;
-    body.position.y = 0.66;
-    head.position.y = 1.28;
-    const band = keep(new MeshBasicMaterial({ color: BONE, toneMapped: false, fog: false }));
-    const hoop = new Mesh(hoopGeometry, band);
-    hoop.rotation.x = Math.PI / 2;
-    hoop.scale.setScalar(0.62);
-    hoop.position.y = 1.36;
-    group.add(base, body, head, hoop);
-    for (let index = 0; index < BOUNTY.elites.titles.length; index++) {
-      const material = slotLight(index);
-      for (const face of [0, 1, 2, 3]) {
-        const slot = block(material, 0.16, 0.13, 0.03), turn = new Group();
-        slot.position.set(0, 0.42 + index * 0.24, 0.155);
-        turn.rotation.y = (face * Math.PI) / 2;
-        turn.add(slot);
-        group.add(turn);
-      }
+  // A squad's way out: a knee-high drum with a mast on it and a hoop for a lamp, dark until its own
+  // squad knows of it. Once started it draws the circle to stand in, with an arc in it that runs out,
+  // and a column of light the whole map can see.
+  function buildBeacon(point, own) {
+    const group = new Group(), radius = point.radius || BOUNTY.extraction.radius, colour = own ? LIME : RED;
+    group.position.copy(point.pos);
+    const drum = new Mesh(drumGeometry, steel), mast = block(steel, 0.12, 1, 0.12), head = block(steel, 0.34, 0.1, 0.34);
+    drum.scale.set(0.8, 0.34, 0.8);
+    drum.position.y = 0.17;
+    mast.position.y = 0.8;
+    head.position.y = 1.3;
+    for (let foot = 0; foot < 3; foot++) {
+      const leg = block(steel, 0.1, 0.08, 0.62), turn = new Group();
+      leg.position.set(0, 0.05, 0.6);
+      turn.rotation.y = (foot * Math.PI * 2) / 3;
+      turn.add(leg);
+      group.add(turn);
     }
-    const pool = new Mesh(poolGeometry, keep(glow(BONE, 0, true)));
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.y = 0.05;
-    pool.scale.setScalar(2.2);
-    group.add(pool);
-    root.add(group);
-    marks.set(`inject:${site.id}`, { mark: { x: site.pos.x, y: site.pos.y + 1.36, z: site.pos.z }, out: null });
-    return { id: site.id, group, band, pool, flash: 0, colour: BONE };
+    const lamp = keep(new MeshBasicMaterial({ color: UNLIT, toneMapped: false, fog: false }));
+    const hoop = new Mesh(hoopGeometry, lamp), stripe = block(lamp, 0.13, 0.5, 0.13);
+    hoop.rotation.x = Math.PI / 2;
+    hoop.scale.setScalar(0.72);
+    hoop.position.y = 1.4;
+    stripe.position.y = 0.86;
+    group.add(drum, mast, head, hoop, stripe);
+    const field = new Group(), line = keep(glow(colour, 0.8)), rest = keep(glow(colour, 0.9));
+    const ring = new Mesh(keep(new RingGeometry(radius - 0.14, radius, 72)), line);
+    const arc = new Mesh(keep(new RingGeometry(radius - 0.75, radius - 0.35, ARC, 1, Math.PI / 2, Math.PI * 2)), rest);
+    for (const mesh of [ring, arc]) {
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.07;
+    }
+    const wall = new Mesh(wallGeometry, keep(glow(colour, 0.4, true)));
+    wall.scale.set(radius, 1.5, radius);
+    const column = new Mesh(columnGeometry, keep(glow(colour, 0.5, true)));
+    column.position.y = 1.4;
+    column.frustumCulled = false;
+    field.add(ring, arc, wall, column);
+    field.visible = false;
+    group.add(field);
+    stage.add(group);
+    marks.set(`beacon:${point.id}`, { mark: { x: point.pos.x, y: point.pos.y + 1.4, z: point.pos.z }, out: null });
+    return { id: point.id, team: point.team, own, group, field, lamp, line, rest, arc, wall, column, colour };
   }
 
-  // An echo post is a box on a wall (echo-models.js); what it answers is laid on the floor before it.
-  function buildEcho(site) {
-    const group = new Group(), at = site.at || [site.pos.x, site.pos.y + 1.45, site.pos.z], out = site.out || [0, 1];
-    group.position.set(site.pos.x, site.pos.y, site.pos.z);
-    root.add(group);
-    marks.set(`echo:${site.id}`, { mark: { x: at[0] + out[0] * ECHO_MARK, y: at[1] - 0.045, z: at[2] + out[1] * ECHO_MARK }, out });
-    return { id: site.id, group, at, out, coat: site.coat };
+  function paint(beacon, colour) {
+    if (beacon.colour === colour) return;
+    beacon.colour = colour;
+    for (const material of [beacon.line, beacon.rest, beacon.wall.material, beacon.column.material]) material.color.setHex(colour);
   }
 
-  // sites: the same object the rules were built from. team: whose way out to draw.
+  // sites: the same object the rules were built from. team: ours, whose beacon is lime.
   // physics: where the shut gates put their collision; without it they are only pictures.
+  // roomSun: the daylight in the map's rooms, for the paint of the echo posts.
   // terminals: false leaves the terminals out (a match in which the gates never open).
-  function begin(sites, { team: ownTeam = null, physics: world = null, terminals = true } = {}) {
+  function begin(sites, { team: ownTeam = null, physics: world = null, roomSun = null, terminals = true } = {}) {
     reset();
+    ours = ownTeam;
     physics = world;
     gates = (sites.gates || []).filter((site) => site.door).map((site) => buildGate(site, terminals));
-    injectors = (sites.injectors || []).map(buildInjector);
-    echoes = (sites.echoes || []).map(buildEcho);
-    if (echoes.length) {
-      const boxes = createEchoBoxes(echoes);
-      keep(boxes.geometry);
-      root.add(boxes);
-    }
-    const point = (sites.extractions || []).find((spot) => spot.team === ownTeam);
-    if (point) {
-      const group = new Group(), radius = point.radius || BOUNTY.extraction.radius;
-      group.position.copy(point.pos);
-      const material = keep(glow(LIME, 0.5));
-      const ring = new Mesh(keep(new RingGeometry(radius - 0.16, radius, 48)), material);
-      const inner = new Mesh(keep(new RingGeometry(radius * 0.42, radius * 0.42 + 0.06, 40)), material);
-      for (const mesh of [ring, inner]) {
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.y = 0.06;
-      }
-      const wall = new Mesh(wallGeometry, keep(glow(LIME, 0.2, true)));
-      wall.scale.set(radius, 0.5, radius);
-      group.add(ring, inner, wall);
-      group.visible = false;
-      root.add(group);
-      pad = { group, inner, wall, material, team: ownTeam, pos: point.pos };
-    }
+    posts.begin(sites.echoes || [], { physics, roomSun });
+    for (const [id, entry] of posts.marks) marks.set(`echo:${id}`, entry);
+    beacons = (sites.extractions || []).map((point) => buildBeacon(point, point.team === ownTeam));
     if (!terminals) return;
     // The ropes keep a red lamp of their own: the way out of the hall once its power is gone.
     for (const rope of ROPES) {
@@ -286,29 +278,15 @@ export function createBountyProps(scene) {
       pool.scale.setScalar(2.6);
       group.add(lamp, pool);
       group.visible = false;
-      root.add(group);
+      stage.add(group);
       embers.push({ group, pool });
     }
     // Waves are made up front: one that goes off in a fight costs nothing.
     for (let i = 0; i < WAVES; i++) {
       const mesh = new Mesh(wallGeometry, keep(glow(BONE, 0, true)));
       mesh.visible = false;
-      root.add(mesh);
+      stage.add(mesh);
       waves.push({ mesh, t: 0, seconds: 0, from: 0, to: 0, height: 0, strength: 0 });
-    }
-    for (const post of [...injectors, ...echoes]) {
-      const fan = new Mesh(sliceGeometry, keep(glow(BONE, 0, true)));
-      fan.position.y = 0.09;
-      fan.visible = false;
-      fan.rotation.order = "YXZ";
-      fan.rotation.x = -Math.PI / 2;
-      fan.add(new Mesh(edgeGeometry, fan.material));
-      post.group.add(fan);
-      post.fan = { mesh: fan, t: Infinity, seconds: 0, bearing: 0, beats: [] };
-      if (post.at) { // it hangs on a wall, and what it means may lie behind that
-        fan.material.depthTest = false;
-        fan.renderOrder = 4;
-      }
     }
   }
 
@@ -325,24 +303,14 @@ export function createBountyProps(scene) {
     free.mesh.visible = false;
   }
 
-  // A post shows which way: its slice of light lies towards `bearing` (atan2(dx, dz)), stays `seconds`
-  // and swells at every one of `beats` (seconds from now). An injection post's swings round to it.
-  function sweep(id, bearing, { colour = BONE, seconds = 4, beats = [] } = {}) {
-    const post = [...injectors, ...echoes].find((entry) => entry.id === id);
-    if (!post?.fan) return;
-    Object.assign(post.fan, { t: 0, seconds, bearing, beats });
-    post.fan.mesh.material.color.setHex(colour);
-  }
-
-  // A post has taken a time core.
-  function answer(id, colour) {
-    const post = injectors.find((entry) => entry.id === id);
-    if (post) Object.assign(post, { flash: 1, colour });
-  }
-
   // The Boss draws its light in for `seconds`.
   function draw(pos, seconds) {
     drawn = { pos: { x: pos.x, y: pos.y, z: pos.z }, left: seconds, seconds, next: 0 };
+  }
+
+  // The light a squad leaves in, over a ring of `radius` metres.
+  function ascend(pos, colour, radius = BOUNTY.extraction.radius) {
+    ascents.start(pos, colour, { radius, ...BOUNTY.extraction.lift });
   }
 
   // ---------------------------------------------------------------- frame
@@ -356,7 +324,7 @@ export function createBountyProps(scene) {
     pool.position.y = 0.05;
     pool.scale.setScalar(1.3);
     group.add(body, pool);
-    root.add(group);
+    stage.add(group);
     const token = { group, body, pool, material, colour };
     map.set(id, token);
     return token;
@@ -373,17 +341,6 @@ export function createBountyProps(scene) {
       entry.mesh.scale.set(radius, entry.height, radius);
       entry.mesh.material.opacity = entry.strength * (entry.to > entry.from ? (1 - k) ** 1.5 : Math.min(1, k * 4));
     }
-    for (const { fan, at: still } of [...injectors, ...echoes]) {
-      if (!fan || fan.t >= fan.seconds) continue;
-      fan.t += dt;
-      const { mesh, t } = fan;
-      mesh.visible = t < fan.seconds;
-      const turned = still ? 1 : 1 - (1 - Math.min(1, t / 0.7)) ** 3;
-      mesh.rotation.y = fan.bearing - Math.PI / 2 + (1 - turned) * Math.PI * 1.5;
-      mesh.scale.setScalar(1.2 + 4.8 * turned);
-      const beat = fan.beats.reduce((level, at) => (t >= at ? Math.max(level, Math.exp(-(t - at) / 0.2)) : level), 0);
-      mesh.material.opacity = (0.28 + 0.72 * beat) * Math.min(1, t / 0.15, (fan.seconds - t) / 0.6);
-    }
     if (!drawn) return;
     drawn.left -= dt;
     if ((drawn.next -= dt) <= 0) {
@@ -395,12 +352,13 @@ export function createBountyProps(scene) {
   }
 
   // state: rules.state. view: rules.view(ownTeam), the only source for things that are secret.
-  // eye: where the player looks from. held: the colour of the time core in the player's hands.
-  function update(dt, state, view, { eye = null, held = null } = {}) {
+  // eye: where the player looks from.
+  function update(dt, state, view, { eye = null } = {}) {
     clock += dt;
     const blink = 0.5 + 0.5 * Math.sin(clock * 9);
     const away = (pos) => (eye ? Math.hypot(eye.x - pos.x, eye.z - pos.z) + Math.abs(eye.y - pos.y) : 0);
-    const gateState = state.gate.state, total = BOUNTY.gate.openSeconds, dead = gateState === "sealed" && state.injected < BOUNTY.gate.needs;
+    const gateState = state.gate.state, total = BOUNTY.gate.openSeconds, found = (state.cores || []).filter((core) => core.got);
+    const dead = gateState === "sealed" && (state.found ?? 0) < BOUNTY.gate.needs;
     const lit = gateState === "opening" ? Math.min(LAMPS, 1 + Math.floor((1 - state.gate.left / total) * LAMPS)) : 0;
     for (const gate of gates) {
       if (gateState === "open") {
@@ -421,32 +379,37 @@ export function createBountyProps(scene) {
       gate.stripe.material = gateState === "opening" && blink > 0.5 ? lampOf.red : lampOf.amber;
     }
 
-    const spent = (state.cores || []).filter((core) => core.state === "used");
-    slotLights.forEach((light, index) => light.color.setHex(spent[index] ? titleDef(spent[index].title)?.colour ?? BONE : UNLIT));
-    for (const post of injectors) {
-      const distance = away(post.group.position);
-      post.group.visible = distance < POST_SHOWN;
-      if (!post.group.visible) continue;
-      post.flash = Math.max(0, post.flash - dt / 2.2);
-      // It answers a core brought near it, before a hand is laid on it.
-      const near = held != null && distance < 14 ? 1 - distance / 18 : 0;
-      const breath = near ? near * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(clock * (3 + 5 * near)))) : 0;
-      const level = Math.max(post.flash, breath);
-      post.band.color.setHex(post.flash > breath ? post.colour : near ? held : BONE).multiplyScalar(0.16 + 1.3 * level);
-      post.pool.material.color.setHex(post.flash > breath ? post.colour : held ?? BONE);
-      post.pool.material.opacity = 0.7 * level;
-      post.pool.scale.setScalar(2.2 + 3 * post.flash);
-    }
+    slotLights.forEach((light, index) => light.color.setHex(found[index] ? titleDef(found[index].title)?.colour ?? BONE : UNLIT));
+    posts.update(dt, { eye, time: state.time ?? clock });
 
-    if (pad) {
-      // Only for a squad that has earned it, and only from close by.
-      const show = view?.extraction ? Math.max(0, Math.min(1, (BOUNTY.beacon.ring - away(pad.pos)) / 2)) : 0;
-      pad.group.visible = show > 0;
-      const live = state.extracting.has(pad.team);
-      pad.material.opacity = show * (live ? 0.55 + 0.4 * blink : 0.5);
-      pad.wall.material.opacity = show * (live ? 0.5 : 0.2);
-      pad.wall.scale.y = live ? 1.1 + 0.3 * blink : 0.5;
-      pad.inner.rotation.z = clock * 0.5;
+    ascents.update(dt, eye);
+    for (const beacon of beacons) {
+      // Whoever started it, whosever it is: its light is the colour of the squad that leaves by it.
+      const [team, live] = [...(state.beacons || [])].find(([, entry]) => entry.point === beacon.id) || [];
+      const { group, field, lamp } = beacon;
+      if (live) paint(beacon, team === ours ? LIME : RED);
+      group.visible = Boolean(live) || away(group.position) < DEVICE_SHOWN;
+      field.visible = Boolean(live);
+      if (!live) {
+        // Its own squad's, once it knows of it: a slow blink. Anybody else's stays dark.
+        const known = beacon.own && view?.extraction?.id === beacon.id;
+        lamp.color.setHex(known ? LIME : UNLIT);
+        if (known) lamp.color.multiplyScalar(0.12 + 0.9 * beatLight(clock, 1, 2.2));
+        continue;
+      }
+      // Quicker as it runs out.
+      const last = live.left < 10, beat = beatLight(live.seconds - live.left, 1, last ? 0.6 : 1.25);
+      lamp.color.setHex(beacon.colour).multiplyScalar(0.7 + 0.9 * beat);
+      beacon.line.opacity = 0.55 + 0.45 * beat;
+      beacon.rest.opacity = last ? 0.5 + 0.5 * beat : 0.85;
+      beacon.arc.geometry.setDrawRange(0, 6 * Math.max(0, Math.ceil(ARC * (live.left / live.seconds))));
+      beacon.wall.material.opacity = 0.26 + 0.3 * beat;
+      beacon.wall.scale.y = 1.3 + 0.5 * beat;
+      // (thin to whoever fights beside it: it must not hide who is behind it)
+      const near = Math.min(1, Math.max(0, (away(beacon.group.position) - 8) / 22));
+      beacon.column.material.opacity = (0.34 + 0.5 * beat) * (0.22 + 0.78 * near);
+      const width = 0.34 + 0.16 * beat;
+      beacon.column.scale.set(width, 70, width);
     }
     for (const bounty of state.bounties) {
       const onGround = bounty.state === "ground";
@@ -466,10 +429,15 @@ export function createBountyProps(scene) {
   }
 
   return {
-    root, begin, update, reset, wave, sweep, answer, draw, marks,
+    root, begin, update, reset, wave, draw, ascend, marks,
+    // An echo post puts up what it has to show, or has taken a time core (echo-posts.js).
+    show: (id, target) => posts.show(id, target),
+    answer: (id, colour) => posts.answer(id, colour),
     get sealed() { return gates.some((gate) => gate.boxes.length > 0); },
     dispose() {
       reset();
+      posts.dispose();
+      ascents.dispose();
       for (const resource of [...shared, ...Object.values(lampOf), pale, steel]) resource.dispose();
       scene.remove(root);
     },

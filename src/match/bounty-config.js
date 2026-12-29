@@ -4,10 +4,18 @@
 // keep the keys.
 
 export const BOUNTY = {
-  // One clock for the whole map. It starts short; every time core brought to an injection post gives
+  // One clock for the whole map. It starts short; every time core put into an echo post gives
   // everybody `injectSeconds` more, whoever did it. There are three cores a match (elites.titles), so
-  // it cannot run past `maxSeconds`. Out of time, both squads lose.
+  // it cannot run past `maxSeconds` (and what `carryover` put on it). Out of time, whoever is still
+  // there and has no beacon running loses.
   clock: { startSeconds: 270, injectSeconds: 170, maxSeconds: 780 },
+  // A squad that leaves without the Boss's core takes its time cores along into the next hunt:
+  // `perCore` seconds each, added up over hunts left that way in a row, `max` at most. A hunt lost or
+  // won outright empties it. The room keeps it (src/net/room.js); the better of the two squads'
+  // goes onto the shared clock of the next hunt.
+  carryover: { perCore: 90, max: 210 },
+  // The weather of a hunt: as it is now up to `from` seconds in, blue hour from `to` on.
+  dusk: { from: 75, to: 450 },
   protectSeconds: 6, // no damage right after insertion
 
   // Two teams of three (3v3): the room's two squads (src/net/room.js). A slot's archetype is a key
@@ -81,8 +89,9 @@ export const BOUNTY = {
   // start, in rooms drawn from all over the site (src/world/indoor-spots.js), `apart` metres from
   // each other and `clearOfStart` from both insertions; with a chance of `streets` one of them holds
   // the open ground of one of `zones` (art book codes) instead. The last one is not there until
-  // `later.after` cores are in: then it hangs in some room `later.clear` metres or more from every
-  // human (their bot mates do not count), and from nobody's side less than `later.unseen`.
+  // `later.after` cores are spent (put into a post, or carried out of the match): then it hangs in
+  // some room `later.clear` metres or more from every human (their bot mates do not count), and from
+  // nobody's side less than `later.unseen`.
   // `titles`: who leads a stronghold, dealt anew every match. `beats` and `colour` are the one
   // language everything about it speaks: its lamps, its guards' dots, its core, and what an echo post
   // plays about it. The name is only ever on the body and in the line that says what killed you.
@@ -108,33 +117,30 @@ export const BOUNTY = {
   },
   // A time core lies where its Mini-Boss fell, in the box that is left of it: a player takes it out
   // of there (`reach`: how much further off than `range` the core may be from who opens the box), a
-  // bot holds for `seconds`. One hunter carries `carry` at most, drops it going down, and picking it
-  // up does nothing for the clock: it has to be held into an injection post outside a bunker
-  // entrance. The squad that does it is also shown which way the next hunt lies.
+  // bot holds for `seconds`. It takes up a cell of a player's pack like anything else, and whoever
+  // has room may carry several; going down drops them all. Picking one up does nothing for the clock:
+  // it has to be held into an echo post.
   pickup: { seconds: 1, range: 2.4, reach: 2.2 },
-  timeCore: { carry: 1, injectSeconds: 4, range: 2.6 },
-  // Echo posts: `count` of them on walls inside the buildings, dealt by the seed as evenly over the
-  // site as they come, on no map. Read (a hold), one lights the `sectors`-th of the compass its answer
-  // lies in and beats out who it is: the nearest Mini-Boss still up, else the nearest time core lying
-  // about, else the nearest gate. `bands`: metres that count as near and as middling. Once per squad
-  // and post. Metres: `apart` from each other, `clearOfStart`, `clearOfElites`, `clearOfExits`.
-  echo: { count: 4, readSeconds: 2.5, range: 2.4, showSeconds: 4, sectors: 8, bands: [70, 150],
-    apart: 62, clearOfStart: 24, clearOfElites: 34, clearOfExits: 24 },
-  // A squad's right to leave, in halves: three diamonds of two. A part in a Mini-Boss's death (at
-  // least `share` of the damage it took from the squads in its last `window` seconds) is worth `kill`,
-  // an echo post read `echo`. Both squads can have had a part in the same one.
-  permit: { halves: 6, kill: 2, echo: 1, share: 0.15, window: 30 },
-  // Once it may leave, a squad hears its way out: a tick every `far[1]` seconds from `far[0]` metres
-  // on, closing up to `near[1]` at `near[0]`. The ring on the ground only shows within `ring` metres.
-  beacon: { far: [200, 3], near: [5, 0.25], ring: 12 },
-  // The terminals at the bunker doors are dead until `needs` time cores are in, whoever brought them.
-  // Then anyone can work any of them; every door opens `openSeconds` later, for everyone and for
-  // good. It cannot be stopped.
+  timeCore: { injectSeconds: 4 },
+  // Echo posts: `count` of them (least, most) inside the buildings, on walls, consoles and control
+  // panels, dealt by the seed as evenly over the site as they come, on no map. Each does two things.
+  // Read (a hold, once per squad and post) it throws up a hologram for `showSeconds`: the site in
+  // miniature and one exact place on it, the nearest Mini-Boss this squad has not been shown yet, or
+  // with none left the Boss. Then it takes time cores. With less than `rush` seconds on the clock it
+  // takes the core first. All that gives a post away is a glint, `glint.lasts` seconds long, every
+  // `glint.every` (least, most), seen from `glint.range` metres.
+  // Metres: `apart` from each other, `clearOfStart`, `clearOfElites`, `clearOfExits`.
+  echo: { count: [4, 6], readSeconds: 2.5, range: 2.4, showSeconds: 7, rush: 14,
+    glint: { every: [4.5, 8], lasts: 0.55, range: 34 },
+    apart: 50, clearOfStart: 24, clearOfElites: 30, clearOfExits: 24 },
+  // The terminals at the bunker doors are dead until `needs` time cores have been found: taken off the
+  // ground by somebody, whoever it was and whatever became of them since. Then anyone can work any of
+  // them; every door opens `openSeconds` later, for everyone and for good. It cannot be stopped.
   // Four gates: the east ones stand on the -1 landing of each street shaft (y -3.6), with
   // the street door and the first flight open, and ground lower than `belowY` is behind them. The
   // west ones shut the cliff doors on the sunken terrace at terrace level, and say themselves which
   // passage is behind them (src/match/gates.js). Past a gate the way on is a rope (src/world/ropes.js).
-  gate: { needs: 2, operateSeconds: 1.5, openSeconds: 20, range: 2.8, belowY: -3.8 },
+  gate: { needs: 3, operateSeconds: 1.5, openSeconds: 20, range: 2.8, belowY: -3.8 },
 
   // Underground: the Boss squad and the one bounty. The lair is dealt in the cold store, the core
   // vault or the dock, on a spot with `lairClear` metres of open floor around it: the rooms are full
@@ -169,13 +175,24 @@ export const BOUNTY = {
     roar: { chance: 1, far: 0.6, does: ["strobe+dim"] },
     strobe: [0.4, 0.9], dim: 1.2, swing: { degrees: [12, 25], back: 0.6 },
   },
-  // One way out per team, on the surface. Only a squad that has earned its leave can use it; for the
-  // other nothing happens there, and nothing says why. The carrier comes up out of the
-  // bunker by any of its doors and runs for it. Kept `clearOfShafts` from every door, so one squad
-  // cannot hold a door and the way out at once, and within `nearShafts` of the nearest, so every
-  // team has a fair run; `clearOfElites` from the strongholds, the straight run from the nearest
-  // door `clearRun` off them, and `apart` from each other. Metres.
-  extraction: { seconds: 10, radius: 3.6, clearOfShafts: 75, nearShafts: 135, clearOfElites: 40, clearRun: 30, apart: 70 },
+  // One way out per team, on the surface: a beacon. A squad that has had a time core in its hands (or
+  // the Boss's) sees its own on its maps from then on and can start it, a hold of `operateSeconds`
+  // within `range`. Nobody is told where the other squad's is; who comes across it may start that one
+  // just as well. It then runs for `seconds` whatever happens, the match's clock included; whoever of
+  // the squad that started it is within `radius` metres of it when it is through leaves, on their feet
+  // or down, with all they carry. The rest stay in the match and may start one again. Starting it
+  // brings `drop` down around it as long as the Boss is alive: a Mini-Boss without a time core and its
+  // guards, `ring` metres from it (least, most), awake, from `height` metres up.
+  // `lift`: how they leave (src/raid/ascent.js). For `pull` seconds the light draws them in, then it
+  // takes them up `rise` metres, and after `seconds` in all they are gone.
+  // Kept `clearOfShafts` from every bunker door, so one squad cannot hold a door and the way out at
+  // once, and within `nearShafts` of the nearest, so every team has a fair run; `clearOfElites` from
+  // the strongholds, the straight run from the nearest door `clearRun` off them, and `apart` from
+  // each other. Metres.
+  extraction: { seconds: 40, operateSeconds: 1.5, range: 2.6, radius: 7,
+    lift: { seconds: 2.8, pull: 1, rise: 24 },
+    drop: { squad: ["elite", "guard", "guard"], name: "拾荒主教", colour: 0xff3b2f, ring: [9, 17], height: 30, after: [0.6, 2.2] },
+    clearOfShafts: 75, nearShafts: 135, clearOfElites: 40, clearRun: 30, apart: 70 },
   // crawlSpeed: metres a second a downed hunter drags itself along, whatever it carries
   downed: { bleedSeconds: 30, reviveSeconds: 4, reviveRange: 2.4, reviveHealth: 40, revives: 1, grace: 1.5, crawlSpeed: 1.0 },
 
@@ -203,7 +220,7 @@ export const BOUNTY = {
 };
 
 export const BOUNTY_NAMES = { boss: "核心", core: "时核" };
-// The only words the game itself says about what to do.
+// What the entrance and the lobby say of it. In the match: taskLine (squad-view.js).
 export const HUNT_LINE = "猎杀封锁区里的东西。";
 
 export const titleDef = (id, config = BOUNTY) => config.elites.titles.find((title) => title.id === id) || null;

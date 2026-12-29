@@ -20,6 +20,7 @@
 //                   L  "my health ran out" (to the host, which answers with an event)
 //                   x  "I am out of this match"   hi "I am here" (to the host, late or not)
 //                   c  "I take this time core out of its box" (to the host)
+//                   d  "I put this time core down" (to the host)
 //                   b  "I open / change / shut this box", "I put this down" (to the host)
 //   from the host   o  the units it drives, by index       w  where those are, 10 a second
 //                   r  the rules, 5 a second                e  the rules after something happened,
@@ -90,6 +91,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     const held = remotes.get(inn(seatOf.get(from)));
     return held && held.remote.owner === from ? held : null;
   };
+
+  // Neither killed nor out of the match alive.
+  const playing = (id) => !["dead", "gone"].includes(rules.statusOf(id));
 
   // ---------------------------------------------------------------- puppets
 
@@ -326,6 +330,10 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       const held = host && heldOf(from);
       if (held && typeof data[2] === "string") rules.takeCore?.(held.entry.id, data[2]);
     },
+    d(from, data) {
+      const held = host && heldOf(from);
+      if (held && typeof data[2] === "string") rules.leaveCore?.(held.entry.id, data[2]);
+    },
     b(from, [, , op, key, items, place]) {
       const held = host && heldOf(from);
       if (held) hooks.loot?.()?.request(held.entry.id, op, key, items, place);
@@ -421,6 +429,8 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       const state = rules.statusOf(entry.id);
       if (state === "dead") {
         if (body.alive) body.die("bot", null);
+      } else if (state === "gone") {
+        if (body.alive) context.enemies?.retire?.(body); // out by its squad's beacon
       } else if (!body.alive) hooks.revive?.(entry.id); // 3v3 对抗: put back while this page was not listening
       else if (body.downed !== (state === "downed")) body.setDowned(state === "downed");
     }
@@ -514,7 +524,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       if (!remote.player) continue;
       if (intents && remote.flags & FLAG.interact && t - remote.heardAt < 0.5) intents[entry.id] = { interact: true };
       const silence = remote.heardAt ? t - remote.heardAt > SILENT : t - startedAt > SILENT_AT_START;
-      if (silence && rules.statusOf(entry.id) !== "dead") takeover(entry.id);
+      if (silence && playing(entry.id)) takeover(entry.id);
     }
     if (t >= next.world) {
       next.world = t + WORLD_EVERY;
@@ -551,6 +561,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     lethal: (cause, headshot = false) => send(["L", typeof cause === "string" ? out(cause) : null, headshot], hostId),
     // This page's player reaches for a time core: the host says who got it.
     takeCore: (id) => send(["c", id], hostId),
+    leaveCore: (id) => send(["d", id], hostId),
     // Boxes (src/raid/loot-ledger.js): a guest asks the host; the host tells everybody, or the one who asked.
     askBox: (op, key, items = null, place = null) => send(["b", op, key, items, place], hostId),
     tellBoxes(records, to = null) {
@@ -561,7 +572,7 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
     get anyoneLeft() {
       // (3v3 对抗: nobody stays dead; a human counts until they have left, `rules.left`)
       return hooks.active() || [...remotes.values()].some(({ entry, remote }) => remote.player &&
-        (rules.left ? !rules.left(entry.id) : rules.statusOf(entry.id) !== "dead"));
+        (rules.left ? !rules.left(entry.id) : playing(entry.id)));
     },
     // Out of the match for good while it goes on: the host's AI takes the seat.
     quit() {

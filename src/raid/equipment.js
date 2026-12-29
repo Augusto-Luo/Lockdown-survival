@@ -8,6 +8,7 @@ const BAG_SLOTS = 12;
 const CONTAINER_SLOTS = 12;
 const equipmentKind = (type) => type === "slot" ? "weapon" : type === "armor" ? "armor" : null;
 const validZone = (type) => ["bag", "slot", "armor", "container", "ground"].includes(type);
+const isCore = (entry) => itemDef(entry?.id)?.kind === "core";
 const sameCell = (a, b) => a.type === b.type && (a.index ?? null) === (b.index ?? null);
 
 function reorder(items, source, target) {
@@ -28,12 +29,18 @@ export function planRaidMove(state, source, target) {
   if (!Array.isArray(carry) || carry.length !== 2 || !Array.isArray(bag) || !source || !target || !validZone(source.type) || !validZone(target.type)) return { ok: false, reason: "战备状态无效" };
   if (source.type === "ground" || source.type === "container" && !Array.isArray(container) || target.type === "container" && !Array.isArray(container)) return { ok: false, reason: "拖放位置无效" };
   if (sameCell(source, target)) return { ok: false, reason: "" };
-  // A time core never enters the pack: whoever takes it out of the box has it on them, and the
-  // match's rules say who that is (`core`: nothing here has moved, src/raid/raid.js asks them).
-  const lying = source.type === "container" ? container[source.index] : null;
-  if (itemDef(lying?.id)?.kind === "core") return ["container", "ground"].includes(target.type) ? { ok: false, reason: target.type === "ground" ? "请先拾取容器物品" : "" }
-    : { ok: true, core: lying.id, carry: [...carry], bag: cloneItems(bag), container: cloneItems(container), armor, active: carry[0] ? 0 : 1, moved: { ...lying }, dropped: [] };
-  if (target.type === "container" && itemDef(container[target.index]?.id)?.kind === "core") target = { type: "container" };
+  // A time core fills a cell of the pack like anything else, but the match's rules say who has it:
+  // taking one out of a box or putting one down moves nothing here. `core` names it, `leave` is the
+  // way back out, and src/raid/raid.js asks the rules.
+  const handOver = (entry, leave) => ({ ok: true, core: entry.id, leave, carry: [...carry], bag: cloneItems(bag), container: container && cloneItems(container), armor, active: carry[0] ? 0 : 1, moved: { ...entry }, dropped: [] });
+  const lying = source.type === "container" ? container[source.index] : source.type === "bag" ? bag[source.index] : null;
+  if (isCore(lying) && source.type === "container") {
+    if (["container", "ground"].includes(target.type)) return { ok: false, reason: target.type === "ground" ? "请先拾取容器物品" : "" };
+    return bag.length < BAG_SLOTS ? handOver(lying, false) : { ok: false, reason: "背包已满" };
+  }
+  if (isCore(lying) && ["container", "ground"].includes(target.type)) return handOver(lying, true);
+  // What is dropped on the cell of one, from anywhere else, goes beside it.
+  if (source.type !== target.type && isCore((target.type === "bag" ? bag : target.type === "container" ? container : null)?.[target.index])) target = { type: target.type };
   let partial = source.qty != null && ["bag", "container"].includes(source.type) ? Math.floor(source.qty) : null;
   const stack = source.type === "bag" ? bag[source.index] : source.type === "container" ? container?.[source.index] : null;
   if (partial != null && (!stack || !Number.isInteger(partial) || partial < 1 || partial > stack.qty)) return { ok: false, reason: "拆分数量无效" };

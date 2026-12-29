@@ -1,8 +1,8 @@
 // Bounty match HUD layer, laid out around the edges so the middle of the screen stays clear:
 //   top left      the match clock in a capsule, kills, the minimap
 //   top centre    where you are, under the compass
-//   top right     what to do in one line, and under it: a hunt's three diamonds and what the player
-//                 has in hand, as signs without a word; 3v3 对抗's score plate
+//   top right     what to do in one line, and under it what the player has to lose, as signs
+//                 without a word; 3v3 对抗's score plate
 //   lower left    both squadmates, above the player's own armour and health
 //   bottom centre the second jump and the grenade, beside the operator skill
 // plus 3v3 对抗's broadcasts and countdown, the downed screen, the flashbang white-out and the
@@ -18,10 +18,6 @@ const PLATE = { x0: -130.5, z0: -181, w: 293.4008, h: 321.5501 };
 const LIME = "#c1fe04", RED = "#ff3b3b", BONE = "#e9e9e4", INK = "#0b0c0d";
 // Industrial GRID has Latin glyphs only and runs wide; Chinese marks fall back to the system face.
 const GRID_FACE = '"Industrial GRID", "PingFang SC", "Microsoft YaHei", sans-serif';
-const HALVES = 6;
-// A squad's right to leave, half a diamond at a time (left half, right half).
-const DIAMONDS = `<svg viewBox="0 0 84 28" aria-hidden="true">${[14, 42, 70].map((x) => `
-  <path d="M${x - 0.8} 3.2v21.6L${x - 11.6} 14z"/><path d="M${x + 0.8} 3.2v21.6L${x + 11.6} 14z"/>`).join("")}</svg>`;
 const GLYPHS = {
   time: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 10-7 10-7-10z"/><path class="line" d="M5 12h14M12 2v20"/></svg>',
   core: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l8 4.6v9.8l-8 4.6-8-4.6V7.1z"/><path class="line" d="M4 7.1l8 4.6 8-4.6M12 11.7v9.8"/></svg>',
@@ -56,7 +52,8 @@ export function createBountyHud(context) {
         </div>
       </div>
       <div class="bh-row"><em>目标</em><p class="bh-goal" data-bh="goal"></p></div>
-      <div class="bh-signs" data-bh="signs" hidden><span class="bh-held" data-bh="held"></span><span class="bh-permit" data-bh="permit">${DIAMONDS}</span></div>
+      <div class="bh-row bh-aside" data-bh="aside-row" hidden><em>次要目标</em><p class="bh-goal" data-bh="aside"></p></div>
+      <div class="bh-signs" data-bh="signs" hidden><span class="bh-held" data-bh="held"></span></div>
     </div>
     <div class="bh-mates" data-bh="mates"></div>
     <div class="bh-abil">
@@ -95,7 +92,7 @@ export function createBountyHud(context) {
     </div>
     <div class="bh-big" hidden><div class="bh-big-frame"><canvas width="1100" height="1206"></canvas>
       <header><span class="mx-k">SECTOR FOLD // 战区态势</span><b data-bh="big-line"></b></header>
-      <footer><span class="sk"><i class="k-arena"></i>战场边界</span><span class="all"><i class="k-mate"></i>队友</span><span class="all"><kbd>M</kbd> 关闭</span></footer></div></div>
+      <footer><span class="sk"><i class="k-arena"></i>战场边界</span><span data-bh="exit-key" hidden><i class="k-exit"></i>撤离点</span><span class="all"><i class="k-mate"></i>队友</span><span class="all"><kbd>M</kbd> 关闭</span></footer></div></div>
     <div class="bh-flash"></div>`;
   context.hud.root.appendChild(root);
   const field = (name) => root.querySelector(`[data-bh="${name}"]`);
@@ -103,8 +100,7 @@ export function createBountyHud(context) {
   const bigPanel = root.querySelector(".bh-big"), cast = root.querySelector(".bh-cast"), down = root.querySelector(".bh-down");
   const castText = cast.querySelector("b"), mates = field("mates");
   const redeploy = root.querySelector(".bh-redeploy");
-  const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), signs = field("signs"), permit = field("permit"), thrown = field("throw"), jump = field("jump");
-  const facets = [...permit.querySelectorAll("path")];
+  const gate = root.querySelector(".bh-gate"), flash = root.querySelector(".bh-flash"), signs = field("signs"), thrown = field("throw"), jump = field("jump");
   const clockEl = root.querySelector(".bh-clock");
   // the clock was given more: it takes the light of what gave it
   context.events?.on?.("hunt:clock", ({ colour }) => {
@@ -182,6 +178,37 @@ export function createBountyHud(context) {
       g.stroke();
       g.restore();
     }
+    // a hunt: our way out, once we know of it; with its beacon running the ring round it fills
+    if (view.exit) {
+      const x = px(view.exit.pos.x), y = pz(view.exit.pos.z), r = 6 * unit, live = view.exit.progress != null;
+      const diamond = (size) => {
+        g.beginPath();
+        g.moveTo(x, y - size); g.lineTo(x + size, y); g.lineTo(x, y + size); g.lineTo(x - size, y);
+        g.closePath();
+      };
+      if (live) {
+        const spread = (pulse % 1.25) / 1.25;
+        g.globalAlpha = 1 - spread;
+        g.beginPath();
+        g.arc(x, y, r * (1.2 + 1.8 * spread), 0, Math.PI * 2);
+        g.strokeStyle = LIME;
+        g.lineWidth = 1.6 * unit;
+        g.stroke();
+        g.globalAlpha = 1;
+        g.beginPath();
+        g.arc(x, y, r * 1.75, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * view.exit.progress);
+        g.stroke();
+      }
+      diamond(r * 1.3);
+      g.fillStyle = INK;
+      g.fill();
+      diamond(r);
+      g.fillStyle = LIME;
+      g.fill();
+      diamond(r * 0.42);
+      g.fillStyle = INK;
+      g.fill();
+    }
     for (const mate of view.mates || []) {
       const x = px(mate.pos.x), y = pz(mate.pos.z), r = 5.5 * unit;
       if (mate.state === "downed" && pulse % 0.6 >= 0.36) continue;
@@ -249,14 +276,14 @@ export function createBountyHud(context) {
       mates.replaceChildren();
       drawIn = locIn = 0;
     },
-    // state: { timeLeft, hotAt? (seconds left at which the clock turns red: 120), kills, goal, mates: [{ name, note, health, state }],
+    // state: { timeLeft, hotAt? (seconds left at which the clock turns red: 120), kills, goal, aside? (a second objective under it), mates: [{ name, note, health, state }],
     //          down: { left, max, text } | null, bigLine, throwable: { name, count, other },
-    //          permit: { halves: 0..6, unlocked } | null, held: [{ kind: "time" | "core", colour, beats }]   (a hunt's signs),
-    //          flash: 0..1, gate: { left, total, label } | null   (3v3 对抗's countdown to the start),
+    //          held: [{ kind: "time" | "core", colour, beats }]   (a hunt's signs),
+    //          flash: 0..1, gate: { left, total, label } | null   (3v3 对抗's countdown to the start, a hunt's beacon),
     //          redeploy: { left, total, gun, line } | null   (3v3 对抗: dead, seconds until put back, the gun the squad is on),
     //          score: { kicker, teams: [{ name, wins, own, of?, progress?, gun? }, …two] } | null   (3v3 对抗: the rung each
     //                   squad is on; with `of` a bar per squad, `of` rungs long, filled to `progress`, named by `gun`),
-    //          map: { mates: [{ pos, state }], ring? } }
+    //          map: { mates: [{ pos, state }], ring?, exit?: { pos, progress: 0..1 | null (not running) } | null } }
     update(dt, state) {
       pulse = (pulse + dt) % 6;
       const pos = context.player.pos;
@@ -264,6 +291,8 @@ export function createBountyHud(context) {
       set("clock-tone", state.timeLeft <= (state.hotAt ?? 120) ? "hot" : "", (tone) => { field("clock").dataset.tone = tone; });
       set("kills", String(state.kills));
       set("goal", state.goal || "");
+      set("aside", state.aside || "");
+      set("aside-on", state.aside ? "1" : "", (value) => { field("aside-row").hidden = !value; });
       set("score-on", state.score ? "1" : "", (value) => {
         field("score").hidden = !value;
         bigPanel.dataset.mode = value ? "skirmish" : "";
@@ -287,19 +316,12 @@ export function createBountyHud(context) {
           }
         }
       }
-      set("signs-on", state.permit ? "1" : "", (value) => { signs.hidden = !value; });
-      if (state.permit) {
-        const { halves, unlocked } = state.permit;
-        set("permit-n", halves, (value) => {
-          facets.forEach((facet, index) => {
-            const on = index < value;
-            facet.classList.toggle("fresh", on && !facet.classList.contains("on") && value > 0);
-            facet.classList.toggle("on", on);
-          });
-        });
-        set("permit-open", unlocked || halves >= HALVES ? "1" : "", (value) => { permit.classList.toggle("open", Boolean(value)); });
-        set("held", (state.held || []).map((item) => `${item.kind}:${item.colour}:${item.beats}`).join(","), () => {
-          field("held").replaceChildren(...(state.held || []).map((item) => {
+      const inHand = state.held || [];
+      set("signs-on", inHand.length ? "1" : "", (value) => { signs.hidden = !value; });
+      set("exit-key", state.map?.exit ? "1" : "", (value) => { field("exit-key").hidden = !value; });
+      if (inHand.length) {
+        set("held", inHand.map((item) => `${item.kind}:${item.colour}:${item.beats}`).join(","), () => {
+          field("held").replaceChildren(...inHand.map((item) => {
             const glyph = document.createElement("i");
             glyph.innerHTML = GLYPHS[item.kind];
             glyph.dataset.beats = item.beats;

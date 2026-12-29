@@ -15,20 +15,15 @@ const team = (id, start, ...slots) => ({ id, start: { pos: v(start), yaw: 0 },
   members: slots.map((slot, i) => ({ id: slot === "player" ? slot : id + i, slot, name: id + i })) });
 const sites = { lair: { pos: v(160), zone: "UG", label: "巢穴" },
   elites: [{ id: "elite-N1", zone: "N1", pos: v(-120), title: "matin", label: "据点" }],
-  injectors: [{ id: "inject-UG01", pos: v(90) }], echoes: [{ id: "echo-1", pos: v(-300) }],
+  echoes: [{ id: "echo-1", pos: v(-300) }],
   gates: [{ id: "UG01", pos: v(100), label: "闸门" }],
   extractions: ["alpha", "hounds"].map((team, i) => ({ id: "exit-" + team, team, pos: v(100 + i * 20), label: "撤离" })) };
 const hounds = team("hounds", 120, "vanguard", "sentinel", "vulture");
 const teams = [team("alpha", 0, "player", "sentinel", "vanguard"), hounds];
 // Both squads played by bots, the human's too.
 const botTeams = [team("alpha", -200, "vanguard", "sentinel", "vulture"), hounds];
-// Every diamond a squad needs (how it earns them is in tests/bounty-rules.test.mjs).
-function leave(rules, team) {
-  rules.view(team);
-  Object.assign(rules.state.permits.get(team), { kills: new Set(["elite-N1", "elite-W1", "elite-E2"]), unlocked: true });
-}
 // As many time cores in as the terminals want (tests/bounty-rules.test.mjs has the rest of that).
-const wake = (rules) => { rules.state.injected = BOUNTY.gate.needs; };
+const wake = (rules) => { rules.state.found = BOUNTY.gate.needs; };
 // The Boss down twice, its core on the ground at `pos`.
 function bossDies(rules, by, pos) {
   rules.bossBroken({ pos });
@@ -183,19 +178,18 @@ test("a companion follows, escorts the player and holds only the revive interact
   assert.deepEqual(rules.carrying("alpha1"), []);
 });
 
-test("a Mini-Boss's death counts for the squad that shot it, its time core goes into the nearest post, then the bots open a gate", async () => {
-  const { body, move, run, rules, log } = await game({ eliteSquad: ["elite"] });
+test("a Mini-Boss's time core goes into the nearest post, which is read on the way, then the bots open a gate", async () => {
+  const { body, move, run, rules, log } = await game({ eliteSquad: ["elite"] }, teams, { ...sites, echoes: [{ id: "echo-1", pos: v(90) }] });
   move("hounds0", -120); move("elite-N1-0", -119);
   body("elite-N1-0").damage(9999, v(-119), null, "body", body("hounds0"));
   const fell = log.find(e => e.type === "elite:killed");
   assert.deepEqual([fell.site, fell.title], ["elite-N1", "matin"]);
-  assert.equal(rules.halvesOf("hounds"), 2);
-  assert.equal(rules.halvesOf("alpha"), 0);
   run(3);
   assert.equal(rules.coreOf("hounds0")?.id, "core-elite-N1");
   assert.equal(body("hounds0").hunt.plan, "inject");
   const before = rules.state.deadline;
-  move("hounds0", 90); run(BOUNTY.timeCore.injectSeconds + 1);
+  move("hounds0", 90); run(BOUNTY.echo.readSeconds + BOUNTY.timeCore.injectSeconds + 1.5);
+  assert.equal(rules.view("hounds").echoes[0].read, true);
   assert.equal(rules.state.deadline, before + BOUNTY.clock.injectSeconds);
   move("hounds0", 100); run(BOUNTY.gate.operateSeconds + 1.5);
   assert.equal(rules.view("hounds").gate.state, "sealed", "one core in: the terminals are dead, and it leaves them alone");
@@ -333,7 +327,7 @@ test("sealed gates prevent hunters choosing an underground destination", async (
   }
 });
 
-test("with nothing left to hunt on the surface both squads make for a gate, and a carrier with leave for its own exit", async () => {
+test("with nothing left to hunt on the surface both squads make for a gate, and a carrier for its own exit", async () => {
   const { rules, move, body, run } = await game({}, botTeams);
   rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(-120) });
   wake(rules);
@@ -343,9 +337,6 @@ test("with nothing left to hunt on the surface both squads make for a gate, and 
   move("hounds0", 100);
   rules.update(1.6, { hounds0: { interact: true } });
   assert.equal(rules.carrying("hounds0").length, 1);
-  run(1);
-  assert.equal(body("hounds0").hunt.plan, "permit", "without its leave there is nowhere to take it");
-  leave(rules, "hounds");
   run(1);
   assert.equal(body("hounds0").hunt.plan, "extract");
   assert.equal(body("hounds0").hunt.destination.x, 120);
@@ -360,7 +351,6 @@ async function opened() {
   wake(rules);
   move("hounds0", 100); rules.update(1.7, { hounds0: { interact: true } });
   for (let i = 0; i < 22; i++) rules.update(1, {});
-  leave(rules, "hounds");
   assert.equal(rules.view("hounds").gate.state, "open");
   return g;
 }
@@ -634,7 +624,7 @@ test("on the way to a stronghold the scout reads an echo post it passes, then ca
     assert.equal(body("hounds0").hunt.plan, "elite", "the squad does not wait for it");
   }
   assert.ok(plans.has("echo"));
-  assert.equal(rules.halvesOf("hounds"), 1);
+  assert.equal(rules.view("hounds").echoes[0].read, true);
   assert.equal(scout.hunt.plan, "elite", "and it is back with them");
   assert.ok(gap(scout, body("hounds0")) < 16);
 });
@@ -872,4 +862,44 @@ test("a bot somebody is on does not stand still with a syringe", async () => {
   move("player", 300);
   run(8);
   assert.ok(point.medical.length < doses, `left alone again it heals (${point.hp})`);
+});
+
+test("a squad out of time leaves with what it has: it starts its beacon, fights what comes down on it from inside the ring, and is gone at the end", async () => {
+  const { rules, body, move, run, roster, log } = await game({}, botTeams);
+  for (const id of ["alpha0", "alpha1", "alpha2"]) move(id, -900, 500);
+  ["hounds0", "hounds1", "hounds2"].forEach((id, i) => move(id, 116 + i * 3));
+  rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(116) });
+  rules.update(1.2, { hounds0: { interact: true } });
+  assert.equal(rules.earned("hounds"), true);
+  rules.state.deadline = rules.state.time + 25; // too late to take the core anywhere
+  run(5);
+  assert.ok(rules.view("hounds").beacon, "started without a word from anybody");
+  const drop = roster.members(GARRISON).filter((entry) => entry.id.startsWith("drop-1"));
+  assert.equal(drop.length, BOUNTY.extraction.drop.squad.length);
+  assert.equal(drop[0].body.title, BOUNTY.extraction.drop.name);
+  assert.ok(drop.every(({ body }) => !body.hang?.asleep), "awake from the start");
+  assert.equal(rules.state.cores.length, 1, "and none of them has a time core");
+  assert.equal(body("hounds1").hunt.plan, "guard");
+  // (how that fight goes is not the point here)
+  for (const { body: guard } of drop) guard.damage(99999, guard.pos, null, "body", body("hounds0"));
+  run(BOUNTY.extraction.seconds);
+  assert.ok(log.some((event) => event.type === "beacon:closed" && event.who.length));
+  run(BOUNTY.extraction.lift.seconds);
+  const gone = ["hounds0", "hounds1", "hounds2"].filter((id) => rules.statusOf(id) === "gone");
+  assert.ok(gone.length);
+  for (const id of gone) assert.equal(body(id).active, false, `${id} has left the world`);
+  assert.equal(rules.outcome("hounds").result, "partial");
+});
+
+test("with the Boss dead its core goes out by a beacon nothing comes down on", async () => {
+  const { rules, move, run, roster } = await game({}, botTeams);
+  for (const id of ["alpha0", "alpha1", "alpha2"]) move(id, -900, 500);
+  bossDies(rules, "hounds0", v(116));
+  ["hounds0", "hounds1", "hounds2"].forEach((id, i) => move(id, 116 + i * 3));
+  rules.update(1.6, { hounds0: { interact: true } });
+  run(5);
+  assert.ok(rules.view("hounds").beacon);
+  assert.equal(roster.members(GARRISON).filter((entry) => entry.id.startsWith("drop-")).length, 0);
+  run(BOUNTY.extraction.seconds);
+  assert.equal(rules.outcome("hounds").result, "full");
 });

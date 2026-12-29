@@ -316,7 +316,7 @@ export function closeArena(physics) {
 export function skirmishSites(arena, { gates = [], shafts = [] } = {}) {
   return {
     lair: { pos: arena.centre.clone(), label: arena.name },
-    elites: [], extractions: [], echoes: [], injectors: [], gates, shafts, arena,
+    elites: [], extractions: [], echoes: [], gates, shafts, arena,
     teams: null,
   };
 }

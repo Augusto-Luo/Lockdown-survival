@@ -63,9 +63,9 @@ export function armorEntry(armor) {
   return armor?.id ? { id: armor.id, qty: 1, durability: armor.durability } : null;
 }
 
-// Tidy order for the backpack: guns, vests, then what is used most in a fight. Stacks of the same
+// Tidy order for the backpack: time cores, guns, vests, then what is used most in a fight. Stacks of the same
 // item (and the same durability) are merged as far as their stack size allows.
-const KIND_ORDER = ["weapon", "armor", "medical", "armor_kit", "ammo", "throwable"];
+const KIND_ORDER = ["core", "weapon", "armor", "medical", "armor_kit", "ammo", "throwable"];
 export function sortItems(items, limit = 12) {
   const rank = (entry) => {
     const def = itemDef(entry.id);

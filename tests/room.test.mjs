@@ -240,7 +240,7 @@ test("the launch setup carries the squads, the local seat and every seat's kit i
   assert.equal(room.phase, "launching");
   const setup = matchSetup(room, "me");
   assert.equal(setup.own, "alpha");
-  assert.deepEqual(setup.local, { id: "me", name: "我", role: "player", character: "ghost", kit: "breacher", ready: true });
+  assert.deepEqual(setup.local, { id: "me", name: "我", role: "player", character: "ghost", kit: "breacher", ready: true, credit: 0 });
   const alpha = setup.teams.find((team) => team.id === "alpha");
   assert.deepEqual(alpha.members.map((m) => [m.kind, m.local, m.kit, m.archetype]),
     [["bot", false, "assault", "vanguard"], ["bot", false, "breacher", "vanguard"], ["human", true, "breacher", "vanguard"]]);
@@ -363,4 +363,26 @@ test("the admin picks the mode, the arena and the kills a gun; only offered valu
   room = run(room, { type: "start", by: "boss" });
   assert.equal(room.phase, "countdown");
   assert.equal(applyAction(room, { type: "setSettings", by: "boss", mode: "bounty" }).error, ROOM_ERRORS.counting);
+});
+
+test("cores carried out without the Boss's are seconds on the next hunt's clock, for as long as a squad keeps doing it", () => {
+  let room = run(createRoom(), admin("me"), join("pal"));
+  const play = (results, by = "me") => {
+    room = run(room, { type: "setReady", by: "me", ready: true }, { type: "setReady", by: "pal", ready: true });
+    room = run(room, { type: "launch", arm: room.arm });
+    room = run(room, { type: "endMatch", by, results });
+  };
+  const partial = (cores) => ({ result: "partial", cores }), lost = { result: "lost", cores: 0 }, { perCore, max } = BOUNTY.carryover;
+  const credits = () => ["me", "pal"].map((id) => room.players[id].credit);
+  assert.equal(matchSetup(room, "me").bonus, 0);
+  play({ alpha: partial(1), hounds: lost });
+  assert.deepEqual(credits(), [perCore, 0]);
+  assert.equal(matchSetup(room, "pal").bonus, perCore, "the better squad's is on everybody's clock");
+  play({ alpha: partial(2), hounds: partial(1) });
+  assert.deepEqual(credits(), [max, perCore], "added up, to a limit");
+  assert.equal(matchSetup({ ...room, settings: { ...room.settings, mode: "skirmish" } }, "me").bonus, 0);
+  play({ alpha: { result: "full", cores: 1 }, hounds: partial(9) });
+  assert.deepEqual(credits(), [0, max], "a hunt that was won, or lost, starts over");
+  play(undefined);
+  assert.deepEqual(credits(), [0, max], "one that was called off changes nothing");
 });
