@@ -59,6 +59,10 @@ function strips(list, { flying = false } = {}) {
 }
 
 const BEAMS = 16, SPARKS = 54, HEIGHT = 70;
+// Seen from down the street and further it is that many times as strong and its middle that many times
+// as tall, or the haze and the roofs would swallow it and it would look like the beam before it
+// (sky-beam.js) had only gone out. Close by it is as it is.
+const AFAR = { from: 15, to: 70, gain: 7, tall: 5 };
 
 /**
  * wall, column, pool: unit shapes of light that fade out (src/raid/bounty-props.js has them already).
@@ -96,10 +100,8 @@ export function createAscents(stage, { wall, column, pool }, count = 4) {
   /** From `pos` up. radius: of the ring it starts as. */
   function start(pos, colour, { radius, seconds, pull }) {
     const entry = all.find((other) => !other.group.visible) || all.reduce((old, other) => (other.t > old.t ? other : old));
-    Object.assign(entry, { t: 0, radius, seconds, pull });
+    Object.assign(entry, { t: 0, radius, seconds, pull, colour });
     entry.group.position.set(pos.x, pos.y, pos.z);
-    entry.coloured.color.setHex(colour);
-    entry.thin.color.setHex(colour);
     entry.group.visible = true;
   }
 
@@ -115,12 +117,15 @@ export function createAscents(stage, { wall, column, pool }, count = 4) {
       const ring = Math.max(0.02, mixed(radius, Math.min(radius, 1.9), shut) * (1 - out)), high = HEIGHT * up;
       const flare = Math.exp(-(((t - seconds) / 0.16) ** 2)); // the moment they are gone
       // From inside it is walls of light going round, not a white screen.
-      const inside = eye ? smooth(2.2, 6, Math.hypot(eye.x - group.position.x, eye.z - group.position.z)) : 1;
+      const away = eye ? Math.hypot(eye.x - group.position.x, eye.z - group.position.z) : 10, inside = smooth(2.2, 6, away);
+      const afar = smooth(AFAR.from, AFAR.to, away), gain = mixed(1, AFAR.gain, afar);
+      for (const material of [entry.coloured, entry.thin]) material.color.setHex(entry.colour).multiplyScalar(gain);
+      entry.white.color.setScalar(gain);
       parts.beams.scale.set(ring, high, ring);
       parts.beams.rotation.y = 0.5 * t + 1.5 * t * t;
       parts.sheet.scale.set(ring * 1.02, high * 0.5, ring * 1.02);
       const width = mixed(0.15, 1.5, smooth(0.2, pull, t)) * (1 - out) * (1 + 0.5 * flare);
-      parts.core.scale.set(Math.max(0.02, width), high * 1.3, Math.max(0.02, width));
+      parts.core.scale.set(Math.max(0.02, width), high * 1.3 * mixed(1, AFAR.tall, afar), Math.max(0.02, width));
       parts.sparks.scale.set(ring * 1.1, HEIGHT * 0.6, ring * 1.1);
       parts.sparks.position.y = -HEIGHT * 0.6 + 9 * t + 13 * t * t; // out of the ground, faster and faster
       parts.sparks.rotation.y = -0.8 * t;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { CylinderGeometry, Group } from "../src/vendor/three-r180.js";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { AFTERGLOW, createAscents, liftAt, liftCentre } from "../src/effects/ascent.js";
+import { BEAM, createSkyBeam } from "../src/effects/sky-beam.js";
 
 const { lift, radius } = BOUNTY.extraction;
 
@@ -46,4 +47,23 @@ test("the light is there from the start, shows while somebody goes and is dark a
   assert.equal(ascents.running, 0);
   assert.equal(stage.children.length, made, "nothing is made in the match");
   ascents.dispose();
+});
+
+test("the beam over a running beacon reaches the sky, is faint beside it, strong from afar, and goes out when it is through", () => {
+  const stage = new Group(), beam = createSkyBeam(stage), { uniforms } = beam.mesh.material, at = { x: 4, y: 1.4, z: -3 };
+  const run = (seconds, more) => { for (let t = 0; t < seconds; t += 0.05) beam.update(0.05, { at, colour: 0xb4ff33, running: true, age: 5 + t, away: 200, ...more }); };
+  assert.equal(beam.mesh.visible, false);
+  run(0.5);
+  assert.ok(beam.mesh.visible && uniforms.high.value > BEAM.height * 0.95 && BEAM.height > 300);
+  assert.deepEqual(beam.mesh.position.toArray(), [4, 1.4, -3]);
+  const afar = uniforms.level.value;
+  run(0.1, { away: 4 });
+  assert.ok(uniforms.level.value < afar * 0.15, "it must not hide who is behind it");
+  const from = uniforms.phase.value;
+  beam.update(0.1, { at, colour: 0xb4ff33, running: true, age: 9, period: 1.25 });
+  assert.ok(Math.abs((uniforms.phase.value - from + 1) % 1 - 0.08) < 1e-6, "a pulse for every beat");
+  run(0.5, { running: false });
+  assert.equal(beam.mesh.visible, false);
+  beam.dispose();
+  assert.equal(stage.children.length, 0);
 });

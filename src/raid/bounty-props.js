@@ -14,6 +14,7 @@ import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { ROPES } from "../world/ropes.js";
 import { createEchoPosts } from "./echo-posts.js";
 import { createAscents } from "../effects/ascent.js";
+import { createSkyBeam } from "../effects/sky-beam.js";
 
 const LIME = 0xb4ff33, RED = 0xff3b2f, AMBER = 0xffbc3d, BONE = 0xfff1c2, EMBER = 0xff2a18, UNLIT = 0x15130f;
 const LAMPS = 4; // on every gate and terminal: they come on one by one as it opens
@@ -65,6 +66,7 @@ export function createBountyProps(scene) {
   const columnGeometry = faded(new CylinderGeometry(0.75, 1, 1, 20, 10, true).translate(0, 0.5, 0), (x, y) => (1 - y) ** 1.4);
   const drumGeometry = new CylinderGeometry(0.5, 0.56, 1, 10);
   const ascents = createAscents(root, { wall: wallGeometry, column: columnGeometry, pool: poolGeometry });
+  const beams = [createSkyBeam(root), createSkyBeam(root)]; // over a running beacon, one for each squad's
   const shared = [unitBox, coreGeometry, hoopGeometry, poolGeometry, wallGeometry, columnGeometry, drumGeometry];
   // One of each lamp colour for everything that has lamps: a lamp changes by changing its material.
   const lampOf = Object.fromEntries([["off", 0x1b1310], ["red", RED], ["amber", AMBER], ["lime", LIME]]
@@ -108,6 +110,7 @@ export function createBountyProps(scene) {
     stage.clear();
     posts.reset();
     ascents.reset();
+    for (const beam of beams) beam.hide();
     for (const resource of owned) resource.dispose();
     owned = [];
     gates = [];
@@ -203,8 +206,8 @@ export function createBountyProps(scene) {
 
   // A squad's way out: a knee-high drum with a mast on it and a hoop for a lamp, dark until its own
   // squad knows of it. Once started it draws the circle to stand in, with an arc in it that runs out,
-  // and a column of light the whole map can see.
-  function buildBeacon(point, own) {
+  // and a thin beam into the sky the whole map can see (sky-beam.js).
+  function buildBeacon(point, own, beam) {
     const group = new Group(), radius = point.radius || BOUNTY.extraction.radius, colour = own ? LIME : RED;
     group.position.copy(point.pos);
     const drum = new Mesh(drumGeometry, steel), mast = block(steel, 0.12, 1, 0.12), head = block(steel, 0.34, 0.1, 0.34);
@@ -235,21 +238,18 @@ export function createBountyProps(scene) {
     }
     const wall = new Mesh(wallGeometry, keep(glow(colour, 0.4, true)));
     wall.scale.set(radius, 1.5, radius);
-    const column = new Mesh(columnGeometry, keep(glow(colour, 0.5, true)));
-    column.position.y = 1.4;
-    column.frustumCulled = false;
-    field.add(ring, arc, wall, column);
+    field.add(ring, arc, wall);
     field.visible = false;
     group.add(field);
     stage.add(group);
     marks.set(`beacon:${point.id}`, { mark: { x: point.pos.x, y: point.pos.y + 1.4, z: point.pos.z }, out: null });
-    return { id: point.id, team: point.team, own, group, field, lamp, line, rest, arc, wall, column, colour };
+    return { id: point.id, team: point.team, own, group, field, lamp, line, rest, arc, wall, beam, colour, top: { x: point.pos.x, y: point.pos.y + 1.4, z: point.pos.z } };
   }
 
   function paint(beacon, colour) {
     if (beacon.colour === colour) return;
     beacon.colour = colour;
-    for (const material of [beacon.line, beacon.rest, beacon.wall.material, beacon.column.material]) material.color.setHex(colour);
+    for (const material of [beacon.line, beacon.rest, beacon.wall.material]) material.color.setHex(colour);
   }
 
   // sites: the same object the rules were built from. team: ours, whose beacon is lime.
@@ -263,7 +263,7 @@ export function createBountyProps(scene) {
     gates = (sites.gates || []).filter((site) => site.door).map((site) => buildGate(site, terminals));
     posts.begin(sites.echoes || [], { physics, roomSun });
     for (const [id, entry] of posts.marks) marks.set(`echo:${id}`, entry);
-    beacons = (sites.extractions || []).map((point) => buildBeacon(point, point.team === ownTeam));
+    beacons = (sites.extractions || []).map((point, index) => buildBeacon(point, point.team === ownTeam, (beams[index] ||= createSkyBeam(root))));
     if (!terminals) return;
     // The ropes keep a red lamp of their own: the way out of the hall once its power is gone.
     for (const rope of ROPES) {
@@ -390,6 +390,8 @@ export function createBountyProps(scene) {
       if (live) paint(beacon, team === ours ? LIME : RED);
       group.visible = Boolean(live) || away(group.position) < DEVICE_SHOWN;
       field.visible = Boolean(live);
+      const last = live?.left < 10, period = last ? 0.6 : 1.25; // quicker as it runs out
+      beacon.beam.update(dt, { at: beacon.top, colour: beacon.colour, running: Boolean(live), age: live ? live.seconds - live.left : 0, period, away: away(group.position) });
       if (!live) {
         // Its own squad's, once it knows of it: a slow blink. Anybody else's stays dark.
         const known = beacon.own && view?.extraction?.id === beacon.id;
@@ -397,19 +399,13 @@ export function createBountyProps(scene) {
         if (known) lamp.color.multiplyScalar(0.12 + 0.9 * beatLight(clock, 1, 2.2));
         continue;
       }
-      // Quicker as it runs out.
-      const last = live.left < 10, beat = beatLight(live.seconds - live.left, 1, last ? 0.6 : 1.25);
+      const beat = beatLight(live.seconds - live.left, 1, period);
       lamp.color.setHex(beacon.colour).multiplyScalar(0.7 + 0.9 * beat);
       beacon.line.opacity = 0.55 + 0.45 * beat;
       beacon.rest.opacity = last ? 0.5 + 0.5 * beat : 0.85;
       beacon.arc.geometry.setDrawRange(0, 6 * Math.max(0, Math.ceil(ARC * (live.left / live.seconds))));
       beacon.wall.material.opacity = 0.26 + 0.3 * beat;
       beacon.wall.scale.y = 1.3 + 0.5 * beat;
-      // (thin to whoever fights beside it: it must not hide who is behind it)
-      const near = Math.min(1, Math.max(0, (away(beacon.group.position) - 8) / 22));
-      beacon.column.material.opacity = (0.34 + 0.5 * beat) * (0.22 + 0.78 * near);
-      const width = 0.34 + 0.16 * beat;
-      beacon.column.scale.set(width, 70, width);
     }
     for (const bounty of state.bounties) {
       const onGround = bounty.state === "ground";
@@ -438,6 +434,7 @@ export function createBountyProps(scene) {
       reset();
       posts.dispose();
       ascents.dispose();
+      for (const beam of beams) beam.dispose();
       for (const resource of [...shared, ...Object.values(lampOf), pale, steel]) resource.dispose();
       scene.remove(root);
     },
