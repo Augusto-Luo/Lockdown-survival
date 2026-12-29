@@ -112,6 +112,18 @@ function coilFull(sr, random) {
   return out;
 }
 
+// The ring of a grenade: the wire drags through its hole, lets go with a snap, and the ring sings.
+function grenadePin(sr, random, variant) {
+  const out = buffer(sr, 0.5), up = 1 + (variant - 1) * 0.05;
+  for (let i = 0; i < 4; i++) mix(out, at(sr, random, 0.02, 0.005, { bp: (3100 + i * 420) * up, q: 3 }), i * 0.011, 0.22 + i * 0.07, sr);
+  mix(out, at(sr, random, 0.03, 0.004, { hp: 2400 }), 0.056, 0.95, sr);
+  mix(out, ei(sr, 0.04, 760 * up, 420, 0.008, 0.01, 0.0005), 0.056, 0.5, sr);
+  mix(out, dn(sr, 0.4, [[2960 * up, 0.075, 0.42], [4420 * up, 0.1, 0.5], [6870 * up, 0.06, 0.3], [9150 * up, 0.03, 0.16]], random), 0.058, 0.62, sr);
+  // it swings back against the knuckle
+  mix(out, dn(sr, 0.12, [[4420 * up, 0.03, 0.5], [6870 * up, 0.02, 0.35]], random), 0.158 + variant * 0.013, 0.3, sr);
+  return out;
+}
+
 export const COMBAT_SOUND_GENERATORS = {
   coil_hum: coilHum,
   coil_full: coilFull,
@@ -120,6 +132,7 @@ export const COMBAT_SOUND_GENERATORS = {
   human_gear: gear,
   human_radio: radio,
   human_down: humanDown,
+  grenade_pin: grenadePin,
 };
 
 for (const voice of SHOOTER_VOICES) {
@@ -157,6 +170,7 @@ export const COMBAT_SOUND_LIBRARY = {
   human_gear: { bus: "world", peak: 0.28, max: 4, pri: 2, n: 4, ref: 4, roll: 0.8 },
   human_radio: { bus: "world", peak: 0.48, max: 3, pri: 6, n: 3, ref: 8, roll: 0.55 },
   human_down: { bus: "world", peak: 0.82, max: 3, pri: 7, n: 3, ref: 7, roll: 0.55 },
+  grenade_pin: { bus: "world", peak: 0.5, max: 4, pri: 6, n: 3, ref: 4, roll: 0.9 },
 };
 
 // The same events play without the optional recording (e.g. no Vorbis decoder).

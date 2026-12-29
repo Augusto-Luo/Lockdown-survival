@@ -35,6 +35,7 @@ import { PROMPT, createBountyRules } from "../match/bounty-rules.js";
 import { chooseMatchSites, clearDisc } from "../match/sites.js";
 import { createHunterBots } from "../enemies/hunter-bots.js";
 import { createThrowables } from "../weapons/throwables.js";
+import { dazed, paceLeft } from "../combat/blast.js";
 import { createBountyHud, clock } from "../ui/bounty-hud.js";
 import { createInteractRings } from "../ui/interact-rings.js";
 import { locationLabel, zoneAt } from "../world/region-query.js";
@@ -60,7 +61,7 @@ const TUNE = {
   answerSeconds: 4, // a box asked for over the relay and not answered by then is let go of
 };
 const PLAYER = "player";
-const FRAG_WARN = 13; // metres: a hostile frag nearer than this is marked on the HUD
+const FRAG_WARN = 15; // metres: a hostile frag nearer than this is marked on the HUD
 // The local player's squad: set from the room's launch setup at every deployment.
 let OWN = BOUNTY.teams[0].id;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -92,7 +93,7 @@ function createRaidFlow(context, front) {
     get hunting() { return Boolean(raid.rules) && !raid.arena; },
     lastFoe: null, // whoever hurt this player last: { name, title }
     // carried weight (src/raid/weight.js) and what the legs may do this frame: read by player.js
-    load: null, motion: null,
+    load: null, motion: null, dazed: 0,
     // A match shared with other pages (src/net/match-link.js): the link while this page is in it
     // or hosts it, `live` once it runs, the room's seed and the stream the deal is drawn from.
     net: null, live: false, seed: null, matchRng: null, attacker: null,
@@ -697,7 +698,7 @@ function createRaidFlow(context, front) {
     wheel.reset();
     if (raid.container) closeContainer();
     if (overlay.bagOpen) toggleBag(false);
-    Object.assign(raid, { motion: null, downed: false, search: null });
+    Object.assign(raid, { motion: null, dazed: 0, downed: false, search: null });
     player.downed = false;
     setMap(false);
     overlayMarks([]);
@@ -1042,6 +1043,7 @@ function createRaidFlow(context, front) {
     throwArm.reset();
     useArm.reset();
     raid.motion = null;
+    raid.dazed = 0;
     letGoOfBoxes();
     raid.downed = false;
     player.downed = false;
@@ -1470,6 +1472,8 @@ function createRaidFlow(context, front) {
     cancelUseAction();
     throwAction.cancel();
     raid.downed = player.downed = false;
+    raid.dazed = 0;
+    player.daze = null;
     player.invulnerable = true;
     raid.protectUntil = 0;
     context.weapon.setVisible(false);
@@ -1524,6 +1528,7 @@ function createRaidFlow(context, front) {
   const throwDir = new Vector3(), throwFrom = new Vector3();
   function updateThrowing(dt) {
     const tick = throwAction.update(dt);
+    if (tick.pin) events.emit("throwable:pin", { kind: tick.pin, by: PLAYER, pos: null });
     if (tick.release) releaseThrow(tick.release);
     throwArm.update(dt, throwAction.current);
     useArm.update(dt, useActions.current);
@@ -1558,7 +1563,10 @@ function createRaidFlow(context, front) {
   function updateMotion() {
     const load = loadEffects({ carry: context.weapon.slots || [], armor: armor.id, bag: inventory.backpack.items });
     raid.load = load;
-    raid.motion = { speed: load.speed, accel: load.accel, decel: load.decel, crawl: BOUNTY.downed.crawlSpeed };
+    // A grenade went off close by: slower for as long as the head rings (src/combat/blast.js). The view
+    // shakes (player.js) and everything sounds dull (audio.js) by the same number.
+    raid.dazed = dazed(player, context.time?.t ?? 0);
+    raid.motion = { speed: load.speed * paceLeft(raid.dazed, BOUNTY.throwables.daze), accel: load.accel, decel: load.decel, crawl: BOUNTY.downed.crawlSpeed };
   }
 
   // Key 4 (src/raid/item-wheel.js): a tap uses the chosen supply, holding it opens the wheel. While

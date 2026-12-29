@@ -417,6 +417,23 @@ test("a grenade is thrown on one page and flies on all of them", async () => {
   assert.deepEqual([h, g, k].map((one) => one.context.throwables.live), [2, 2, 2]);
 });
 
+test("the ring of a grenade is heard on every other page from where its thrower stands, and not told again", async () => {
+  const { h, g, k, run } = await table();
+  run(0.3);
+  const heard = [];
+  for (const page of [h, g, k]) page.context.events.on("throwable:pin", (e) => heard.push([page.me, e.by, e.pos && apart(e.pos, page.body(e.by).pos)]));
+  g.context.events.emit("throwable:pin", { kind: "frag", by: "player", pos: null });
+  run(0.1);
+  assert.deepEqual(heard.map(([me]) => me), ["g", "h", "k"]);
+  for (const [, by, off] of heard.slice(1)) {
+    assert.equal(by, "hounds-1");
+    assert.ok(off < 1.5);
+  }
+  h.context.events.emit("throwable:pin", { kind: "flashbang", by: "alpha-2", pos: v() }); // a bot of the host's
+  run(0.1);
+  assert.deepEqual(heard.slice(3).map(([me, by]) => [me, by]), [["h", "alpha-2"], ["g", "alpha-2"], ["k", "alpha-2"]]);
+});
+
 test("a human who leaves the room is played by the host's AI from where they stood", async () => {
   const { h, g, k, net, run } = await table();
   k.context.player.pos.x += 4;

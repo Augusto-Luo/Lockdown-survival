@@ -8,6 +8,8 @@ import { fitShield } from "./shield.js";
 import { intruder } from "./hanging.js";
 import { behindGates } from "../match/gates.js";
 import { liftCentre } from "../effects/ascent.js";
+import { dazed, hearingLeft } from "../combat/blast.js";
+import { throwTimeline } from "../weapons/throw-action.js";
 
 // How quickly a squad bot notices and answers. The garrison is not in this: its own brain runs
 // every frame (src/enemies/drone.js) and only its target choice waits on the beat below.
@@ -143,12 +145,38 @@ export function createHunterBots(context) {
     return { plan: "dodge", destination, travelSpeed: tune.speed, hold: false, watch: null, interact: null };
   }
 
+  // A throw takes a bot the time it takes a player (src/weapons/throw-action.js): the ring is heard
+  // coming out, and the grenade leaves a moment later. It is spent then; down or blinded meanwhile,
+  // the bot keeps it.
+  const windUpOf = kind => throwTimeline(kind, match.config.throwables.motion).windup;
+  function windUp(enemy, kind, target, now, thrown) {
+    const seconds = windUpOf(kind);
+    enemy.hunt.toss = { kind, target: target.clone(), pinAt: now + seconds * match.config.throwables.motion.pin, at: now + seconds, thrown };
+  }
+  function pullPin(enemy) {
+    const { toss, id } = enemy.hunt;
+    toss.pinAt = Infinity;
+    events.emit("throwable:pin", { kind: toss.kind, by: id, pos: enemy.pos.clone().setY(enemy.pos.y + 1.3) });
+  }
+  function letFly(enemy, now) {
+    const hunt = enemy.hunt, { kind, target, thrown } = hunt.toss;
+    hunt.toss = null;
+    const from = enemy.pos.clone().add(new Vector3(0, enemy.archetype === "boss" ? 1.6 : 1.4, 0));
+    if (!context.throwables.toss({ kind, from, target, by: hunt.id })) return;
+    enemy.throwT = 1; // the arm that throws (src/enemies/drone.js)
+    thrown(now);
+  }
+  function callOff(enemy, now) {
+    enemy.hunt.toss = null;
+    enemy.hunt.throwAt = Math.max(enemy.hunt.throwAt || 0, now + 1.5);
+  }
+
   // The kit's grenades. A frag goes into a garrison squad bunched around its target, a flashbang
   // into any garrison fight at short range (the point man also flashes other hunters), never with
   // a friend near where it lands.
   function throwAt(enemy, target, now) {
     const hunt = enemy.hunt, grenades = enemy.grenades;
-    if (now < (hunt.throwAt || 0)) return;
+    if (hunt.toss || now < (hunt.throwAt || 0)) return;
     const distance = enemy.pos.distanceTo(target.pos);
     const friends = match.roster.members(enemy.hunter.team).filter(friend => friend.id !== hunt.id && friend.body.alive);
     const clear = radius => friends.every(friend => friend.body.pos.distanceToSquared(target.pos) >= radius ** 2);
@@ -159,12 +187,10 @@ export function createHunterBots(context) {
     if (grenades.frag > 0 && bunched && distance >= 9 && distance <= 24 && clear(7)) kind = "frag";
     else if (grenades.flashbang > 0 && distance >= 15 && distance <= 21 && clear(14) &&
       (garrison || enemy.hunter.archetype === "vanguard")) kind = "flashbang";
-    if (!kind) return;
-    const from = enemy.pos.clone().add(new Vector3(0, 1.4, 0));
-    if (context.throwables.toss({ kind, from, target: target.pos.clone(), by: hunt.id })) {
+    if (kind) windUp(enemy, kind, target.pos, now, (at) => {
       grenades[kind]--;
-      hunt.throwAt = now + (kind === "frag" ? 10 : 14);
-    }
+      hunt.throwAt = at + (kind === "frag" ? 10 : 14);
+    });
   }
 
   // The Boss never runs out. Once a fight has gone on a moment it throws at whoever it is on: a
@@ -183,19 +209,20 @@ export function createHunterBots(context) {
     if (!seen || now - seen.at > tune.memory) return;
     if (!hunt.fightAt || now - hunt.foughtAt > tune.memory + 2) hunt.fightAt = now;
     hunt.foughtAt = now;
-    if (now - hunt.fightAt < tune.first || now < (hunt.throwAt || 0)) return;
+    if (hunt.toss) return;
+    if (enemy.es === "tele" || enemy.es === "burst") return; // both hands are on the gun: after this burst
     const distance = enemy.pos.distanceTo(seen.pos);
     const guards = match.roster.list.filter(entry => entry.kind === GARRISON && entry.body !== enemy && entry.body.alive);
     const clear = radius => guards.every(entry => entry.body.pos.distanceToSquared(seen.pos) >= radius ** 2);
-    const ready = kind => now >= (hunt.thrown?.[kind] || 0) && distance >= tune[kind].range[0] &&
+    // The pauses are between grenades in the air, so the ring is pulled that much ahead.
+    const open = Math.max(hunt.fightAt + tune.first, hunt.throwAt || 0);
+    const ready = kind => now + windUpOf(kind) >= Math.max(open, hunt.thrown?.[kind] || 0) && distance >= tune[kind].range[0] &&
       distance <= tune[kind].range[1] && clear(tune[kind].clear);
     const kind = ready("frag") ? "frag" : ready("flashbang") ? "flashbang" : null;
-    if (!kind) return;
-    const from = enemy.pos.clone().add(new Vector3(0, 1.6, 0));
-    if (!context.throwables.toss({ kind, from, target: seen.pos.clone(), by: hunt.id })) return;
-    (hunt.thrown ??= {})[kind] = now + tune[kind].every;
-    hunt.throwAt = now + tune.gap;
-    enemy.throwT = 1; // the arm that throws (src/enemies/drone.js)
+    if (kind) windUp(enemy, kind, seen.pos, now, (at) => {
+      (hunt.thrown ??= {})[kind] = at + tune[kind].every;
+      hunt.throwAt = at + tune.gap;
+    });
   }
 
   function replan(enemy) {
@@ -302,7 +329,8 @@ export function createHunterBots(context) {
     for (const { body } of units) {
       const hunt = body.hunt;
       if (!body.hunter || hunt.target || now - (hunt.heardAt ?? -9) < BOT_PACE.wakeEvery) continue;
-      if (body.pos.distanceToSquared(origin) > BOT_PACE.hearRange ** 2 || !match.roster.hostile(shooterId, hunt.id)) continue;
+      const range = BOT_PACE.hearRange * hearingLeft(dazed(body, context.time?.t ?? now), match.config.throwables.daze);
+      if (body.pos.distanceToSquared(origin) > range ** 2 || !match.roster.hostile(shooterId, hunt.id)) continue;
       if (wake(body, now, BOT_PACE.hear)) hunt.heardAt = now;
     }
   }
@@ -345,6 +373,7 @@ export function createHunterBots(context) {
     }
     const hunters = match.roster.list.filter(entry => entry.kind !== GARRISON && entry.body.alive && rules.isUp(entry.id));
     for (const { id, body } of units) {
+      if (body.hunt?.toss && (!body.alive || body.downed || body.remote)) callOff(body, now);
       if (!body.alive || body.downed || body.remote) continue; // a puppet has its own brain elsewhere
       const hunt = body.hunt;
       // An arena's limit holds whatever moved the body: one found outside goes back to where it last stood inside.
@@ -353,10 +382,13 @@ export function createHunterBots(context) {
         else if (hunt.inside) { body.pos.copy(hunt.inside); body.path = null; hunt.destination = null; hunt.strayed = (hunt.strayed || 0) + 1; }
       }
       if ((context.time?.t ?? now) < (body.blindUntil || 0)) {
+        if (hunt.toss) callOff(body, now);
         body.dropTarget();
         hunt.target = hunt.destination = null;
         continue;
       }
+      if (hunt.toss && now >= hunt.toss.pinAt) pullPin(body);
+      if (hunt.toss && now >= hunt.toss.at) letFly(body, now);
       hunt.standby = !body.hunter && !hunters.some(entry => entry.body.pos.distanceToSquared(body.pos) < 90 ** 2);
       if (hunt.standby) continue;
       // Still hanging (or on its way down): no plans and no target. All it does is notice who comes close.
@@ -405,7 +437,7 @@ export function createHunterBots(context) {
       const kind = hunt.interact && rules.prompt(id)?.kind;
       hunt.working = Boolean(kind) && (kind === hunt.interact || kind === "echo" && hunt.interact === "inject");
       if (hunt.working) intents[id] = { interact: true };
-      else updateVolley(body, context, now);
+      else if (!hunt.toss) updateVolley(body, context, now);
     }
     return intents;
   }

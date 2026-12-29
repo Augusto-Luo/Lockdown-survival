@@ -1,6 +1,8 @@
 // Observations belong to an individual enemy. Positions from the player and event
 // bus are mutable, so only copy them on a confirmed sight sample or sound delivery.
 import { Vector3 } from "../vendor/three-r180.js";
+import { hearingLeft } from "../combat/blast.js";
+import { BOUNTY } from "../match/bounty-config.js";
 
 export function resetPerception(enemy) {
   enemy.lastEye ??= new Vector3();
@@ -31,7 +33,8 @@ export function observePlayer(enemy, player, weapon, now) {
 
 export function queueSound(enemy, origin, radius, now, rng) {
   const distance = enemy.pos.distanceTo(origin);
-  if (distance > Math.min(radius, enemy.hearRadius || radius) || enemy.los) return;
+  const hears = hearingLeft(enemy.shaken || 0, BOUNTY.throwables.daze); // its ears ring after a grenade
+  if (distance > Math.min(radius, enemy.hearRadius || radius) * hears || enemy.los) return;
   // Preserve the first delivery time under automatic fire. A fresh sighting
   // always wins over a sound that was still travelling through this queue.
   if (enemy.pendingSound) return;

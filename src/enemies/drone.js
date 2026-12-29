@@ -9,6 +9,8 @@ import { ropeStep } from "../world/ropes.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
 import { sampleShotDirection } from "../weapons/spread.js";
 import { absorbEnemyDamage } from "./difficulty.js";
+import { BOUNTY } from "../match/bounty-config.js";
+import { dazed, paceLeft } from "../combat/blast.js";
 import { hangSeed, startle, stepHanging } from "./hanging.js";
 import { liftAt } from "../effects/ascent.js";
 import { worthDrawing } from "./hunt-perception.js";
@@ -528,6 +530,8 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           (m.archetype = null),
           fitShield(m, 0),
           (m.throwT = 0),
+          (m.shaken = 0),
+          (m.daze = null),
           (m.difficulty = null),
           (m.maxArmor = m.armorDurability = m.armorReduction = 0),
           (m.weakArmorFactor = 0.3),
@@ -724,6 +728,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         bossMark.visible = m.alive && m.squadRole === "leader";
         if (m.lamp && bossMark.visible) r.color.setHex(m.lamp).multiplyScalar(2.2);
         bossMark.rotation.y += T * 2.4;
+        m.shaken = dazed(m, s.time?.t ?? i.t);
         updateShield(T);
         if (m.cut) i.retire(m);
         else if (m.leaving) updateLift(T);
@@ -738,6 +743,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           if ((s.time?.t ?? i.t) < (m.blindUntil || 0)) {
             m.dropTarget();
             if (m.hunt) { m.hunt.target = null; m.hunt.destination = null; }
+            standBlind(T);
           } else updateAlive(T);
         }
       },
@@ -766,7 +772,21 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     m.path = null;
   }
 
+  // Blinded: it stops where it is and shakes. Nothing else of it goes on meanwhile.
+  function standBlind(dt) {
+    m.speed = m.prevSpeed = m.maxSpeed = m.yawRate = 0;
+    if (!human || m.hunt?.distant) return;
+    m.anim.sprint = false;
+    m.anim.peek = m.anim.melee = 0;
+    m.anim.stagger = Math.max(0, m.anim.stagger - dt * 3);
+    m.throwT = Math.max(0, m.throwT - dt * 2.2);
+    m.flare = Math.max(0, m.flare - dt * 3);
+    H(dt);
+    O(dt);
+  }
+
   function followPath(speed) {
+    speed *= paceLeft(m.shaken, BOUNTY.throwables.daze);
     if (!m.hasGoal) return true;
     if (m.goal.distanceToSquared(m.pos) < 0.45 ** 2) {
       m.hasGoal = false;
@@ -946,7 +966,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
       bot.motion = null;
       bot.moving = true;
     }
-    const speed = bot.working ? 0 : bot.travelSpeed;
+    const speed = bot.working ? 0 : bot.travelSpeed * paceLeft(m.shaken, BOUNTY.throwables.daze);
     advanceTravel(m, s.physics.nav, i.pathBudget, i.t, dt, speed);
     const rival = currentTarget(m, s.player);
     const aim = rival?.pos || (!m.speed && bot.watch);
@@ -1220,7 +1240,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         case "aim":
         case "cool": {
           m.esT += T;
-          if (m.los && m.squadOrder !== "hold" && !m.reloadLeft && m.hurtUntil <= i.t && m.cool <= 0 &&
+          if (m.los && m.squadOrder !== "hold" && !m.reloadLeft && !m.hunt?.toss && m.hurtUntil <= i.t && m.cool <= 0 &&
               Math.abs(Mm(I - m.yaw, m.tyaw)) < 0.16 && i.requestToken(m)) beginFireWindup();
           else if (m.coverPlan && (!m.los && m.esT > 0.35 || m.esT > 1.5)) {
             m.coverPlan.cycles++;
@@ -1517,6 +1537,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
     }
     // A reply to a far shot (enemies.js `alarm`) reaches past the squad's watch, and scatters.
     if (m.reply && m.muzzle.distanceToSquared(Vf) > m.watch ** 2) spreadScale *= m.reply.spread;
+    spreadScale *= 1 + BOUNTY.throwables.daze.sway * m.shaken;
     const G = spreadScale * enemyShotSpread(m, T, m.muzzle.distanceTo(Vf), T === s.player ? i.playerSpeed : T.speed || 0, Gt);
     ((Po.x += (o() - 0.5) * 2 * G),
       (Po.y += (o() - 0.5) * 2 * G),

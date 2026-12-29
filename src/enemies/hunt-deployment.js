@@ -101,6 +101,7 @@ export function deployHunter(context, match, team, member, pos, yaw) {
   if (!enemy) throw new Error("Hound pool exhausted during deployment");
   enemy.markedUntil = 0;
   enemy.blindUntil = 0;
+  enemy.daze = null;
   const archetype = member.slot;
   // A seat may carry its own kit (the room lets bots and stand-ins pick one).
   const role = match.config.archetypes[archetype];
@@ -123,6 +124,7 @@ export function deployHunt(context, match, teams, register) {
     for (const entry of roster.list) if (entry.body === enemy) entry.body = { alive: false, active: false, downed: false, pos: enemy.pos.clone(), hp: 0, maxHp: 1 };
     enemy.markedUntil = 0;
     enemy.blindUntil = 0;
+    enemy.daze = null;
     return enemy;
   }
   for (const team of teams) {

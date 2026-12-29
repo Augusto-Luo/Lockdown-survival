@@ -1,4 +1,5 @@
 import { Vector3 } from "../vendor/three-r180.js";
+import { dazed, hearingLeft } from "../combat/blast.js";
 import { canHit, combatantId, currentTarget } from "../combat/combatants.js";
 
 const eye = new Vector3(), otherEye = new Vector3(), projected = new Vector3();
@@ -65,6 +66,8 @@ export function chooseTarget(enemy, context, order) {
     }
   }
   const candidates = [];
+  // With its ears ringing (a grenade went off by it) it only notices what is close behind it, or shooting close by.
+  const hears = hearingLeft(dazed(enemy, context.time?.t ?? match.rules.state.time), match.config.throwables?.daze);
   const dim = enemy.hunter ? match.config.blackout?.sight : 0; // the garrison is at home in the dark
   for (const other of match.roster.list) {
     const body = other.body;
@@ -84,7 +87,7 @@ export function chooseTarget(enemy, context, order) {
     const felt = enemy.hunter && (enemy.hunt.hurtBy === body && clock - (enemy.hunt.hurtAt ?? -9) < 4 ||
       enemy.hunt.toldBy === body && clock - (enemy.hunt.toldAt ?? -9) < 3);
     const quiet = clock - ((body === match.player ? match.shot?.time : body.hunt?.firedAt) ?? -9); // seconds since it fired
-    const loud = enemy.hunter && dist < HEARD ** 2 && quiet < 1.5;
+    const loud = enemy.hunter && dist < (HEARD * hears) ** 2 && quiet < 1.5;
     if (dist > (felt ? Math.max(enemy.sightRange, FELT) : loud ? Math.max(enemy.sightRange, HEARD) : enemy.sightRange) ** 2) continue;
     // Whoever is in the dark is noticed less far off by a squad bot, unless they carry a light or have
     // just fired (config.blackout).
@@ -92,7 +95,7 @@ export function chooseTarget(enemy, context, order) {
     const dx = body.pos.x - enemy.pos.x, dz = body.pos.z - enemy.pos.z;
     const aiming = leader && leader.body === match.player && match.shot && match.rules.state.time - match.shot.time < 3 && aimedAt(match.shot, body);
     const threatening = body.hunt?.target === (leader ? leader.body : enemy) || enemy.alarm?.by === body;
-    if (!aiming && !threatening && !felt && !loud && body !== target && body !== order && dist > enemy.hearRadius ** 2 &&
+    if (!aiming && !threatening && !felt && !loud && body !== target && body !== order && dist > (enemy.hearRadius * hears) ** 2 &&
         dx * Math.sin(enemy.yaw) + dz * Math.cos(enemy.yaw) < -0.17 * Math.hypot(dx, dz)) continue;
     let score = dist * (body === target ? 0.72 : 1);
     if (aiming || threatening || felt || body === order) score *= 0.25;
@@ -127,7 +130,7 @@ export function resolveDistantShot(enemy, target, rng, baseDamage) {
   const far = enemy.reply && distance > enemy.watch;
   const accuracy = Math.max(0.12, 0.86 - 0.48 * distance / (far ? enemy.difficulty.fireRange : enemy.fireRange) -
     0.15 * enemy.spreadMultiplier * (far ? enemy.reply.spread : 1));
-  if (rng() < accuracy) target.damage(baseDamage * enemy.damageMultiplier,
+  if (rng() < accuracy * (1 - 0.5 * (enemy.shaken || 0))) target.damage(baseDamage * enemy.damageMultiplier,
     target === match.player ? enemy.pos : target.pos, projected.subVectors(target.pos, enemy.pos).normalize(), "body", enemy);
   return true;
 }

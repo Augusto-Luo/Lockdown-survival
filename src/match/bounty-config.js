@@ -212,18 +212,25 @@ export const BOUNTY = {
 
   // Thrown with G. Numbers for src/weapons/throwables.js; the items are in src/raid/items.js.
   throwables: {
-    flashbang: { fuse: 1.6, radius: 14, blindMax: 3.5, blindMin: 0.6, facingAway: 0.5, botBlind: [2, 3] },
-    frag: { fuse: 2.2, radius: 6, damage: 110 },
+    // `daze` (src/combat/blast.js): [least, most], at the edge and at the grenade.
+    flashbang: { fuse: 1.6, radius: 14, blindMax: 3.5, blindMin: 0.6, facingAway: 0.5, botBlind: [2, 3],
+      daze: { seconds: [2.6, 5], strength: [0.25, 0.85] } },
+    // `falloff`: the outer part of its reach is thin (36 at four metres, 12 at six, 4 at seven).
+    frag: { fuse: 3, radius: 8, damage: 110, falloff: 1.6,
+      daze: { seconds: [1.2, 4], strength: [0.25, 1] } },
+    // What a daze of 1 takes away: of the pace, of the hearing; and what it adds to a gun's spread.
+    daze: { slow: 0.5, deaf: 0.8, sway: 1.2 },
     speed: 17, lob: 0.22, gravity: 14, bounce: 0.38, cooldown: 0.9,
     // A squad bot runs from a hostile frag about to land within `radius` metres of it, to `clear`
     // metres away at `speed`; it notices `react` seconds (least, most) after the throw.
-    dodge: { radius: 7.5, clear: 10, speed: 4.4, react: [0.15, 0.4] },
-    // The player's throw (src/weapons/throw-action.js): wind-up (pin and arm back, the grenade
-    // leaves at its end), stagger (the follow-through: nothing can be done), then recovery (the
+    dodge: { radius: 8, clear: 10.5, speed: 4.4, react: [0.15, 0.4] },
+    // A throw (src/weapons/throw-action.js; a bot takes the same wind-up): wind-up (the ring is pulled
+    // `pin` of the way through, then the arm goes back; the grenade leaves at its end), stagger (the follow-through: nothing can be done), then recovery (the
     // gun comes back up). The gun cannot fire, aim, reload or switch at any point; the legs are
     // free: full speed, sprint and jump throughout.
     motion: {
-      windup: { flashbang: 0.38, frag: 0.5 },
+      windup: { flashbang: 0.6, frag: 0.74 },
+      pin: 0.44,
       stagger: 0.2,
       recovery: 0.36,
     },

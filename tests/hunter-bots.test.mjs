@@ -509,6 +509,32 @@ test("bots carry their kit's grenades and put a frag into a bunched elite squad"
   assert.equal(body("hounds1").grenades.frag, 0);
 });
 
+test("a bot's grenade is heard before it flies: the ring first; blinded in between, it keeps the grenade", async () => {
+  const setup = async () => {
+    const one = await game({ eliteSquad: ["elite", "guard", "guard"] });
+    const log = [];
+    for (const type of ["throwable:pin", "throwable:thrown"])
+      one.context.events.on(type, e => e.by === "hounds1" && log.push({ type: type.slice(10), at: one.rules.state.time, pos: e.pos }));
+    const elite = one.body("elite-N1-0");
+    one.move("hounds1", elite.pos.x + 16, elite.pos.z); one.move("hounds0", 300); one.move("hounds2", 304);
+    return { ...one, log };
+  };
+  const a = await setup();
+  a.run(6);
+  assert.deepEqual(a.log.map(e => e.type), ["pin", "thrown"]);
+  const { motion } = BOUNTY.throwables, gap = a.log[1].at - a.log[0].at;
+  assert.ok(Math.abs(gap - motion.windup.frag * (1 - motion.pin)) <= 0.11, `${gap} s between them`);
+  assert.ok(a.log[0].pos.distanceTo(a.body("hounds1").pos) < 12, "from where it stands");
+
+  const b = await setup(), thrower = b.body("hounds1");
+  for (let i = 0; i < 120 && !b.log.length; i++) b.run(0.05);
+  assert.deepEqual(b.log.map(e => e.type), ["pin"]);
+  thrower.blindUntil = b.rules.state.time + 1.2;
+  b.run(1.2);
+  assert.equal(b.log.length, 1, "nothing thrown blind");
+  assert.equal(thrower.grenades.frag, 1);
+});
+
 test("a bot whose nearest nav node lies across a wall steps back to the node it last passed", async () => {
   const { body } = await game();
   const hunter = body("hounds0"), before = hunter.pos.clone();

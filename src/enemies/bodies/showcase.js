@@ -64,6 +64,7 @@ export const SCENARIOS = {
   } },
   throw: { length: 1.2, drive(e, t, dt) { if (t >= 0.1 && t - dt < 0.1) e.throwT = 1; else e.throwT = Math.max(0, (e.throwT || 0) - dt * 2.2); } },
   hit: { length: 1.2, drive(e, t, dt) { e.mode = "engage"; if (t >= 0.1 && t - dt < 0.1) { e.hp -= 30; e.anim.stagger = 1; } e.anim.stagger = Math.max(0, (e.anim.stagger || 0) - dt * 3); } },
+  daze: { length: 3, drive(e, t) { e.shaken = Math.min(1, Math.max(0, 3 - t) / 1.8); } },
   jump: { length: 1.4, drive(e, t) { const u = t - 0.15; e.anim.air = between(u, 0, 0.62); e.pos.y = e.anim.air ? Math.max(0, 4.6 * u - 7.4 * u * u) : 0; } },
   drop: { length: 1.5, drive(e, t) { const u = Math.max(0, t - 0.15), high = 4.5; e.pos.y = Math.max(0, high - 10.5 * u * u); e.anim.air = u > 0 && e.pos.y > 0; } },
   swap: { length: 1, drive(e, t, dt, h) { if (t >= 0.1 && t - dt < 0.1) h.setWeapon(h.weaponId === "bully" ? "m77" : "bully"); } },
@@ -150,7 +151,7 @@ export function showcaseBodies(context) {
       };
       resetHumanMotion(human, enemy);
       human.phase = human.clock = 0;
-      run(1.5, (e) => { e.mode = /^(fire|single|strafe|cover|reload|melee|hit)$/.test(action) ? "engage" : "patrol"; scenario.warm?.(e); });
+      run(1.5, (e) => { e.mode = /^(fire|single|strafe|cover|reload|melee|hit|daze)$/.test(action) ? "engage" : "patrol"; scenario.warm?.(e); });
       if (/^(walk|jog|run|strafe|sneak)$/.test(action)) run(1.5, scenario.drive);
       run(moment + 1 / 120, scenario.drive);
       human.group.position.y = /^(jump|drop)$/.test(action) ? enemy.pos.y : 0;

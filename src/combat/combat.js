@@ -1,3 +1,4 @@
+import { blastShare } from "./blast.js";
 import { Vector3 } from "../vendor/three-r180.js";
 import { canHit, combatantId } from "./combatants.js";
 import { shieldCovers } from "../enemies/shield.js";
@@ -117,7 +118,7 @@ function createCombat(context) {
           !1
         );
       },
-      explode(n, s = 5, o = 80, r = "player") {
+      explode(n, s = 5, o = 80, r = "player", falloff = 1) {
         // Aggregate a multi-target frag into one cue per simulation owner.
         let contact = null;
         const personal = r === "player" || r?.remote?.player;
@@ -131,7 +132,7 @@ function createCombat(context) {
           if (c >= s || !context.physics.lineOfSight(n, nm.copy(l.pos).setY(l.pos.y + lift + 0.5))) continue;
           const hp = l.hp, plate = l.armorDurability, shield = l.shield?.hp;
           l.damage(
-            o * (1 - c / s),
+            o * blastShare(c, s, falloff),
             l.pos,
             zf.copy(l.pos).sub(n).normalize(),
             "body",
@@ -151,7 +152,7 @@ function createCombat(context) {
             .distanceTo(n);
           if (l < s && context.physics.lineOfSight(n, nm.copy(a.pos).setY(a.pos.y + 1))) {
             const health = a.health, plate = context.raid?.armor?.durability;
-            a.damage(o * 0.5 * (1 - l / s), n, false, r);
+            a.damage(o * 0.5 * blastShare(l, s, falloff), n, false, r);
             if (r?.remote?.player && (a.health < health || context.raid?.armor?.durability < plate))
               contact ??= plate > 0 ? "armor" : "flesh";
           }

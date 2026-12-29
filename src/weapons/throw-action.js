@@ -1,4 +1,4 @@
-// The player's grenade throw as a timeline: wind-up, release, stagger, recovery. Pure: the raid
+// A grenade throw as a timeline: wind-up (the ring, then the arm), release, stagger, recovery. Pure: the raid
 // flow advances it every frame, tosses the grenade on the release frame and keeps the gun down
 // until it ends; the arm that does it is drawn by throw-view.js. The legs are left alone: a throw
 // costs no speed and can be made at a sprint or in the air. Numbers in BOUNTY.throwables.motion.
@@ -31,15 +31,20 @@ export function createThrowAction(motion = BOUNTY.throwables.motion) {
     begin(kind) {
       if (current || !kind) return null;
       const timeline = throwTimeline(kind, motion);
-      current = { kind, t: 0, timeline, phase: "windup", released: false };
+      current = { kind, t: 0, timeline, phase: "windup", pulled: false, released: false };
       return current;
     },
-    // Returns { release: kind } on the one frame the grenade leaves the hand, { done: true } when
-    // the gun is back up, otherwise {}. A long frame can do both.
+    // Returns { pin: kind } on the one frame the ring comes out, { release: kind } on the one the
+    // grenade leaves the hand, { done: true } when the gun is back up, otherwise {}. A long frame can
+    // do them all.
     update(dt) {
       if (!current) return {};
       const out = {};
       current.t += Math.max(0, dt);
+      if (!current.pulled && current.t >= current.timeline.windup * motion.pin) {
+        current.pulled = true;
+        out.pin = current.kind;
+      }
       if (!current.released && current.t >= current.timeline.windup) {
         current.released = true;
         out.release = current.kind;

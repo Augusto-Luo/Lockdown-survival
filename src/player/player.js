@@ -138,7 +138,7 @@ function createPlayer(context) {
         return ladderController.mountAvailability(C);
       },
       reset(F) {
-        recoilPulse = null;
+        recoilPulse = C.daze = null;
         let X = F ||
           (context.level && context.level.playerStart) || {
             pos: new Vector3(),
@@ -250,6 +250,7 @@ function createPlayer(context) {
       },
       update: N,
     };
+  const calm = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   context.events.on("explosion", (F) => {
     if (!F || !F.pos) return;
     let X = C.eye.distanceTo(F.pos),
@@ -627,6 +628,12 @@ function createPlayer(context) {
         yaw += recoilPulse.yaw * strength;
       }
     }
+    // A grenade went off close by (raid.dazed, src/combat/blast.js): the aim wanders, the view trembles.
+    const ringing = C.alive ? (context.raid?.dazed || 0) * (calm?.matches ? 0.3 : 1) : 0;
+    if (ringing > 0) {
+      pitch += ringing * 0.011 * (Math.sin(M * 2.9) + 0.5 * Math.sin(M * 5.3 + 1.2));
+      yaw += ringing * 0.013 * (Math.sin(M * 2.3 + 0.8) + 0.5 * Math.sin(M * 4.7));
+    }
     let me = clamp(pitch, -1.55, 1.55),
       ee = yaw;
     (T.set(me, ee, 0, "YXZ"), C.forward.set(0, 0, -1).applyEuler(T));
@@ -644,6 +651,11 @@ function createPlayer(context) {
         B *
         PLAYER_MOVEMENT.shakeRoll *
         (Math.sin(P * 29.7 + 0.7) + 0.5 * Math.sin(P * 61.3 + 4));
+    if (ringing > 0) {
+      V += ringing * 0.0032 * (Math.sin(P * 57) + 0.6 * Math.sin(P * 83 + 1.7));
+      Y += ringing * 0.0032 * (Math.sin(P * 67 + 0.6) + 0.6 * Math.sin(P * 47 + 2.9));
+      L += ringing * (0.02 * Math.sin(P * 3.1 + 0.4) + 0.004 * Math.sin(P * 71));
+    }
     if (
       (e.position.copy(C.eye),
       e.rotation.set(

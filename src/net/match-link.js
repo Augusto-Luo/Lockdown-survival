@@ -16,6 +16,7 @@
 // Messages are arrays, [match number, type, ...]:
 //   from any page   p  own state, 20 a second     s  a shot (for the tracer and the sound)
 //                   G  grenade contact (feedback only, privately to the thrower)
+//                   P  the ring of one pulled (a sound)
 //                   g  a grenade thrown           h  a hit on a body the receiver owns
 //                   L  "my health ran out" (to the host, which answers with an event)
 //                   x  "I am out of this match"   hi "I am here" (to the host, late or not)
@@ -305,6 +306,17 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         replaying = false;
       }
     },
+    // a ring pulled: heard from where the thrower stands
+    P(from, [, , kind, id]) {
+      const by = inn(id), body = roster.get(by)?.body;
+      if (!body?.remote || body.alive === false || !context.throwables) return;
+      replaying = true;
+      try {
+        events.emit("throwable:pin", { kind, by, pos: scratch.copy(body.pos).setY(body.pos.y + 1.3).clone() });
+      } finally {
+        replaying = false;
+      }
+    },
     G(from, [, , material]) {
       if (!heldOf(from) || !["flesh", "armor", "shield"].includes(material)) return;
       confirmFragHit(events, material, true);
@@ -457,6 +469,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       if (thrown && !replaying) send(["g", spec.kind, xyz(spec.from), spec.dir ? unit(spec.dir) : null, spec.target ? xyz(spec.target) : null, out(spec.by)]);
       return thrown;
     };
+    offs.push(events.on("throwable:pin", ({ kind, by }) => {
+      if (!replaying) send(["P", kind, out(by)]);
+    }));
     restoreToss = () => { throwables.toss = toss; };
     offs.push(events.on("frag:confirmed", ({ owner, material }) => {
       if (owner) send(["G", material], owner);

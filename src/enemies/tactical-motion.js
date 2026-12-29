@@ -247,6 +247,8 @@ export function stepTactics(tac, human, enemy, dt, ctx) {
   L.cr += side * 0.4;
   L.pz += side * 0.08;
 
+  if (enemy.shaken > 0.01) tremble(L, human.clock, tac.seed, enemy.shaken);
+
   // The gun trails the shoulders when the body turns and nods with every footfall.
   L.gw += tac.lagW.x * steady;
   L.gp += tac.lagP.x * steady;
@@ -354,6 +356,26 @@ export function stepTactics(tac, human, enemy, dt, ctx) {
   L.nr -= (L.hr + L.sr + L.cr) * 0.65;
   if (up < 1) for (const name of CHANNELS) L[name] *= up;
   return L;
+}
+
+// A grenade went off by it (src/combat/blast.js): bent over the gun, unsteady on its feet, the hands
+// and the head shaking.
+function tremble(L, clock, seed, w) {
+  const at = clock + seed * 3.7;
+  const quick = 0.6 * Math.sin(at * 57) + 0.4 * Math.sin(at * 83 + 1.7);
+  const other = 0.6 * Math.sin(at * 67 + 0.6) + 0.4 * Math.sin(at * 47 + 2.9);
+  const sway = Math.sin(at * 4.7), roll = Math.sin(at * 3.3 + 1.1);
+  L.cp += (-0.2 + 0.042 * quick) * w;
+  L.cr += (0.08 * roll + 0.048 * other) * w;
+  L.cy += (0.06 * sway + 0.038 * quick) * w;
+  L.hr += 0.05 * sway * w;
+  L.pz += 0.022 * sway * w;
+  L.py -= (0.035 + 0.007 * other) * w;
+  L.np -= (0.1 - 0.08 * other) * w;
+  L.nr += (0.09 * roll + 0.07 * quick) * w;
+  L.gp += (-0.2 + 0.09 * other) * w;
+  L.gr += (0.12 * roll + 0.08 * quick) * w;
+  L.gy += (-0.035 + 0.011 * quick) * w;
 }
 
 function idle(L, clock, seed, weight) {

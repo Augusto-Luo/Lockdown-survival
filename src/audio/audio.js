@@ -1507,21 +1507,28 @@ function u_(i, e, t) {
       // menu scenes only apply outside a match, match scenes only inside one
       if (SCENE_MIX[he] && (MATCH_SCENES.has(he) || he === "downed") === (ee === "playing" || ee === "paused")) scene = he;
     }),
-    // A flashbang is a sharp, high crack; being caught in one rings the ears for as long as it blinds.
+    // A flashbang is a sharp, high crack.
     ln("throwable:burst", (te) => {
       te && te.kind === "flashbang" && ze("explosion", { pos: Hn(te.pos) || void 0, gain: 0.8, pitch: 1.6, jitter: 0.03 });
     }),
-    // The player's own throw: the pin comes out at the start of the wind-up, the arm swings on release.
+    // The player's own throw: the grenade comes off the vest, the ring out of it, the arm swings on
+    // release. Of anybody else's only the ring is heard, from where they stand.
     ln("throwable:windup", (te) => {
-      te && te.by === "player" && ze("reload_bolt", { gain: 0.5, pitch: 1.6, jitter: 0.02 });
+      te && te.by === "player" && handle("b33", "grip");
+    }),
+    ln("throwable:pin", (te) => {
+      te && ze("grenade_pin", { pos: Hn(te.pos) || void 0, gain: te.pos ? 1 : 0.7, pitch: te.kind === "frag" ? 1 : 1.12, jitter: 0.03 });
     }),
     ln("throwable:thrown", (te) => {
       if (te.by === "player") return ze("jump", { gain: 0.55, pitch: 0.75, jitter: 0.04 });
       const boss = i.enemies?.list?.find(unit => unit.archetype === "boss" && unit.hunt?.id === te.by);
       if (boss) machines.sound(boss, "throw", 1, te.from);
     }),
-    ln("player:flashed", (te) => {
-      ze("ear_ring", { gain: pi((te && te.seconds) / 3.5, 0.35, 1), jitter: 0.02 });
+    // Close to a grenade: the ears ring, and hear little else until it wears off (raid.dazed, below).
+    ln("player:dazed", (te) => {
+      const strength = pi(+te?.strength || 0, 0, 1);
+      ze("ear_ring", { gain: 0.3 + 0.7 * strength, jitter: 0.02 });
+      Z = Math.max(Z, 0.9 * strength);
     }),
     ln("audio:cue", (te) => {
       te && te.cue && ze(te.cue, { gain: te.gain != null ? te.gain : 1, jitter: 0, pos: Hn(te.pos) || void 0 });
@@ -1616,13 +1623,14 @@ function u_(i, e, t) {
     machines.update(i.enemies?.list);
     let Le = e.currentTime;
     let ke = ee === "playing" || ee === "intro";
+    const deaf = ke ? pi(i.raid?.dazed || 0, 0, 1) : 0;
     ((fe +=
       ((ue ? 0 : ee === "title" ? 0.6 : ee === "dead" ? 0.7 : 1) - fe) *
       ye(1.2)),
       (oe += ((ue ? 0 : 1) - oe) * ye(12)),
-      (z.gain.value = oe),
+      (z.gain.value = oe * (1 - 0.45 * deaf)),
       (over.gain.value = oe * Math.pow(0.3, pi(Z, 0, 1))),
-      (Z += ((ee === "dead" ? 0.85 : scene === "downed" ? 0.6 : 0) - Z) * ye(ee === "dead" ? 3 : 0.9)),
+      (Z += ((ee === "dead" ? 0.85 : Math.max(scene === "downed" ? 0.6 : 0, 0.8 * deaf)) - Z) * ye(ee === "dead" ? 3 : 0.9)),
       (S.frequency.value = 2e4 * Math.pow(0.03, pi(Z, 0, 1))),
       (w.gain.value = me),
       (nn -= te) <= 0 && ((nn = 3 + s() * 6), (ut = 0.12 + s() * 0.88)),

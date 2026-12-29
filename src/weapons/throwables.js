@@ -3,6 +3,8 @@
 // time are plain functions so they can be tested without a scene.
 import { Group, Mesh, MeshBasicMaterial, CylinderGeometry, SphereGeometry, Vector3 } from "../vendor/three-r180.js";
 import { BOUNTY } from "../match/bounty-config.js";
+import { blastShare, daze, dazeFrom } from "../combat/blast.js";
+import { canHit } from "../combat/combatants.js";
 
 const SKIN = 0.06;
 const step = new Vector3(), direction = new Vector3(), probe = new Vector3(), aim = new Vector3();
@@ -100,10 +102,17 @@ export function createThrowables(context) {
     flares.push({ mesh, material, size, t: 0, seconds });
   }
 
+  const clock = () => context.time?.t ?? 0;
+
+  function dazePlayer(grenade, distance) {
+    const dose = dazeFrom(tune[grenade.kind], distance);
+    if (daze(context.player, clock(), dose)) context.events.emit("player:dazed", { ...dose, kind: grenade.kind, by: grenade.by });
+  }
+
   function burstFlash(grenade) {
     const origin = probe.copy(grenade.pos).setY(grenade.pos.y + 0.25).clone();
     flare(origin, 0xffffff, 3.2, 0.22);
-    const now = context.time?.t ?? 0;
+    const now = clock();
     const [least, most] = tune.flashbang.botBlind;
     // The garrison knows its own flashbangs are coming and looks away.
     const roster = context.raid?.roster, own = roster?.get(grenade.by);
@@ -116,6 +125,7 @@ export function createThrowables(context) {
       if (distance > tune.flashbang.radius || !clearTo(origin, head)) continue;
       const seconds = most + (least - most) * (distance / tune.flashbang.radius);
       enemy.blindUntil = Math.max(enemy.blindUntil || 0, now + seconds);
+      daze(enemy, now, dazeFrom(tune.flashbang, distance));
       if (enemy.hang) context.enemies.rouse?.(enemy, own?.body || context.player);
     }
     const player = context.player;
@@ -124,7 +134,9 @@ export function createThrowables(context) {
     const distance = eye.distanceTo(origin);
     context.camera.getWorldDirection(forward);
     const facing = distance > 0.01 ? forward.dot(aim.subVectors(origin, eye).normalize()) : 1;
-    const seconds = flashSeconds({ distance, facing, sight: distance <= tune.flashbang.radius && clearTo(origin, eye) }, tune.flashbang);
+    const sight = distance <= tune.flashbang.radius && clearTo(origin, eye);
+    const seconds = flashSeconds({ distance, facing, sight }, tune.flashbang);
+    if (sight) dazePlayer(grenade, distance); // the ears have no back to turn
     if (seconds > blind) {
       blind = blindTotal = seconds;
       context.events.emit("player:flashed", { seconds, by: grenade.by });
@@ -133,17 +145,28 @@ export function createThrowables(context) {
 
   function burstFrag(grenade) {
     const origin = probe.copy(grenade.pos).setY(grenade.pos.y + 0.3).clone();
-    const { radius, damage } = tune.frag;
+    const { radius, damage, falloff } = tune.frag;
     const thrower = grenade.by === "player" ? "player" : context.raid?.roster?.get(grenade.by)?.body || grenade.by;
-    context.fx?.explosion?.(origin, 1.1);
-    flare(origin, 0xffc27a, 2.2, 0.18);
-    context.combat?.explode(origin, radius, damage, thrower);
+    context.fx?.explosion?.(origin, 1.4);
+    flare(origin, 0xffc27a, 3, 0.2);
+    context.combat?.explode(origin, radius, damage, thrower, falloff);
+    // Whoever it could hurt is dazed too. On every page, for every body: whose page it is only decides
+    // who takes the damage.
+    const now = clock();
+    for (const enemy of context.enemies?.list || []) {
+      if (!enemy.alive || !canHit(enemy.hunt?.match, grenade.by, enemy.hunt?.id)) continue;
+      const lift = enemy.hover || 0, distance = aim.copy(enemy.pos).setY(enemy.pos.y + lift).distanceTo(origin);
+      if (distance < radius && clearTo(origin, aim.setY(aim.y + 0.5))) daze(enemy, now, dazeFrom(tune.frag, distance));
+    }
     // explode() never hurts the side that threw it; whoever threw it is still standing next to it.
     const player = context.player;
-    if (grenade.by !== "player" || !player?.alive) return;
+    const own = grenade.by === "player";
+    if (!player?.alive || !own && !canHit(context.raid?.rules ? context.raid : undefined, grenade.by, "player")) return;
     const chest = aim.copy(player.pos).setY(player.pos.y + 1);
     const distance = chest.distanceTo(origin);
-    if (distance < radius && clearTo(origin, chest)) player.damage(damage * (1 - distance / radius), origin);
+    if (distance >= radius || !clearTo(origin, chest)) return;
+    if (own) player.damage(damage * blastShare(distance, radius, falloff), origin);
+    if (player.alive) dazePlayer(grenade, distance);
   }
 
   function update(dt) {
@@ -184,6 +207,7 @@ export function createThrowables(context) {
     }
     live.length = flares.length = 0;
     blind = blindTotal = 0;
+    if (context.player) context.player.daze = null;
   }
 
   return {

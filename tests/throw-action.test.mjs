@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { THROW_PHASE_NAMES, createThrowAction, throwTimeline } from "../src/weapons/throw-action.js";
-import { COCK_SHARE, throwPhaseTime, throwPose } from "../src/weapons/throw-view.js";
+import { COCK_SHARE, PIN_SHARE, throwPhaseTime, throwPose } from "../src/weapons/throw-view.js";
 
 const motion = BOUNTY.throwables.motion;
 
@@ -92,4 +92,38 @@ test("the throwing arm comes up, whips forward to its furthest reach at release 
   action.update(throwTimeline("frag").windup / 2 + motion.stagger / 2);
   assert.equal(action.phase, "stagger");
   assert.ok(Math.abs(throwPhaseTime(action.current) - 0.5) < 1e-6);
+});
+
+test("the ring comes out once, before the arm goes back: a hand comes over for it and leaves with it", () => {
+  for (const kind of ["frag", "flashbang"]) {
+    const action = createThrowAction(), { windup } = throwTimeline(kind), dt = 1 / 120;
+    let t = 0, pinned = null, released = null;
+    action.begin(kind);
+    while (action.active) {
+      t += dt;
+      const out = action.update(dt);
+      if (out.pin) {
+        assert.equal(pinned, null, "once");
+        assert.equal(out.pin, kind);
+        pinned = t;
+      }
+      if (out.release) released = t;
+    }
+    assert.ok(Math.abs(pinned - windup * motion.pin) <= dt + 1e-9, `the ring at ${pinned}`);
+    assert.ok(released - pinned > 0.25, "time to hear it before it flies");
+  }
+  // cancelled before that, nothing was pulled
+  const action = createThrowAction();
+  action.begin("frag");
+  assert.equal(action.update(0.05).pin, undefined);
+  assert.equal(action.cancel(), "frag");
+
+  assert.equal(PIN_SHARE, motion.pin);
+  assert.ok(PIN_SHARE < COCK_SHARE);
+  const at = (u) => { const { reach, pull } = throwPose("windup", u); return [reach, pull]; };
+  assert.deepEqual(at(0), [0, 0]);
+  assert.deepEqual(at(PIN_SHARE), [1, 0], "a finger in the ring, the ring still in");
+  assert.equal(at(COCK_SHARE)[1], 1);
+  assert.equal(at(1)[0], 0, "and out of the picture before the grenade goes");
+  assert.equal(throwPose("stagger", 0.5).reach, 0);
 });
