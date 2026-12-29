@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { ENEMY_DIFFICULTY, applyEnemyDifficulty } from "../src/enemies/difficulty.js";
 import { SHIELD, fitShield, shieldAbsorb, shieldCovers, shieldUp, tickShield } from "../src/enemies/shield.js";
 import { FLAG, packFlags } from "../src/net/sync.js";
+import { createShieldSplash, moteDirection, shieldContact } from "../src/effects/shield-splash.js";
+import { Vector3 } from "../src/vendor/three-r180.js";
 
 // yaw 0 faces +Z; a hit from the front travels towards -Z
 const FRONT = { x: 0, y: 0, z: -1 }, BACK = { x: 0, y: 0, z: 1 }, SIDE = { x: 1, y: 0, z: 0 };
@@ -74,4 +76,32 @@ test("a guest's page is told whether the shield stands", () => {
   shieldAbsorb(enemy, 1e4, FRONT);
   assert.equal(packFlags({ shield: shieldUp(enemy), crouch: true }), FLAG.crouch);
   assert.equal(new Set(Object.values(FLAG)).size, Object.keys(FLAG).length, "every flag has its own bit");
+});
+
+test("a round's motes leave from the pane, not from the body behind it", () => {
+  const enemy = Object.assign(raised("elite"), { pos: { x: 10, y: 2, z: -4 } });
+  // shot into the front, a little downwards and off centre; the body was found 0.2 m before its axis
+  const dir = new Vector3(0.1, -0.2, -1).normalize(), point = new Vector3(10.1, 3.2, -3.8);
+  const { at, normal } = shieldContact(enemy, point, dir);
+  assert.ok(Math.abs(Math.hypot(at.x - 10, at.z + 4) - SHIELD.radius) < 1e-6, "on the pane");
+  assert.ok(at.z > point.z && at.y > point.y, "back towards the shooter");
+  assert.ok(new Vector3().subVectors(point, at).normalize().distanceTo(dir) < 1e-6, "on the line of the shot");
+  assert.ok(normal.dot(dir) < -0.9);
+
+  for (let turn = 0; turn < 6; turn++)
+    assert.ok(moteDirection(normal, normal, turn, 0.1).dot(normal) > 0, "no mote goes in through the pane");
+
+  const sprays = [], glows = [];
+  let now = 1;
+  const splash = createShieldSplash({ clock: () => now, spray: (...a) => sprays.push(a[3]), glow: () => glows.push(now) });
+  for (let pellet = 0; pellet < 8; pellet++) splash({ enemy, point, dir });
+  assert.ok(sprays[0] > sprays[1] && glows.length === 1, "the pellets of one shot share one flash");
+  now = 2;
+  splash({ enemy, point, dir });
+  assert.equal(sprays.at(-1), sprays[0]);
+  enemy.shield.broken = true;
+  now = 3;
+  splash({ enemy, point, dir });
+  assert.ok(sprays.at(-1) > sprays[0], "the round that breaks it throws more");
+  assert.doesNotThrow(() => splash({ enemy, point }), "a hit without a direction throws none");
 });

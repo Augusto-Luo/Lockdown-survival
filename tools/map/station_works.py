@@ -1,17 +1,20 @@
-"""N2 research station, second build: three heavy blue arms resting low on short piers round a dark hub, with rooms inside.
+"""N2 research station, third build: three heavy blue arms that meet in a hub hardly larger than their crossing, low on small dark piers.
 
     Blender -b lockdown-marathon.blend --python tools/map/station_works.py [-- --out x.blend]
 
-  piers     three stout blocks under the arm roots carry the whole weight; each is a gate with a stair up through it
-            to the hall, a dark neck above it and two raking struts take the arm
-  hub       charcoal drum with acid-framed windows; inside a hall round the mast root, a gallery at 11 m
-  arms      optics (north), samples (east), computing (south-west): long and thin, one level each, entered from
-            the gallery; one small pane in either flank
+  piers     three low dark feet under the arm roots, half as wide as an arm; each is a gate with one stair that runs
+            up through it into the root of its arm. A recessed neck over the gate and two raking struts take the arm
+  hub       only the gusset between the arms: three dark faces of 7 m with an acid-framed window; inside, one level
+            with the arms, a ring 5 m wide round the mast root
+  arms      optics (north), samples (east), computing (south-west): long, 12 m wide and 6.4 m deep, one level each,
+            entered from the ring on either side of the stairwell; closed walls all round, no windows
   inside    white over violet-blue: tall blue fields with slanted ends, white equipment boxes, flat blue ribbons on the floor
   masts     two blue slabs and a black one, thin guys to the arms
 
 Runs after shaft_works.py and can be repeated: it owns collection 100_STATION, hides the first station
 (HERO_N1_研究站) and moves three pieces of the antenna yard out from under the new arms.
+Hub, arms and masts are drawn at the heights below and then set down by DROP (settle); piers, stairs and
+cover are drawn where they stand.
 Arm frame: x outwards from the axis, z to its right. Sector frame (between two arms): the same, 60 degrees on."""
 import json
 import math
@@ -48,19 +51,24 @@ def frame(deg):
 
 ARMS = [frame(b) for b in BEARINGS]
 SECT = [frame(b + 60) for b in BEARINGS]    # sector k lies between arm k and arm k + 1
-BASE, FLOOR, CEIL = 6.4, 7.0, 16.2          # the hall: underside, floor, ceiling
-LOW, DECK, ACEIL, TOP = 10.3, 11.0, 14.9, 15.6   # an arm: underside, floor (the gallery's level), ceiling, roof
-HW, IW = 5.0, 4.4                           # half width of an arm, outside and inside
-AW, AE = 3.9, 20.2                          # the stair's bay in the neck under an arm: half width, far end
-XR = 14.55                                  # where an arm leaves the hub
-R0, R1, TIP = 10.9, 46.2, 52.0              # stair head, the rooms' far wall, the arm's end
-WELL = (15.8, 1.7)                          # the stairwell in the arm floor: far end, half width
-FOOT = 20.7                                 # stair foot
-GATE = (20.8, 23.4, 25.0)                   # the porch: stair foot, posts from..to
-PW = 4.4                                    # half width of a pier
+LOW, DECK, ACEIL, TOP = 10.1, 11.0, 15.4, 16.5   # underside, floor, ceiling and roof of the arms and of the ring between them
+HW, IW = 6.0, 5.4                           # half width of an arm, outside and inside
+DROP = 4.3                                  # how far all that is set down in the end, and where that leaves it:
+BELLY, HALL = LOW - DROP, DECK - DROP       # the belly clears the stacked freight under the north arm (5.5) by a hand
+UNDER = 3.4                                 # top of a pier
+LIFT = 1.3                                  # the masts are drawn this much higher than they stand on the hub
+XR, J0 = 7.4, 7.05                          # where an arm leaves the hub, outside and inside
+R0, R1, TIP = 7.8, 46.2, 52.0               # stair head, the rooms' far wall, the arm's end
+WELL = 1.5                                  # half width of the stairwell; in the arm's floor it runs from R0 to AE
+AE = 12.75
+LINED = 1.58                                # where the structure round the stair begins, behind its white lining
+FOOT = 17.25                                # stair foot
+STEP = 16.35                                # from here out the ceiling over the stair comes down from the belly to the pier's top
+PIER = (7.0, 19.4)                          # a pier from..to
+SILL = 17.2                                 # from here out the gate's lintel hangs over the way in
+PW, NW = 2.6, 2.2                           # half width of a pier and of the neck on it
+SASH = (-2.2, 2.2, 12.0, 14.6)              # the hub's window in each sector: along the wall from its middle, and up
 BULK = 29.6                                 # the wall between an arm's two rooms
-WINS = {1: (37.0, 41.4), -1: (20.0, 24.4)}  # one pane to a flank, by side
-PANE = (12.15, 13.75)
 G = TD.GLYPHS
 G.setdefault("O", G["0"])
 G.setdefault("N", [(0, 0, 1.3, 6), (2.7, 0, 4, 6), (1.3, 3.2, 2.0, 5.2), (2.0, 1.2, 2.7, 3.6)])
@@ -152,106 +160,107 @@ def on_frame(F, fn, *a, **k):
         CW.E, CW.V = keep
 
 
-def core_plan():
-    """The hall: a middle hexagon between the stair heads, and the three sectors behind it."""
-    hexa = [p for F in ARMS for p in xz(F, (R0, -IW), (R0, IW))]
-    return hexa, [xz(ARMS[k], (R0, IW), (13.9, IW)) + xz(SECT[k], (12.9, -6), (12.9, 6)) + xz(ARMS[(k + 1) % 3], (13.9, -IW), (R0, -IW)) for k in range(3)]
+def hub_plan(k=1.0, inside=False):
+    """The hub is the hexagon between the arms' mouths: twelve metres of arm, seven of wall, in turn. `k` scales it."""
+    x, w = (J0, IW) if inside else (XR, HW)
+    c = np.array(C)
+    return [tuple(c + (np.array(p) - c) * k) for F in ARMS for p in xz(F, (x, -w), (x, w))]
 
 
-def hub_plan(grow=0.0, x=13.6, half=6.2, r=14.7):
-    """Outline of the drum: a broad face in every sector, running into the arms' flanks."""
-    return [p for k in range(3) for p in xz(ARMS[k], (r + grow, HW + 0.02)) + xz(SECT[k], (x + grow, -half), (x + grow, half)) + xz(ARMS[(k + 1) % 3], (r + grow, -HW - 0.02))]
+def sector_wall(k, inside=False):
+    """The wall between arm k and the next: its frame, length and the side that is seen."""
+    p = hub_plan(1.0, inside)
+    F, L, s = run(p[2 * k + 1], p[(2 * k + 2) % 6])
+    return F, L, "NS"[(s > 0) != inside]
 
 
 # ------------------------------------------------------------------ piers: what carries it, and the way in
 def pier(Y, k):
+    """A low dark foot with a blue shield on either flank; the stair runs up through the middle of it."""
     F, M = ARMS[k], Y.M
-    ink, bone, blue, hull, night, acid = M["ink"], M["w_bone"], M["s_blue"], M["s_hull"], M["w_night"], M["w_acid"]
+    ink, bone, blue, hull, night, acid, white = (M[n] for n in ("ink", "w_bone", "s_blue", "s_hull", "w_night", "w_acid", "s_white"))
+    x0, x1 = PIER
     for s in (1, -1):
-        z0, z1 = sorted((s * WELL[1], s * PW))
-        a, b = sorted((s * WELL[1], s * (PW + 0.5)))
-        beam(Y.gear, F, 7.5, GATE[0], Y0 - 0.2, 1.45, a, b, night, 0.12, 0.08)
-        beam(Y.skin, F, 9.0, GATE[0] - 0.05, 1.35, 5.5, z0, z1, blue, 0.22, 0.12, cuts=(("S" if s > 0 else "N", -3.3),))
-        beam(Y.gear, F, 7.5, GATE[0], 5.35, BASE + 0.02, a, b, hull, 0.1, 0.06)
-        Y.block(F, 7.5, GATE[0], Y0 - 0.2, BASE, z0, z1)
-        # gate posts, with a pad under and a collar over them
-        p0, p1 = sorted((s * 3.0, s * PW))
-        beam(Y.gear, F, GATE[1] - 0.25, GATE[2] + 0.3, Y0 - 0.2, 1.1, min(p0, p1) - 0.3, max(p0, p1) + 0.3, night, 0.12, 0.08)
-        beam(Y.skin, F, GATE[1], GATE[2], 1.0, 4.4, p0, p1, blue, 0.2, 0.08)
-        Y.block(F, GATE[1], GATE[2], Y0 - 0.2, 4.4, p0, p1)
-        # flanks: hatch, louvres, jacks standing in front of the wall
-        side = "S" if s > 0 else "N"
-        P = F.plane(Y.plate, side, s * PW)
-        u = lambda x: s * x                                      # noqa: E731
-        q0, q1 = sorted((u(9.6), u(13.2)))
-        plate(Y.skin, P, q0, 1.9, q1, 5.0, hull, 0.1, 0.2)
-        P.stripes(q0 + 0.3, 2.1, q1 - 0.3, 2.6, acid, 0.24, 0.52, 1.0, 0.114)
-        P.code(f"{NAMES[k]}{1 if s > 0 else 2}", q0 + 0.4, 3.1, 1.3, bone, 0.114)
-        q0, q1 = sorted((u(16.4), u(20.2)))
-        louvre(Y, P, q0, 2.0, q1, 4.9, body="w_night", n=8)
-        for x in (14.1, 15.5):
-            c = F(x, 0, s * (PW + 0.42))
-            lathe(Y.gear, c + UP * 0.3, c + UP * BASE, [(0, 0.5, None), (1.0, 0.5, None), (1.05, 0.40, M["w_grey"]), (3.2, 0.40, M["w_grey"]), (3.25, 0.24, M["w_pipe"]), (5.6, 0.24, M["w_pipe"]), (5.6, 0.46, None), (6.1, 0.46, None)], night, 14)
-            Y.block(F, x - 0.42, x + 0.42, Y0 - 0.2, BASE, *sorted((s * PW, s * (PW + 0.85))))
+        v0, v1 = sorted((s * LINED, s * PW))                    # what is seen keeps behind the white cheeks
+        a, b = sorted((s * LINED, s * (PW + 0.3)))
+        beam(Y.gear, F, x0 - 0.3, x1 + 0.25, Y0 - 0.2, 0.62, a, b, night, 0.12, 0.08)
+        beam(Y.skin, F, x0, x1, 0.55, 3.0, v0, v1, hull, 0.2, 0.1, cuts=(("S" if s > 0 else "N", -13.4),))
+        beam(Y.gear, F, x0 - 0.15, x1 + 0.08, 2.95, UNDER + 0.02, *sorted((s * LINED, s * (PW + 0.12))), night, 0.1, 0.06)
+        Y.block(F, x0, x1, Y0 - 0.2, UNDER, *sorted((s * WELL, s * PW)))
+        # flank: shield, louvres, a jack between them
+        P = F.plane(Y.plate, "S" if s > 0 else "N", s * PW)
+        box = lambda p, y0, q, y1: sorted_box(s, p, y0, q, y1)   # noqa: E731, B023
+        plate(Y.skin, P, *box(14.9, 0.85, 19.15, 3.12), blue, 0.3, 0.22, b=0.09)
+        q = min(s * 15.2, s * 18.85)
+        P.code(f"{NAMES[k]}{1 if s > 0 else 2}", q, 1.75, 0.95, bone, 0.314)
+        P.stripes(q, 1.15, q + 3.65, 1.42, acid, 0.18, 0.4, 1.0, 0.314)
+        checker(P, q + 2.4, 1.8, 5, 4, 0.22, bone, 0.314)
+        louvre(Y, P, *box(9.2, 1.0, 12.9, 2.75), body="w_night", n=6)
+        c = F(13.9, 0, s * (PW + 0.3))
+        lathe(Y.gear, c + UP * 0.3, c + UP * UNDER, [(0, 0.34, None), (0.6, 0.34, None), (0.64, 0.27, M["w_grey"]), (1.7, 0.27, M["w_grey"]), (1.74, 0.17, M["w_pipe"]), (2.7, 0.17, M["w_pipe"]), (2.7, 0.32, None), (3.1, 0.32, None)], night, 14)
+        Y.block(F, 13.6, 14.2, Y0 - 0.2, UNDER, *sorted((s * PW, s * (PW + 0.6))))
         # the stair's cheeks: white, with a blue field that climbs along the flight
-        a, b = R0, GATE[0]
-        LW.quad(Y.inside, [F(a, Y0, s * WELL[1]), F(b, Y0, s * WELL[1]), F(b, BASE, s * WELL[1]), F(a, BASE, s * WELL[1])], M["s_white"], F.z * -s)
-        Q = F.plane(Y.inside, "N" if s > 0 else "S", s * WELL[1])
-        d = -s
-        area(Q, [(d * b, Y0), (d * a, Y0), (d * a, BASE), (d * 13.2, BASE), (d * b, Y0 + 1.5)], M["s_indigo"], 0.014)
-        c0, c1 = sorted((d * 18.6, d * 20.5))
-        Q.stripes(c0, 5.55, c1, 5.85, M["s_indigo"], 0.2, 0.45, 1.0, 0.014)
-        Q.code(f"{NAMES[k]}{k + 1}", c0 + 0.1, 4.0, 1.2, M["s_indigo"], 0.014)
-    # head of the gate: beam over posts, saddle that takes the arm
-    beam(Y.skin, F, GATE[0] - 0.4, GATE[2] + 0.12, 4.3, 5.6, -PW - 0.1, PW + 0.1, hull, 0.18, 0.1)
-    for s in (1, -1):
-        a, b = sorted((s * WELL[1], s * (PW + 0.75)))
-        beam(Y.gear, F, 7.5, WELL[0] + 0.05, 5.6, BASE + 0.02, a, b, hull, 0.1, 0.06)
-    beam(Y.gear, F, WELL[0], GATE[2] + 0.5, 5.6, BASE + 0.02, -PW - 0.75, PW + 0.75, hull, 0.12, 0.08)
+        for a, b, lo, hi in ((R0, x1, Y0, UNDER), (R0, STEP, UNDER, BELLY)):
+            LW.quad(Y.inside, [F(a, lo, s * WELL), F(b, lo, s * WELL), F(b, hi, s * WELL), F(a, hi, s * WELL)], white, F.z * -s)
+        Q, d = F.plane(Y.inside, "N" if s > 0 else "S", s * WELL), -s
+        area(Q, [(d * x1, Y0), (d * R0, Y0), (d * R0, BELLY), (d * 9.6, BELLY), (d * x1, Y0 + 0.7)], M["s_indigo"], 0.014)
+        c0 = min(d * 17.0, d * 18.7)
+        Q.stripes(c0, 2.5, c0 + 1.7, 2.74, M["s_indigo"], 0.17, 0.38, 1.0, 0.014)
+        Q.code(f"{NAMES[k]}{k + 1}", c0, 1.45, 0.85, M["s_indigo"], 0.014)
+    # lintel over the way in, white on the side that is seen from the stair
+    beam(Y.skin, F, SILL, x1 + 0.12, 3.0, 3.8, -PW - 0.16, PW + 0.16, hull, 0.16, 0.08)
+    F.box(Y.solid, SILL, x1, 3.0, 3.8, -PW, PW, M["black"])
+    F.box(Y.inside, SILL - 0.03, x1 - 0.05, 2.97, 3.4, -WELL, WELL, white, faces=("bottom", "nx"))
+    F.box(Y.inside, STEP, SILL, UNDER - 0.03, UNDER + 0.05, -WELL, WELL, white, faces=("bottom",))
+    F.box(Y.inside, STEP - 0.03, STEP, UNDER - 0.03, BELLY, -WELL, WELL, white, faces=("nx",))
+    F.box(Y.inside, AE, STEP, BELLY - 0.03, BELLY, -WELL, WELL, white, faces=("bottom",))
+    P = F.plane(Y.plate, "E", x1 + 0.12)
+    P.stripes(-2.3, 3.16, -0.5, 3.64, acid, 0.26, 0.56, 1.0, 0.014)
+    P.code(f"N1 0{k + 1}", -0.1, 3.18, 0.45, bone, 0.014)
     neck(Y, F, k)
-    F.box(Y.solid, GATE[0] - 0.4, GATE[2], 4.3, BASE, -PW, PW, M["black"])
-    P = F.plane(Y.plate, "E", GATE[2] + 0.12)
-    P.stripes(-2.9, 4.5, -0.6, 5.35, acid, 0.34, 0.72, 1.0, 0.014)
-    P.code(f"0{k + 1}", 0.2, 4.5, 0.85, bone, 0.014)
-    P.code("N1", 2.2, 4.5, 0.85, bone, 0.014)
     # the stair; the pit below its first steps is the ground itself
     a = math.radians(BEARINGS[k])
     S = Frame(C, (math.sin(a), -math.cos(a)))                   # its z runs out along the arm
     with indoors(M):
-        LW.flight(Y, S, -WELL[1] + 0.08, WELL[1] - 0.08, FOOT, Y0, R0, FLOOR)
-    F.box(Y.inside, R0 - 0.3, R0 - 0.02, Y0, FLOOR - 0.06, -WELL[1], WELL[1], M["s_white"], faces=("px",))
+        LW.flight(Y, S, -WELL + 0.08, WELL - 0.08, FOOT, Y0, R0, HALL)
+    F.box(Y.inside, R0 - 0.3, R0 - 0.02, Y0, HALL - 0.06, -WELL, WELL, white, faces=("px",))
     for s in (1, -1):
-        rail = [F(FOOT - 0.4, Y0 + 1.25, s * 1.58), F(R0 + 0.3, FLOOR + 0.8, s * 1.58)]
-        tube(Y.rail, rail, 0.035, M["s_indigo"], 6)
+        tube(Y.rail, [F(FOOT - 0.3, Y0 + 1.15, s * (WELL - 0.12)), F(R0 + 0.3, HALL + 0.8, s * (WELL - 0.12))], 0.035, M["s_indigo"], 6)
     # paint on the ground before the gate
     P = TD.Plane(Y.floor, F(0, Y0 + 0.022, 0), F.z, F.x * -1)
-    P.stripes(-3.0, -GATE[2] - 1.6, 3.0, -GATE[2] - 0.9, acid, 0.35, 0.75, 1.0, 0.0)
-    P.code(f"N1 0{k + 1}", -2.6, -GATE[2] - 4.0, 1.7, bone, 0.0)
+    P.stripes(-2.0, -x1 - 1.5, 2.0, -x1 - 0.9, acid, 0.32, 0.7, 1.0, 0.0)
+    P.code(f"N1 0{k + 1}", -1.9, -x1 - 3.4, 1.25, bone, 0.0)
+    P.rect(-WELL, -x1 - 0.25, WELL, -R0, M["s_floor"], 0.0)     # a pale floor through the gate and under the flight
 
 
 def neck(Y, F, k):
-    """From the pier's collar up to the arm's belly: a dark housing over the stair, and struts from the porch out to the arm."""
+    """What the arm rests on: a dark block set back over the gate, the stair inside it, and two struts from the gate out to the belly."""
     M = Y.M
     bone, hull, night, acid, dark, blue = (M[n] for n in ("w_bone", "s_hull", "w_night", "w_acid", "w_dark", "s_blue"))
-    x1 = GATE[0] - 0.05
+    a, b, lo, hi = R0 - 0.35, 18.9, UNDER - 0.02, BELLY + 0.05
+    LW.panel(Y.skin, F, "W", a, -NW, NW, lo, hi, [], hull)
+    LW.panel(Y.skin, F, "E", b, -NW, NW, lo, hi, [], hull)
+    F.box(Y.solid, STEP, b, UNDER + 0.02, BELLY, -NW, NW, M["black"])
+    F.box(Y.solid, a, R0 - 0.05, Y0, BELLY, -NW, NW, M["black"])
     for s in (1, -1):
-        side = "S" if s > 0 else "N"
-        LW.panel(Y.skin, F, side, s * PW, 13.4, x1, BASE, LOW + 0.05, [], hull)
-        P = F.plane(Y.plate, side, s * PW)
-        T = lambda a, y0, b, y1, mat, d=0.12: plate(Y.skin, P, *sorted_box(s, a, y0, b, y1), mat, d, 0.18)   # noqa: E731
-        T(14.9, 6.8, 17.4, 9.9, dark)
-        checker(P, min(s * 15.3, s * 16.9), 8.3, 4, 3, 0.4, bone, 0.134)
-        P.stripes(min(s * 15.2, s * 17.1), 7.1, max(s * 15.2, s * 17.1), 7.6, acid, 0.22, 0.46, 1.0, 0.134)
-        louvre(Y, P, *sorted_box(s, 17.9, 7.0, 20.2, 9.7), body="w_night", n=7)
-        a, b = sorted((s * 2.5, s * 3.7))
-        strut(Y.skin, F, (23.6, BASE - 0.1), (30.6, LOW + 0.1), 0.95, a, b, blue)
-        for x, y in ((24.4, BASE - 0.02), (29.7, LOW - 0.35)):   # shoes at both ends
-            beam(Y.gear, F, x - 1.15, x + 1.15, y, y + 0.42, a - 0.2, b + 0.2, night, 0.1, 0.06)
-    LW.panel(Y.skin, F, "E", x1, -PW, PW, BASE, LOW + 0.05, [], hull)
-    P = F.plane(Y.plate, "E", x1)
-    plate(Y.skin, P, -1.9, 7.0, 1.9, 9.8, dark, 0.14, 0.25)
-    P.code(f"0{k + 1}", -1.15, 7.7, 1.5, bone, 0.154)
-    P.stripes(-3.9, 7.1, -2.3, 7.6, acid, 0.22, 0.46, 1.0, 0.014)
+        face = "S" if s > 0 else "N"
+        LW.panel(Y.skin, F, face, s * NW, a, b, lo, hi, [], hull)
+        Y.block(F, a, STEP, UNDER, BELLY, *sorted((s * WELL, s * NW)))
+        beam(Y.gear, F, a - 0.3, b + 0.5, BELLY - 0.4, BELLY + 0.03, *sorted((s * LINED, s * (NW + 0.55))), night, 0.16, 0.08)
+        P = F.plane(Y.plate, face, s * NW)
+        box = lambda p, y0, q, y1: sorted_box(s, p, y0, q, y1)   # noqa: E731, B023
+        p, y0, q, y1 = box(16.4, 3.62, 18.6, 5.24)
+        plate(Y.skin, P, p, y0, q, y1, dark, 0.1, 0.16)
+        checker(P, p + 0.3, 4.2, 5, 3, 0.3, bone, 0.114)
+        P.stripes(p + 0.3, 3.8, q - 0.3, 4.05, acid, 0.18, 0.38, 1.0, 0.114)
+        louvre(Y, P, *box(8.2, 3.7, 11.6, 5.2), body="w_night", n=6)
+        plate(Y.skin, P, *box(12.1, 3.62, 15.9, 5.24), dark, 0.08, 0.16)
+        z0, z1 = sorted((s * 1.3, s * 2.3))
+        strut(Y.skin, F, (18.2, 3.5), (23.4, BELLY + 0.15), 0.9, z0, z1, blue)
+        beam(Y.gear, F, 21.9, 24.4, BELLY - 0.3, BELLY + 0.04, z0 - 0.2, z1 + 0.2, night, 0.1, 0.06)
+    beam(Y.gear, F, b - 0.3, b + 0.5, BELLY - 0.4, BELLY + 0.03, -NW - 0.55, NW + 0.55, night, 0.16, 0.08)
+    P = F.plane(Y.plate, "E", b)
+    P.code(f"0{k + 1}", -0.8, 4.1, 1.05, bone, 0.014)
 
 
 def strut(mesh, F, p, q, t, z0, z1, mat):
@@ -267,103 +276,75 @@ def strut(mesh, F, p, q, t, z0, z1, mat):
 
 
 def jack(Y, k):
-    """Between two piers, under the hub: a squat levelling block on its own pads."""
+    """Between two piers, under the hub: a small levelling block on its own pads."""
     B, M = SECT[k], Y.M
-    ink, bone, acid = M["ink"], M["w_bone"], M["w_acid"]
-    for z in (-2.9, 2.9):
-        beam(Y.gear, B, 6.5, 13.9, Y0 - 0.2, 1.3, z - 1.1, z + 1.1, M["w_night"], 0.2, 0.1)
-    beam(Y.skin, B, 7.0, 13.2, 1.5, 4.1, -3.9, 3.9, M["s_blue"], 0.45, 0.16, cuts=(("N", 11.0),))
-    beam(Y.gear, B, 6.5, 12.4, 3.95, 5.8, -3.2, 3.2, M["s_hull"], 0.2, 0.1)
-    Y.block(B, 6.5, 13.4, Y0 - 0.2, 5.6, -3.9, 3.9)
-    P = B.plane(Y.plate, "E", 13.2)
-    louvre(Y, P, -3.3, 1.9, -0.3, 3.6, body="w_night", n=5)
-    plate(Y.skin, P, 0.4, 1.9, 3.4, 3.6, M["s_hull"], 0.08, 0.15)
-    P.stripes(0.6, 2.05, 3.2, 2.4, acid, 0.2, 0.42, 1.0, 0.094)
-    P.code(f"J{k + 1}"[1:], 0.7, 2.6, 0.8, bone, 0.094)
-    dots(P, 1.7, 2.75, 5, 3, 0.26, 0.07, bone, 0.094)
-    for z in (-3.55, 3.55):
-        c = B(12.9, 0, z)
-        lathe(Y.gear, c + UP * 3.9, c + UP * 6.0, [(0, 0.42, None), (0.5, 0.42, None), (0.55, 0.26, M["w_pipe"]), (1.7, 0.26, M["w_pipe"]), (1.7, 0.5, None), (2.1, 0.5, None)], M["w_night"], 14)
+    bone, acid = M["w_bone"], M["w_acid"]
+    for z in (-1.7, 1.7):
+        beam(Y.gear, B, 4.0, 8.5, Y0 - 0.2, 0.7, z - 0.75, z + 0.75, M["w_night"], 0.16, 0.08)
+    beam(Y.skin, B, 4.4, 8.1, 0.8, 2.25, -2.3, 2.3, M["s_blue"], 0.3, 0.12, cuts=(("N", 6.4),))
+    beam(Y.gear, B, 3.6, 7.2, 2.2, BELLY - 0.2, -1.6, 1.6, M["s_hull"], 0.16, 0.08)
+    Y.block(B, 3.6, 8.2, Y0 - 0.2, 2.3, -2.3, 2.3)
+    Y.block(B, 3.6, 7.2, 2.3, BELLY - 0.2, -1.6, 1.6)
+    P = B.plane(Y.plate, "E", 8.1)
+    louvre(Y, P, -1.95, 1.0, -0.2, 2.02, body="w_night", n=4)
+    plate(Y.skin, P, 0.15, 1.0, 1.95, 2.02, M["s_hull"], 0.08, 0.12)
+    P.stripes(0.3, 1.08, 1.8, 1.26, acid, 0.14, 0.3, 1.0, 0.094)
+    P.code(f"{k + 1}", 0.32, 1.38, 0.5, bone, 0.094)
+    dots(P, 0.95, 1.45, 4, 2, 0.22, 0.05, bone, 0.094)
+    P = B.plane(Y.plate, "E", 7.2)
+    louvre(Y, P, -1.3, 2.7, 1.3, 5.2, body="w_night", n=9)
+    h = BELLY - 2.05
+    for z in (-2.05, 2.05):
+        c = B(7.75, 0, z)
+        lathe(Y.gear, c + UP * 2.1, c + UP * (2.1 + h), [(0, 0.28, None), (0.35, 0.28, None), (0.38, 0.17, M["w_pipe"]), (h - 0.6, 0.17, M["w_pipe"]), (h - 0.6, 0.32, None), (h, 0.32, None)], M["w_night"], 14)
 
 
 # ------------------------------------------------------------------ hub, outside
 def hub(Y):
+    """Three dark faces between the arms, and two steps up to the masts."""
     M = Y.M
-    ink, bone, acid, hull, night = M["ink"], M["w_bone"], M["w_acid"], M["s_hull"], M["w_night"]
-    plan = hub_plan()
-    n = len(plan)
-    centre = np.array(C)
-    root = [tuple(p) for F in SECT for p in xz(F, (8.4, -5.0), (8.4, 5.0))]
-    slab(Y.gear, root, Y0 - 0.2, BASE, night)                    # plinth the masts stand on
-    slab(Y.solid, root, Y0 - 0.2, BASE - 0.1, M["black"])
-    low = hub_plan(-0.9)
-    slab(Y.gear, low, 5.55, BASE + 0.05, hull, night)
-    # walls between the arms; the broad face of every sector carries the framed window
-    for i in range(n):
-        p, q = plan[i], plan[(i + 1) % n]
-        if i % 4 == 3:
-            A = ARMS[(i // 4 + 1) % 3]                          # an arm and its neck are attached here
-            w, x = HW + 0.02, 14.7
-            for a, b, lo, hi in ((-w, w, TOP - 0.6, 17.2), (-w, -PW, BASE - 0.6, LOW + 0.5), (PW, w, BASE - 0.6, LOW + 0.5)):
-                LW.panel(Y.skin, A, "E", x, a, b, lo, hi, [], hull)
-            continue
-        F, L, s = run(p, q)
-        face, broad = ("S" if s > 0 else "N"), i % 4 == 1
-        holes = [(L / 2 - 3.2, L / 2 + 3.2, *v, 0.3) for v in ((8.1, 10.2), (11.7, 15.0))] if broad else []
-        LW.panel(Y.skin, F, face, 0, 0, L, BASE - 0.6, 17.2, holes, hull)
-        if not broad:
-            P = F.plane(Y.plate, face, 0)
-            c = LW.SIGN[face] * L / 2
-            louvre(Y, P, c - 1.1, 12.2, c + 1.1, 15.6, body="w_night", n=9)
-            plate(Y.skin, P, c - 1.1, 7.6, c + 1.1, 11.4, M["w_dark"], 0.1, 0.2)
-            P.stripes(c - 0.8, 7.9, c + 0.8, 8.5, bone, 0.22, 0.46, 1.0, 0.114)
-            ticks(P, c - 0.8, 9.0, 11.0, bone, 0.33, 0.4, 0.114)
-            continue
-        P = F.plane(Y.plate, face, 0)
-        c = LW.SIGN[face] * L / 2
-        # an acid hatch round the upper panes, thick and cut at the corners; the lower ones sit in a dark slot
-        for v0, v1 in ((11.0, 11.55), (15.15, 15.75)):
-            plate(Y.skin, P, c - 4.2, v0, c + 4.2, v1, acid, 0.36, 0.2, b=0.08)
-        plate(Y.skin, P, c - 4.6, 10.34, c + 4.6, 10.94, night, 0.3, 0.12, b=0.06)
-        plate(Y.skin, P, c - 4.6, 7.3, c + 4.6, 7.96, night, 0.42, 0.12, b=0.06)
+    ink, bone, acid, hull, night, dark = M["ink"], M["w_bone"], M["w_acid"], M["s_hull"], M["w_night"], M["w_dark"]
+    lo, hi = LOW - 0.3, TOP + 0.5
+    root = [p for F in SECT for p in xz(F, (4.2, -2.4), (4.2, 2.4))]
+    slab(Y.gear, root, Y0 + DROP - 0.2, LOW, night)              # plinth the masts stand on, down to the ground
+    slab(Y.solid, root, Y0 + DROP - 0.2, LOW - 0.1, M["black"])
+    slab(Y.gear, hub_plan(), lo, LOW + 0.05, hull, night)
+    for k, A in enumerate(ARMS):
+        for a, b in ((TOP - 0.1, hi), (lo, LOW + 0.05)):
+            LW.panel(Y.skin, A, "E", XR, -HW, HW, a, b, [], hull)
+        F, L, face = sector_wall(k)
+        m = L / 2
+        h = (m + SASH[0], m + SASH[1], *SASH[2:], 0.25)
+        LW.panel(Y.skin, F, face, 0, 0, L, lo, hi, [h], hull)
+        P, c = F.plane(Y.plate, face, 0), LW.SIGN[face] * m
+        for v0, v1 in ((11.3, 11.86), (14.74, 15.34)):           # an acid hatch round the panes, thick and cut at the corners
+            plate(Y.skin, P, c - 3.05, v0, c + 3.05, v1, acid, 0.34, 0.2, b=0.08)
         for e in (-1, 1):
-            a, b = sorted((c + e * 3.36, c + e * 4.2))
-            plate(Y.skin, P, a, 11.3, b, 15.4, acid, 0.36, 0.2, b=0.08)
-            P.stripes(a + 0.14, 12.0, b - 0.14, 12.9, ink, 0.22, 0.46, 1.0, 0.374)
-            P.rect(a + 0.2, 13.4, b - 0.2, 13.48, ink, 0.374)
-            target(P, (a + b) / 2, 14.4, 0.26, ink, 0.374)
-            a, b = sorted((c + e * 3.36, c + e * 4.6))
-            plate(Y.skin, P, a, 7.8, b, 10.5, M["w_dark"], 0.3, 0.12, b=0.06)
-            P.rect(a + 0.25, 9.9, b - 0.25, 10.1, M["screen"], 0.314)
-            checker(P, a + 0.3, 8.3, 3, 4, 0.2, bone, 0.314)
-            a, b = sorted((c + e * 4.75, c + e * 5.95))
-            plate(Y.skin, P, a, 7.4, b, 12.6, M["w_dark"], 0.16, 0.2)
-            plate(Y.skin, P, a, 12.8, b, 16.4, hull, 0.24, 0.3, b=0.1)
-            target(P, (a + b) / 2, 15.5, 0.4, bone, 0.254)
-            checker(P, a + 0.22, 13.1, 4, 7, 0.19, bone, 0.254)
-            P.rect(a + 0.2, 7.8, b - 0.2, 8.3, bone, 0.174)
-            dots(P, a + 0.3, 9.2, 3, 7, 0.36, 0.07, bone, 0.174)
-        plate(Y.skin, P, c - 3.6, 16.0, c + 3.6, 16.9, M["w_dark"], 0.22, 0.25, b=0.1)
-        ticks(P, c - 0.6, 16.2, 16.75, bone, 0.3, 0.4, 0.234)
-        P.code(f"N1-0{k_of(i)}", c - 3.0, 10.44, 0.4, bone, 0.314)
-        P.stripes(c + 0.9, 10.46, c + 3.1, 10.82, acid, 0.2, 0.44, 1.0, 0.314)
-        for h in holes:
-            frame_window(Y, F, face, 0, h, 0.7)
-    # shoulders: two steps up to the mast collar
-    slab(Y.gear, hub_plan(0.12, 13.6, 6.25, 14.6), 17.0, 17.35, night)
-    body = [tuple(centre + (np.array(p) - centre) * 0.80) for p in plan]
-    slab(Y.skin, body, 17.3, 19.0, hull)
-    slab(Y.gear, [tuple(centre + (np.array(p) - centre) * 0.62) for p in plan], 18.9, 20.4, night, side=M["w_dark"])
-    slab(Y.solid, plan, 16.7, 17.2, M["black"])
-    for k in range(3):
-        B = SECT[k]
-        beam(Y.skin, B, 8.6, 11.4, 17.3, 18.8, -2.6, 2.6, M["w_dark"], 0.3, 0.12)
-        P = B.plane(Y.plate, "E", 11.4)
-        louvre(Y, P, -2.2, 17.55, 0.3, 18.6, body="w_night", n=4)
-        P.rect(0.7, 17.6, 2.1, 18.5, acid, 0.03)
-        P.code(f"0{k + 1}", 0.85, 17.75, 0.6, ink, 0.045)
-        for z in (-4.6, 4.9):
-            whip(Y, B(9.8, 17.3, z), 5.2 if z < 0 else 3.6)
+            a, b = sorted((c + e * 2.34, c + e * 3.05))
+            plate(Y.skin, P, a, 11.6, b, 15.0, acid, 0.34, 0.2, b=0.08)
+            P.stripes(a + 0.12, 12.2, b - 0.12, 13.0, ink, 0.2, 0.42, 1.0, 0.354)
+            P.rect(a + 0.16, 13.4, b - 0.16, 13.48, ink, 0.354)
+            target(P, (a + b) / 2, 14.2, 0.22, ink, 0.354)
+        louvre(Y, P, c - 2.95, 10.05, c - 0.2, 11.1, body="w_night", n=5)
+        plate(Y.skin, P, c + 0.1, 10.05, c + 2.95, 11.1, dark, 0.12, 0.14)
+        P.code(f"N1-0{k + 1}", c + 0.35, 10.4, 0.42, bone, 0.134)
+        checker(P, c + 2.1, 10.3, 3, 3, 0.2, bone, 0.134)
+        plate(Y.skin, P, c - 2.95, 15.6, c + 2.95, 16.7, dark, 0.14, 0.2)
+        ticks(P, c - 2.6, 15.85, 16.45, bone, 0.3, 0.4, 0.154)
+        P.stripes(c + 0.7, 15.9, c + 2.6, 16.4, acid, 0.24, 0.52, 1.0, 0.154)
+        frame_window(Y, F, face, 0, h, 0.7)
+    slab(Y.gear, hub_plan(1.012), hi - 0.02, hi + 0.3, night)
+    slab(Y.skin, hub_plan(0.86), hi + 0.25, hi + 1.2, hull)
+    slab(Y.gear, hub_plan(0.7), hi + 1.1, hi + 2.1, night, side=dark)
+    slab(Y.solid, hub_plan(), TOP - 0.2, hi + 0.2, M["black"])
+    for k, B in enumerate(SECT):
+        beam(Y.skin, B, 5.4, 7.95, hi + 0.25, hi + 1.05, -1.9, 1.9, dark, 0.24, 0.1)
+        P = B.plane(Y.plate, "E", 7.95)
+        louvre(Y, P, -1.6, hi + 0.4, 0.3, hi + 0.92, body="w_night", n=3)
+        P.rect(0.6, hi + 0.38, 1.6, hi + 0.92, acid, 0.03)
+        P.code(f"0{k + 1}", 0.7, hi + 0.46, 0.38, ink, 0.045)
+        for z in (-2.7, 2.8):
+            whip(Y, B(6.6, hi + 0.25, z), 4.6 if z < 0 else 3.2)
 
 
 def checker(P, s, v, nx, ny, q, mat, out=0.02):
@@ -382,10 +363,6 @@ def glyph(P, s, v, n, q, mat, out=0.02, seed=0):
             if r.random() < 0.62:
                 for x in {i, n - 1 - i}:
                     P.rect(s + x * q, v + j * q, s + (x + 0.9) * q, v + (j + 0.9) * q, mat, out)
-
-
-def k_of(i):
-    return i // 4 + 1
 
 
 def frame_window(Y, F, face, at, h, deep):
@@ -418,8 +395,8 @@ def masts(Y):
     M = Y.M
     V = upright(ARMS[0])                                        # broad faces look along the east-west run
     ink, bone, night = M["ink"], M["w_bone"], M["w_night"]
-    V.prism(Y.gear, -4.6, 4.6, 20.0, 22.4, -5.6, 5.6, M["s_hull"], 0.9, 0.2)
-    V.prism(Y.gear, -3.4, 3.4, 22.2, 24.0, -5.0, 5.0, night, 0.7, 0.2)
+    V.prism(Y.gear, -3.5, 3.5, 20.0, 22.0, -5.3, 5.3, M["s_hull"], 0.8, 0.2)
+    V.prism(Y.gear, -2.9, 2.9, 21.8, 24.0, -4.9, 4.9, night, 0.6, 0.2)
     slabs = ((-2.3, 2.3, -4.4, -2.5, 94.0, "s_blue"), (-2.3, 2.3, 2.5, 4.4, 84.0, "s_blue"), (-1.0, 1.0, -0.75, 0.75, 97.0, "w_night"))
     for i, (x0, x1, z0, z1, tip, key) in enumerate(slabs):
         ys = [23.6, 40.0, 54.0, 68.0, 80.0, tip] if tip > 82 else [23.6, tip]
@@ -450,36 +427,32 @@ def masts(Y):
     for x0, x1, y, h, z0, z1 in ((-3.6, 2.8, 25.2, 0.7, -5.0, -1.6), (-2.8, 4.2, 30.4, 0.5, 1.8, 5.2), (-4.4, 2.6, 32.6, 0.4, 2.0, 4.9), (-2.7, 3.4, 35.0, 0.6, -4.9, -2.0)):
         V.prism(Y.gear, x0, x1, y, y + h, z0, z1, M["s_hull"], 0.2, 0.1)   # clamps standing out from the roots
     for k, F in enumerate(ARMS):                                # guys: thin black lines, as every mast has
-        for r, z, h in ((47.5, 3.7, 64.0), (47.5, -3.7, 64.0), (30.0, 0.0, 47.0)):
-            a, b = F(1.6, h, z * 0.3), F(r, TOP + 0.35, z)
+        for r, z, h in ((47.5, 4.6, 64.0), (47.5, -4.6, 64.0), (30.0, 0.0, 47.0)):
+            a, b = F(1.6, h, z * 0.3), F(r, TOP + LIFT + 0.35, z)
             tube(Y.cable, sag(a, b, 1.6, 10), 0.05, M["black"], 5)
-            F.box(Y.gear, r - 0.35, r + 0.35, TOP - 0.02, TOP + 0.42, z - 0.35, z + 0.35, night)
+            F.box(Y.gear, r - 0.35, r + 0.35, TOP + LIFT - 0.02, TOP + LIFT + 0.42, z - 0.35, z + 0.35, night)
 
 
 # ------------------------------------------------------------------ arms, outside
 def arm(Y, k):
     F, M = ARMS[k], Y.M
     blue, hull = M["s_blue"], M["s_hull"]
-    c = 0.4                                                     # chamfer
+    c = 0.55                                                    # chamfer
     x0, x1 = XR, TIP - 1.4
     for s in (1, -1):
         face = "S" if s > 0 else "N"
-        LW.panel(Y.skin, F, face, s * HW, x0, x1, LOW + c, TOP - c, arm_windows(s), blue, extra=())
+        LW.panel(Y.skin, F, face, s * HW, x0, x1, LOW + c, TOP - c, [], blue, extra=())
         for (y, z), (y2, z2) in (((TOP - c, HW), (TOP, HW - c)), ((LOW, HW - c), (LOW + c, HW))):
             LW.quad(Y.skin, [F(x0, y, s * z), F(x1, y, s * z), F(x1, y2, s * z2), F(x0, y2, s * z2)], blue if y > 12 else hull, F.z * s + UP * (1 if y > 12 else -1))
-        for h in arm_windows(s):
-            frame_window(Y, F, face, s * HW, h, HW - IW)
     out = xz(F, (x0, -HW + c), (x1, -HW + c), (x1, HW - c), (x0, HW - c))
     flat(Y.skin, out, TOP, blue)
-    flat(Y.skin, out, LOW, hull, up=False)
+    w, e = HW - c, AE + 0.3
+    for a, b, z0, z1 in ((x0, R0 - 0.3, -w, w), (R0 - 0.3, e, -w, -LINED), (R0 - 0.3, e, LINED, w), (e, x1, -w, w)):   # the belly, open over the stair
+        flat(Y.skin, xz(F, (a, z0), (b, z0), (b, z1), (a, z1)), LOW, hull, up=False)
     flanks(Y, k)
     belly(Y, F)
     roof(Y, F, k)
     tip(Y, F, k)
-
-
-def arm_windows(s):
-    return [(*WINS[s], *PANE, 0.3)]
 
 
 def flanks(Y, k):
@@ -496,45 +469,44 @@ def flanks(Y, k):
 
         def T(a, y0, b, y1, mat, depth=0.08, r=0.2):
             plate(Y.skin, P, *sorted_box(s, a, y0, b, y1), mat, depth, r)
-        for x in (18.6, 26.6, 35.2, 43.6):                      # joints between the sections
-            R(x - 0.03, LOW + 0.4, x + 0.03, TOP - 0.4, night)
-        y = 14.55
-        R(18.8, y + 0.2, 50.3, y + 0.235, bone)
-        for x in np.arange(18.9, 50.2, 0.62):
-            R(x, y - 0.05, x + 0.34, y + 0.08, bone)
-        a, b = WINS[s]                                          # dark surround of the one pane
-        lo, hi = PANE
-        for y0, y1 in ((lo - 0.5, lo - 0.14), (hi + 0.14, hi + 0.42)):
-            T(a - 0.45, y0, b + 0.45, y1, night, 0.09, 0.1)
-        for e in (a - 0.45, b + 0.13):
-            T(e, lo - 0.12, e + 0.32, hi + 0.12, night, 0.09, 0.08)
+        joints = (11.9, 18.6, 26.6, 35.2, 43.6)
+        for x in joints[1:-1]:                                  # joints between the sections
+            R(x - 0.03, LOW + 0.55, x + 0.03, TOP - 0.55, night)
+        for a, b in zip(joints, joints[1:]):                    # a heavy sill along the foot of the wall
+            T(a + 0.06, LOW + 0.5, b - 0.06, LOW + 1.05, hull, 0.16, 0.12)
+        y = 15.4
+        R(12.2, y + 0.2, 43.4, y + 0.24, bone)
+        for x in np.arange(12.3, 43.2, 0.62):
+            R(x, y - 0.05, x + 0.34, y + 0.09, bone)
         # acid panel where the arm leaves the hub
-        T(15.0, 11.2, 18.0, 14.7, acid, 0.16, 0.25)
-        a = min(s * 15.3, s * 17.7)
-        checker(P, a, 11.55, 4, 7, 0.24, ink, 0.174)
-        P.stripes(a + 1.25, 11.55, a + 2.4, 12.0, ink, 0.18, 0.4, 1.0, 0.174)
-        P.code(f"{k + 1}", a + 1.5, 12.5, 1.1, ink, 0.174)
-        P.rect(a, 14.2, a + 2.4, 14.28, ink, 0.174)
+        T(8.0, 10.9, 11.6, 15.7, acid, 0.18, 0.28)
+        a = min(s * 8.35, s * 11.25)
+        checker(P, a, 11.3, 4, 8, 0.29, ink, 0.194)
+        P.stripes(a + 1.5, 11.3, a + 2.9, 11.9, ink, 0.2, 0.44, 1.0, 0.194)
+        P.code(f"{k + 1}", a + 1.75, 12.5, 1.6, ink, 0.194)
+        P.rect(a, 15.1, a + 2.9, 15.2, ink, 0.194)
         # name and number
-        P.code("OSRC", min(s * 27.4, s * 34.0), 11.55, 2.1, bone, 0.02)
-        far = s < 0                                             # what sits in the section without a pane
-        x = 37.2 if far else 20.2
-        glyph(P, min(s * x, s * (x + 2.1)), 11.75, 5, 0.42, bone, 0.02, 7 * k + s + 2)
-        a = min(s * (x + 2.7), s * (x + 5.6))
-        P.code(f"N1 0{k + 1}", a, 12.95, 0.75, bone, 0.02)
-        P.stripes(a, 12.4, a + 3.0, 12.65, bone, 0.14, 0.32, 1.0, 0.02)
-        ticks(P, a, 11.75, 12.2, bone, 0.33, 0.36)
-        # black corner of the instrument head
-        T(44.2, 10.85, 50.3, 12.7, night, 0.12, 0.2)
+        P.code("OSRC", min(s * 27.0, s * 34.9), 11.75, 2.5, bone, 0.02)
+        far = s < 0                                             # the mark sits at opposite ends of the two flanks
+        x = 36.3 if far else 19.5
+        glyph(P, min(s * x, s * (x + 2.5)), 11.75, 5, 0.5, bone, 0.02, 7 * k + s + 2)
+        a = min(s * (x + 3.0), s * (x + 6.4))
+        P.code(f"N1 0{k + 1}", a, 13.3, 0.9, bone, 0.02)
+        P.stripes(a, 12.55, a + 3.4, 12.85, bone, 0.16, 0.36, 1.0, 0.02)
+        ticks(P, a, 11.75, 12.25, bone, 0.36, 0.36)
+        # the instrument head: a sleeve standing out from the arm, its lower half black
+        o = 0.26
+        T(43.75, LOW + 0.5, 50.55, TOP - 0.5, blue, o, 0.35)
+        T(44.1, 10.75, 50.25, 13.1, night, o + 0.12, 0.2)
         a = min(s * 44.7, s * 49.8)
-        P.code("ARC", a, 11.85, 0.55, bone, 0.134)
-        P.code(f"0{k + 1}", a + 2.6, 11.85, 0.55, acid, 0.134)
+        P.code("ARC", a, 12.0, 0.68, bone, o + 0.134)
+        P.code(f"0{k + 1}", a + 3.1, 12.0, 0.68, acid, o + 0.134)
         for i in range(3):
-            P.rect(a, 11.12 + i * 0.18, a + (4.8, 3.6, 5.0)[i], 11.19 + i * 0.18, bone, 0.134)
-        for i, x in enumerate((44.4, 47.2)):
-            T(x, 13.2, x + 2.3, 14.15, night, 0.09, 0.12)
-            cross(P, s * (x + 0.55), 13.68, 0.26, bone, 0.08, 0.104)
-            dots(P, s * (x + 1.1) - (0 if s > 0 else 0.9), 13.42, 4, 3, 0.24, 0.05, acid if i else bone, 0.104)
+            P.rect(a, 11.1 + i * 0.22, a + (4.8, 3.6, 5.0)[i], 11.19 + i * 0.22, bone, o + 0.134)
+        for i, x in enumerate((44.4, 47.5)):
+            T(x, 13.7, x + 2.5, 15.3, night, o + 0.09, 0.14)
+            cross(P, s * (x + 0.65), 14.5, 0.32, bone, 0.09, o + 0.104)
+            dots(P, s * (x + 1.25) - (0 if s > 0 else 0.9), 14.14, 4, 4, 0.24, 0.05, acid if i else bone, o + 0.104)
 
 
 def sorted_box(s, a, y0, b, y1):
@@ -548,18 +520,18 @@ def belly(Y, F):
     bone, night, acid = M["w_bone"], M["w_night"], M["w_acid"]
     P = F.floor(Y.plate, LOW, down=True)
     for a, b in ((31.8, 40.4), (41.0, 49.8)):
-        plate(Y.gear, P, a, -3.5, b, 3.5, night, 0.16, 0.3, b=0.06)
+        plate(Y.gear, P, a, -4.4, b, 4.4, night, 0.16, 0.3, b=0.06)
         r = np.random.default_rng(int(a * 10))
         for i in range(int((b - a - 1.2) / 0.62)):
-            for j in range(4):
+            for j in range(6):
                 if r.random() < 0.5:
-                    s, v = a + 0.6 + i * 0.62, -1.24 + j * 0.62
+                    s, v = a + 0.6 + i * 0.62, -1.86 + j * 0.62
                     P.rect(s, v, s + (0.5 if (i + j) % 2 else 0.3), v + 0.3, bone if r.random() < 0.8 else acid, 0.175)
-        for v in (-3.1, 2.8):
+        for v in (-4.0, 3.7):
             P.stripes(a + 0.4, v, b - 0.4, v + 0.3, acid, 0.22, 0.6, 1.0, 0.175)
-    for z in (-4.25, 4.2):
-        tube(Y.pipe, [F(GATE[0], LOW - 0.26, z), F(49.0, LOW - 0.26, z)], 0.13, M["w_grey" if z > 0 else "w_dark"], 8)
-        for x in np.arange(22.5, 49.0, 5.2):
+    for z in (-5.05, 5.0):
+        tube(Y.pipe, [F(XR, LOW - 0.26, z), F(45.0, LOW - 0.26, z)], 0.13, M["w_grey" if z > 0 else "w_dark"], 8)
+        for x in np.arange(12.1, 45.0, 5.2):
             F.box(Y.gear, x - 0.12, x + 0.12, LOW - 0.43, LOW, z - 0.2, z + 0.2, M["black"])
 
 
@@ -567,18 +539,18 @@ def roof(Y, F, k):
     M = Y.M
     bone, night, hull, acid, deep = M["w_bone"], M["w_night"], M["s_hull"], M["w_acid"], M["s_deep"]
     P = F.floor(Y.plate, TOP)
-    plate(Y.skin, P, 18.0, -3.6, 26.0, 0.4, deep, 0.1, 0.3)
-    plate(Y.skin, P, 28.0, -0.6, 37.0, 3.6, deep, 0.1, 0.3)
-    P.code("N1", 28.9, 0.4, 2.2, bone, 0.114)
-    P.stripes(32.6, 0.4, 36.2, 2.6, bone, 0.5, 1.1, 1.0, 0.114)
-    P.stripes(40.0, -4.2, 50.0, -3.8, acid, 0.35, 0.8, 1.0, 0.02)
-    for x, z, w, d, h, key in ((20.0, 2.6, 2.6, 1.6, 0.9, hull), (31.0, 2.4, 3.4, 1.4, 0.7, night), (41.4, -2.0, 2.2, 3.0, 1.1, hull), (45.8, 2.6, 1.8, 1.8, 0.8, night)):
+    plate(Y.skin, P, 17.0, -4.6, 26.0, 0.4, deep, 0.1, 0.3)
+    plate(Y.skin, P, 28.0, -0.6, 38.0, 4.6, deep, 0.1, 0.3)
+    P.code("N1", 28.9, 0.6, 2.8, bone, 0.114)
+    P.stripes(33.4, 0.6, 37.2, 3.4, bone, 0.5, 1.1, 1.0, 0.114)
+    P.stripes(40.0, -5.1, 50.0, -4.7, acid, 0.35, 0.8, 1.0, 0.02)
+    for x, z, w, d, h, key in ((12.4, 0.0, 3.6, 3.0, 0.8, night), (20.0, 3.2, 3.2, 2.0, 1.0, hull), (31.0, 3.0, 3.8, 1.8, 0.8, night), (41.4, -2.4, 2.6, 3.6, 1.2, hull), (45.8, 3.2, 2.2, 2.2, 0.9, night)):
         beam(Y.gear, F, x - w / 2, x + w / 2, TOP - 0.05, TOP + h, z - d / 2, z + d / 2, key, 0.18, 0.1)
-    for x, z, h in ((24.0, 4.1, 3.6), (35.0, -4.0, 4.6), (43.0, 4.0, 3.0), (49.0, 0.0, 5.2)):
+    for x, z, h in ((24.0, 5.0, 3.6), (35.0, -4.9, 4.6), (43.0, 4.9, 3.0), (49.0, 0.0, 5.2)):
         whip(Y, F(x, TOP, z), h)
-    for a, b in ((15.4, 27.0), (28.4, 44.0)):                   # a cable tray along one edge
-        F.box(Y.gear, a, b, TOP - 0.02, TOP + 0.16, -4.4, -4.0, M["black"])
-    for z in (-4.4, 4.4):
+    for a, b in ((8.4, 27.0), (28.4, 44.0)):                    # a cable tray along one edge
+        F.box(Y.gear, a, b, TOP - 0.02, TOP + 0.16, -5.3, -4.8, M["black"])
+    for z in (-5.3, 5.3):
         for x in (30.0, 49.6):
             F.box(Y.light, x - 0.12, x + 0.12, TOP + 0.02, TOP + 0.2, z - 0.12, z + 0.12, M["redlamp"])
 
@@ -587,7 +559,7 @@ def tip(Y, F, k):
     """The instrument head: a thick rim round a field of dark cushioned sensors."""
     M = Y.M
     bone, night, hull, blue, acid = M["w_bone"], M["w_night"], M["s_hull"], M["s_blue"], M["w_acid"]
-    a, b, w = TIP - 1.5, TIP, HW + 0.1
+    a, b, w = TIP - 1.5, TIP, HW + 0.3
     for y0, y1, mat in ((TOP - 0.7, TOP + 0.1, blue), (LOW - 0.1, LOW + 0.55, hull)):
         beam(Y.skin, F, a, b, y0, y1, -w, w, mat, 0.22, 0.1)
     for z0, z1 in ((-w, -HW + 0.75), (HW - 0.75, w)):
@@ -616,8 +588,8 @@ def tip(Y, F, k):
         for z in (-HW + 0.32, HW - 0.32):
             F.box(Y.light, TIP + 0.01, TIP + 0.08, y - 0.11, y + 0.11, z - 0.11, z + 0.11, M["s_green"])
     P = F.plane(Y.plate, "E", TIP)
-    P.code(f"N1 0{k + 1}", -4.2, TOP - 0.52, 0.38, bone, 0.02)
-    P.stripes(1.2, TOP - 0.5, 4.0, TOP - 0.18, bone, 0.16, 0.36, 1.0, 0.02)
+    P.code(f"N1 0{k + 1}", -5.2, TOP - 0.52, 0.38, bone, 0.02)
+    P.stripes(2.0, TOP - 0.5, 5.0, TOP - 0.18, bone, 0.16, 0.36, 1.0, 0.02)
 
 
 # ------------------------------------------------------------------ inside
@@ -721,198 +693,111 @@ def gauge(Y, P, c, v0, v1, w):
 
 
 def shell(Y):
-    """Floors, walls and ceilings of the hall and the arms, and the hidden boxes that go with them."""
+    """Floors, walls and ceilings of the ring and the arms, and the hidden boxes that go with them."""
     M = Y.M
-    bone, grey, slate, dark, night = M["w_bone"], M["w_grey"], M["w_slate"], M["w_dark"], M["w_night"]
-    hexa, sect = core_plan()
-    for p in [hexa, *sect]:
-        flat(Y.deck, p, FLOOR, slate)
-        flat(Y.inside, p, CEIL, grey, up=False)
-        slab(Y.walk, p, BASE, FLOOR, M["black"])
-        slab(Y.walk, p, CEIL, CEIL + 0.5, M["black"])
-    j0, a1 = 13.9, R1                                           # where the hall ends and an arm begins
+    bone, grey, slate, dark, blue = M["w_bone"], M["w_grey"], M["w_slate"], M["w_dark"], M["s_blue"]
+    ring = hub_plan(1.0, True)
+    flat(Y.deck, ring, DECK, slate)
+    flat(Y.inside, ring, ACEIL, grey, up=False)
+    slab(Y.walk, ring, LOW, DECK, M["black"])
+    slab(Y.walk, ring, ACEIL, ACEIL + 0.5, M["black"])
+    j0, a1 = J0, R1                                             # where the ring ends and an arm begins; the arm's far wall
     for k, F in enumerate(ARMS):
-        x, h = WELL
-        rect = lambda a, b, c, d: xz(F, (a, c), (b, c), (b, d), (a, d))                      # noqa: E731, B023
-        # the stair's bay: hall floor round the well, then on into the neck
-        for box in ((R0, j0, -IW, -h), (R0, j0, h, IW), (j0, x, -AW, -h), (j0, x, h, AW), (x, AE, -AW, AW)):
-            flat(Y.deck, rect(*box), FLOOR, slate)
-            Y.deck_box(F, *box, FLOOR, FLOOR - BASE)
-        for s in (1, -1):                                       # lining of the well
-            LW.quad(Y.inside, [F(R0, BASE, s * h), F(x, BASE, s * h), F(x, FLOOR, s * h), F(R0, FLOOR, s * h)], dark, F.z * -s)
-        LW.quad(Y.inside, [F(x, BASE, -h), F(x, BASE, h), F(x, FLOOR, h), F(x, FLOOR, -h)], dark, -F.x)
-        Y.railing([F(R0 + 0.35, FLOOR, h + 0.09), F(x + 0.09, FLOOR, h + 0.09), F(x + 0.09, FLOOR, -h - 0.09), F(R0 + 0.35, FLOOR, -h - 0.09)], paint="w_acid")
-        flat(Y.inside, rect(j0, AE, -AW, AW), LOW - 0.1, grey, up=False)
-        F.box(Y.inside, AE, AE + 0.05, FLOOR, LOW, -AW, AW, bone, faces=("nx",))
-        P = F.plane(Y.inside, "W", AE)
-        P.rect(-AW, FLOOR, AW, 8.5, M["s_blue"], 0.03)
-        P.code(f"{k + 1}", -0.7, 8.75, 1.2, M["s_blue"], 0.02)
-        lockers(Y, P, -3.6, 4, 7.1, 9.6)
-        modules(Y, P, 1.2, 2.6, ((8.8, 0.4), (9.25, 0.4)), 60 + k)
-        Y.block(F, AE, AE + 0.4, BASE, LOW, -PW, PW)
-        LW.quad(Y.inside, [F(j0, LOW - 0.1, -IW), F(j0, LOW - 0.1, IW), F(j0, DECK - 0.3, IW), F(j0, DECK - 0.3, -IW)], night, -F.x)
+        x, h = AE, WELL
+        for box in ((j0, R0, -IW, IW), (R0, x, -IW, -h), (R0, x, h, IW), (x, a1, -IW, IW)):      # floor round the stairwell
+            deck_face(Y, F, *box)
+        e = DECK - 0.3                                          # lining of the well, up to the floor's own blue edge
         for s in (1, -1):
-            face = "N" if s > 0 else "S"
-            LW.panel(Y.inside, F, face, s * AW, j0, AE, FLOOR, LOW, [], bone)
-            P = F.plane(Y.inside, face, s * AW)
-            d = LW.SIGN[face]
-            area(P, [(d * j0, FLOOR), (d * AE, FLOOR), (d * AE, 8.5), (d * 17.2, 8.5), (d * 16.2, LOW - 0.1), (d * j0, LOW - 0.1)], M["s_blue"], 0.03)
-            P.code(f"N1 0{k + 1}", min(d * 17.6, d * 20.0), 9.0, 0.5, M["s_blue"], 0.02)
-            rising(P, d * 19.4, 7.4, 3, 0.36, bone, 0.045)
-            LW.quad(Y.inside, [F(j0, FLOOR, s * AW), F(j0, FLOOR, s * IW), F(j0, LOW, s * IW), F(j0, LOW, s * AW)], bone, -F.x)
-            Y.block(F, j0, AE, BASE, LOW, *sorted((s * AW, s * PW)))
-        # the arm: one long room on the gallery's level
-        deck_face(Y, F, R0, a1, -IW, IW)
-        flat(Y.inside, rect(R0, j0, -IW, IW), CEIL, grey, up=False)
-        flat(Y.inside, rect(j0, a1, -IW, IW), ACEIL, grey, up=False)
-        Y.deck_box(F, R0, j0, -IW, IW, CEIL + 0.5, 0.5)
+            LW.quad(Y.inside, [F(R0, LOW, s * h), F(x, LOW, s * h), F(x, e, s * h), F(R0, e, s * h)], bone, F.z * -s)
+        LW.quad(Y.inside, [F(x, LOW, -h), F(x, LOW, h), F(x, e, h), F(x, e, -h)], bone, -F.x)
+        Y.block(F, x, x + 0.3, LOW, e, -h, h)
+        o = h + 0.09
+        Y.railing([F(R0 + 0.35, DECK, o), F(x + 0.09, DECK, o), F(x + 0.09, DECK, -o), F(R0 + 0.35, DECK, -o)], paint="w_acid")
+        flat(Y.inside, xz(F, (j0, -IW), (a1, -IW), (a1, IW), (j0, IW)), ACEIL, grey, up=False)
         Y.deck_box(F, j0, a1, -IW, IW, ACEIL + 0.5, 0.5)
-        LW.quad(Y.inside, [F(j0, ACEIL, -IW), F(j0, ACEIL, IW), F(j0, CEIL, IW), F(j0, CEIL, -IW)], night, -F.x)
+        # the arm's mouth: a deep beam with its number
+        F.box(Y.inside, j0, j0 + 0.4, ACEIL - 0.95, ACEIL, -IW, IW, bone, faces=("bottom", "px", "nx"))
+        P = F.plane(Y.inside, "W", j0)
+        P.code(f"N1 0{k + 1}", -2.9, ACEIL - 0.78, 0.6, blue, 0.02)
+        P.stripes(0.6, ACEIL - 0.78, 2.9, ACEIL - 0.18, blue, 0.22, 0.48, 1.0, 0.02)
         for s in (1, -1):
             face = "N" if s > 0 else "S"
-            LW.panel(Y.inside, F, face, s * IW, j0, a1, DECK, ACEIL, arm_windows(s), bone)
+            LW.panel(Y.inside, F, face, s * IW, j0, a1, DECK, ACEIL, [], bone)
             P = F.plane(Y.inside, face, s * IW)
-            d, blue = LW.SIGN[face], M["s_blue"]
+            d = LW.SIGN[face]
             LW.panel(Y.inside, F, face, s * (IW - 0.02), j0, a1, DECK, 12.0, [], blue)
             for a, b, e in (((j0, 19.2, 1.1), (43.0, a1, -1.1)) if s > 0 else ((26.0, 34.6, 1.1), (j0, 17.0, 1.1))):      # full-height fields
                 q = [(d * (a - (e if a > j0 else 0)), 12.0), (d * (b + (e if b < a1 else 0)), 12.0), (d * b, ACEIL), (d * a, ACEIL)]
                 area(P, q, blue, 0.02)
+            c = min(d * 8.2, d * 10.7)                          # beside the well: lockers on one wall, boxes on the other
             if s > 0:
-                P.code("OSRC", min(d * 21.4, d * 28.0), 12.5, 2.0, blue, 0.016)
+                P.code("OSRC", min(d * 21.4, d * 28.0), 12.6, 2.0, blue, 0.016)
+                lockers(Y, P, c, 4, DECK + 0.1, 13.6)
+            else:
+                modules(Y, P, c, c + 2.5, ((12.3, 0.42), (12.78, 0.42), (13.26, 0.42), (13.74, 0.42)), 60 + k)
             a, b = sorted((d * (30.5 if s > 0 else 36.0), d * (36.0 if s > 0 else 45.5)))
-            CW.print_(Y, P, a, 12.2, b, 14.6, 5 * k + s + 3)
+            CW.print_(Y, P, a, 12.2, b, 15.0, 5 * k + s + 3)
             x = 42.2 if s > 0 else 25.4
-            P.rect(d * x - 0.2, 13.9, d * x + 0.2, 14.3, blue, 0.024)
-            cross(P, d * x, 14.1, 0.13, bone, 0.05, 0.03)
+            P.rect(d * x - 0.2, 14.2, d * x + 0.2, 14.6, blue, 0.024)
+            cross(P, d * x, 14.4, 0.13, bone, 0.05, 0.03)
             Y.block(F, j0, a1, DECK - 0.7, ACEIL, *sorted((s * IW, s * (IW + 0.3))))
-            for x in np.arange(15.6, a1, 3.95):                 # ribs
-                if not WINS[s][0] - 0.4 < x < WINS[s][1] + 0.4 and not (s > 0 and 20 < x < 28.5):
-                    F.box(Y.inside, x - 0.14, x + 0.14, DECK, ACEIL, *sorted((s * IW, s * (IW - 0.2))), bone)
+            for x in np.arange(11.65, a1, 3.95):                # ribs
+                if not (s > 0 and 20 < x < 28.5):
+                    F.box(Y.inside, x - 0.16, x + 0.16, DECK, ACEIL, *sorted((s * IW, s * (IW - 0.26))), bone)
         F.box(Y.inside, a1, a1 + 0.05, DECK, ACEIL, -IW, IW, bone, faces=("nx",))
         Y.block(F, a1, a1 + 0.3, DECK - 0.7, ACEIL, -IW, IW)
         P = F.plane(Y.inside, "W", a1)
-        P.rect(-IW, DECK, IW, 11.7, M["s_blue"], 0.02)
-        gauge(Y, P, 0, 11.9, 14.4, 5.6)
-        for e in (-3.6, 3.6):
-            rising(P, e, 12.0, 4, 0.42, M["s_blue"], 0.02)
-        ribbon(Y, F, [(14.4, 3.1), (17, 2.3), (20, 2.9), (23, 2.2), (26, 3.0), (28.6, 2.5), (31.2, 2.5), (33.8, 0.2), (36.5, -2.1), (39.5, 0.2), (42.6, 2.4), (45.9, 0.7)], DECK)
-        ribbon(Y, F, [(14.4, -2.4), (17, -3.0), (20.5, -2.1), (24, -2.9), (28.6, -2.5), (31.2, -2.5), (34.0, -2.7), (36.4, 0.7), (39.4, -2.7), (43, -1.4), (45.9, -0.4)], DECK, 0.42)
-        for x in np.arange(15.6, a1 - 1, 3.95):                 # ceiling beams stand on the ribs
-            F.box(Y.inside, x - 0.16, x + 0.16, ACEIL - 0.32, ACEIL, -IW, IW, bone, faces=("bottom", "px", "nx"))
-    # the hall's walls
-    for k in range(3):
-        p = sect[k][1:5]
-        for i, (a, b) in enumerate(zip(p, p[1:])):
-            S, L, s = run(a, b)
-            face = "N" if s > 0 else "S"
-            holes = [(L / 2 - 3.2, L / 2 + 3.2, *v, 0.3) for v in ((8.1, 10.2), (11.7, 15.0))] if i == 1 else []
-            LW.panel(Y.inside, S, face, 0, 0, L, FLOOR, CEIL, holes, bone)
-            P, d, blue = S.plane(Y.inside, face, 0), LW.SIGN[face], M["s_blue"]
-            if i != 1:                                          # narrow walls: blue to half their height, lockers and boxes
-                for v0, v1 in ((FLOOR, DECK - 0.3), (DECK, 13.6)):
-                    P.rect(min(0, d * L), v0, max(0, d * L), v1, blue, 0.02)
-                c = d * L / 2
-                lockers(Y, P, c - 0.93, 3, 7.1, 9.7)
-                modules(Y, P, c - 0.8, c + 0.8, ((11.9, 0.42), (12.4, 0.42), (12.9, 0.42), (14.2, 0.36), (14.62, 0.36)), 70 + 3 * k + i)
-                continue
-            c = d * L / 2
-            P.rect(c - L / 2, FLOOR, c + L / 2, 7.75, blue, 0.02)
-            P.rect(c - L / 2, DECK, c + L / 2, 11.35, blue, 0.02)
-            e = 1 if k % 2 else -1                              # one side of the windows blue, the other white
-            area(P, [(c + e * L / 2, 7.75), (c + e * 3.5, 7.75), (c + e * 3.9, DECK - 0.3), (c + e * L / 2, DECK - 0.3)], blue, 0.02)
-            area(P, [(c + e * L / 2, 11.35), (c + e * 3.5, 11.35), (c + e * 4.6, CEIL), (c + e * L / 2, CEIL)], blue, 0.02)
-            P.code(f"{k + 1}", c - e * 4.7 - 0.8, 12.6, 2.4, blue, 0.02)
-            P.stripes(c - e * 4.7 - 0.8, 12.0, c - e * 4.7 + 0.8, 12.3, blue, 0.15, 0.34, 1.0, 0.02)
-            rising(P, c - e * 4.7, 8.2, 4, 0.5, blue, 0.02)
-            Y.block(S, 0, L, BASE, CEIL, *sorted((0, s * 0.3)))
+        P.rect(-IW, DECK, IW, 11.7, blue, 0.02)
+        gauge(Y, P, 0, 11.9, 14.7, 6.2)
+        for e in (-4.2, 4.2):
+            rising(P, e, 12.1, 4, 0.5, blue, 0.02)
+        ribbon(Y, F, [(3.0, 1.0), (5.2, 1.7), (7.0, 3.3), (10.4, 3.7), (14.4, 3.2), (17, 2.9), (20, 3.6), (23, 2.8), (26, 3.6), (28.6, 3.0), (31.2, 3.0), (33.8, 0.2), (36.5, -2.5), (39.5, 0.2), (42.6, 2.8), (45.9, 0.7)], DECK)
+        ribbon(Y, F, [(3.0, -1.0), (5.4, -2.4), (7.4, -3.8), (10.6, -3.3), (14.4, -3.0), (17, -3.6), (20.5, -2.8), (24, -3.6), (28.6, -3.0), (31.2, -3.0), (34.0, -3.2), (36.4, 0.7), (39.4, -3.2), (43, -1.4), (45.9, -0.4)], DECK, 0.42)
+        for x in np.arange(11.65, a1 - 1, 3.95):                # ceiling beams stand on the ribs
+            F.box(Y.inside, x - 0.18, x + 0.18, ACEIL - 0.4, ACEIL, -IW, IW, bone, faces=("bottom", "px", "nx"))
+    for k in range(3):                                          # the ring's walls, a window in each
+        S, L, face = sector_wall(k, True)
+        m = L / 2
+        LW.panel(Y.inside, S, face, 0, 0, L, DECK, ACEIL, [(m + SASH[0], m + SASH[1], *SASH[2:], 0.25)], bone)
+        P, c, e = S.plane(Y.inside, face, 0), LW.SIGN[face] * m, 1 if k % 2 else -1
+        P.rect(c - m, DECK, c + m, 11.75, blue, 0.02)
+        area(P, [(c + e * m, 11.75), (c + e * 2.45, 11.75), (c + e * 2.8, ACEIL), (c + e * m, ACEIL)], blue, 0.02)      # one side blue, the other white
+        rising(P, c - e * 2.9, 12.2, 4, 0.5, blue, 0.02)
+        Y.block(S, 0, L, LOW, ACEIL, *sorted((0, (0.3 if face == "N" else -0.3))))
 
 
-def deck_face(Y, F, x0, x1, z0, z1, edge=()):
-    """Upper floor: slab, soffit and an acid line on its open edges."""
+def deck_face(Y, F, x0, x1, z0, z1):
+    """A piece of floor: slab and soffit."""
     M = Y.M
     F.box(Y.inside, x0, x1, DECK - 0.3, DECK, z0, z1, M["w_dark"], mats={"top": M["w_slate"], "bottom": M["w_grey"]})
-    for e in edge:
-        F.box(Y.inside, *{"n": (x0, x1), "s": (x0, x1), "w": (x0 - 0.02, x0), "e": (x1, x1 + 0.02)}[e], DECK - 0.2, DECK - 0.08,
-              *{"n": (z0 - 0.02, z0), "s": (z1, z1 + 0.02), "w": (z0, z1), "e": (z0, z1)}[e], M["w_acid"])
     Y.deck_box(F, x0, x1, z0, z1, DECK, 0.3)
 
 
-def gallery(Y):
-    """The ring at 11 m round the hall, two stairs up to it, and the root of the masts in the middle."""
+def core(Y):
+    """The root of the masts in the middle of the ring: a white shaft hung with equipment, bands running down it to the walls."""
     M = Y.M
-    bone, dark, night, blue, acid, ink = (M[n] for n in ("w_bone", "w_dark", "w_night", "s_blue", "w_acid", "ink"))
-    _, sect = core_plan()
-    for k in range(3):
-        B, F = SECT[k], ARMS[k]
-        p = sect[k]
-        slab(Y.inside, p, DECK - 0.3, DECK, M["w_slate"], M["w_grey"], dark)
-        slab(Y.walk, p, DECK - 0.3, DECK, M["black"])
-        edge = B.local(np.array([p[0][0], 0, p[0][1]]))
-        x, z = edge[0] - 0.08, abs(edge[2])
-        stair = k != 1
-        if stair:
-            LW.flight(Y, B, x - 1.75, x - 0.15, -4.4, FLOOR, 1.8, DECK)
-            B.box(Y.inside, x - 1.85, x + 0.06, DECK - 0.3, DECK, 1.8, 3.6, dark, mats={"top": M["w_slate"], "bottom": M["w_grey"]})
-            Y.deck_box(B, x - 1.85, x + 0.1, 1.8, 3.6, DECK, 0.3)
-            Y.railing([B(x - 1.8, FLOOR, -4.3), B(x - 1.8, DECK, 1.8), B(x - 1.8, DECK, 3.55), B(x, DECK, 3.55), B(x, DECK, z)], paint="w_acid")
-            Y.railing([B(x, DECK, -z), B(x, DECK, 1.75)], paint="w_acid")
-            for z0, z1, top, key in ((-3.3, -2.1, 7.5, night), (-2.1, -0.8, 8.1, dark), (-0.8, 0.5, 8.9, night)):
-                B.box(Y.inside, x - 1.7, x + 0.06, FLOOR, top, z0, z1 - 0.04, key)      # cabinets close the low end under it
-                Q = B.plane(Y.inside, "W", x - 1.7)
-                Q.rect(z0 + 0.2, top - 0.28, z1 - 0.24, top - 0.2, ink, 0.014)
-                Y.block(B, x - 1.7, x + 0.06, FLOOR, top, z0, z1)
-            for q in (B(x - 1.7, 0, 3.4), B(x - 0.1, 0, 3.4)):
-                Y.gear.box(q + UP * (FLOOR + DECK - 0.3) / 2, (0.22, DECK - 0.3 - FLOOR, 0.22), night, B.yaw)
-        else:
-            Y.railing([B(x, DECK, -z), B(x, DECK, z)], paint="w_acid")
-            on_frame(Frame(C, (B.z[0], B.z[2])), CW.console, Y, 0.0, -(x - 1.2), FLOOR, 5.0, "01", 5)
-        Y.railing([F(R0 + 0.02, DECK, -IW), F(R0 + 0.02, DECK, IW)], paint="w_acid")
-        for s in (-1, 1):                                       # columns under the ring at the arms' mouths
-            z = sorted((s * (IW - 0.1), s * (IW - 0.4)))
-            F.box(Y.inside, R0 + 0.1, R0 + 0.4, FLOOR, DECK - 0.3, *z, night)
-            Y.block(F, R0 + 0.1, R0 + 0.4, FLOOR, DECK - 0.3, *z)
-        P = F.plane(Y.inside, "W", 13.9)                        # each arm is numbered over its mouth
-        P.code(f"N1 0{k + 1}", -3.6, ACEIL + 0.3, 0.7, blue, 0.02)
-        P.stripes(0.6, ACEIL + 0.3, 3.6, ACEIL + 1.0, acid, 0.24, 0.52, 1.0, 0.02)
-    # mast root: a white shaft hung with equipment, bands running down it and out over the floor
+    bone, blue, ink = (M[n] for n in ("w_bone", "s_blue", "ink"))
     V = upright(ARMS[0])
-    V.prism(Y.inside, -2.7, 2.7, FLOOR, CEIL, -3.4, 3.4, bone, 0.6, 0.05)
-    V.prism(Y.inside, -2.8, 2.8, FLOOR, FLOOR + 0.4, -3.5, 3.5, blue, 0.62, 0.05)
-    V.prism(Y.inside, -2.85, 2.85, 15.2, CEIL, -3.55, 3.55, blue, 0.62, 0.06)
-    ARMS[0].box(Y.solid, -2.8, 2.8, FLOOR - 0.3, CEIL, -3.5, 3.5, M["black"])
-    rows = ((7.75, 0.62), (8.42, 0.36), (8.82, 0.36), (9.7, 0.42), (10.6, 0.42), (11.06, 0.42), (11.52, 0.42), (12.5, 0.36), (13.4, 0.42), (13.86, 0.42))
+    V.prism(Y.inside, -2.7, 2.7, DECK, ACEIL, -3.4, 3.4, bone, 0.6, 0.05)
+    V.prism(Y.inside, -2.8, 2.8, DECK, DECK + 0.4, -3.5, 3.5, blue, 0.62, 0.05)
+    V.prism(Y.inside, -2.85, 2.85, ACEIL - 0.7, ACEIL, -3.55, 3.55, blue, 0.62, 0.06)
+    ARMS[0].box(Y.solid, -2.8, 2.8, DECK - 0.3, ACEIL, -3.5, 3.5, M["black"])
+    rows = ((11.75, 0.62), (12.42, 0.36), (12.82, 0.36), (13.6, 0.42), (14.06, 0.42))
     for i, (side, at, half) in enumerate((("N", -3.4, 2.0), ("S", 3.4, 2.0), ("E", 2.7, 2.7), ("W", -2.7, 2.7))):
         P = V.plane(Y.inside, side, at)
         for e in (-1, 1):
             a, b = sorted((e * 0.85, e * half))
             modules(Y, P, a, b, rows, 90 + 2 * i + e)
-            dots(P, a + 0.2, 9.34, 5, 2, 0.13, 0.035, ink)
-            dots(P, a + 0.2, 13.02, 7, 2, 0.13, 0.035, ink)
-            P.rect(a + 0.1, 14.5, a + 0.42, 14.8, ink)
-            dots(P, a + 0.18, 14.58, 3, 2, 0.08, 0.02, bone, 0.026)
+            dots(P, a + 0.2, 13.3, 7, 2, 0.13, 0.035, ink)
         for x in (-0.5, -0.17, 0.2, 0.52):                      # thin leads
-            tube(Y.inside, [P.at(x, 10.55, 0.05), P.at(x + 0.05, 11.6, 0.09), P.at(x - 0.04, 12.8, 0.09), P.at(x, 14.1 - abs(x), 0.05)], 0.022, bone, 5)
+            tube(Y.inside, [P.at(x, 12.9, 0.05), P.at(x + 0.05, 13.4, 0.09), P.at(x - 0.04, 14.0, 0.09), P.at(x, 14.6 - abs(x) * 0.4, 0.05)], 0.022, bone, 5)
         for e in (-1, 1):
-            plate(Y.inside, P, e * 0.36 - 0.32, 10.2, e * 0.36 + 0.32, 10.45, ink, 0.12, 0.04, b=0.02)
-    A = ARMS[0]
-    for path in ([(2.72, 0.36), (3.4, 0.36), (5.0, 0.6), (6.4, 2.4), (5.0, 4.7), (6.6, 7.2), (6.2, 10.9)],
-                 [(2.72, -0.36), (3.4, -0.36), (4.8, -0.6), (6.3, -2.6), (4.7, -5.0), (6.6, -7.2), (6.3, -10.9)],
-                 [(0.36, 3.42), (0.36, 4.1), (0.8, 5.6), (3.0, 6.9), (2.2, 8.8), (-0.8, 8.6), (-3.2, 9.6)],
-                 [(-0.36, 3.42), (-0.36, 4.1), (-1.2, 5.6), (-3.4, 6.0), (-4.7, 4.0), (-7.2, 5.0), (-8.6, 2.6), (-12.2, 1.6)],
-                 [(0.36, -3.42), (0.36, -4.1), (0.9, -5.4), (3.0, -6.6), (3.6, -8.8), (0.6, -9.4), (-2.6, -8.4)],
-                 [(-0.36, -3.42), (-0.36, -4.1), (-1.4, -5.6), (-3.6, -6.2), (-5.0, -4.2), (-7.6, -4.6), (-8.4, -2.0), (-12.2, -1.6)],
-                 [(-2.72, 0.36), (-3.4, 0.36), (-5.2, 0.5), (-6.8, -0.9), (-8.8, 0.4), (-12.2, 0.0)]):
-        ribbon(Y, A, path, FLOOR, wall=10.3)
-    for B in SECT:                                              # dark inlays with a blue border under the ring
-        P = B.floor(Y.floor, FLOOR + 0.006)
-        P.rect(9.5, -5.2, 12.3, 5.2, blue, 0.0)
-        P.rect(9.75, -4.95, 12.05, 4.95, M["s_deck"], 0.006)
-        P.stripes(9.52, -5.6, 12.3, -5.32, blue, 0.2, 0.44, 1.0, 0.0)
-        P = B.floor(Y.floor, DECK + 0.006)
-        P.rect(9.9, -4.6, 10.02, 4.6, blue, 0.0)
-        for z in (-5.2, 5.2):
-            P.rect(11.0, z - 0.2, 11.4, z + 0.2, blue, 0.0)
-            cross(P, 11.2, z, 0.13, bone, 0.05, 0.005)
+            plate(Y.inside, P, e * 0.36 - 0.32, 12.6, e * 0.36 + 0.32, 12.85, ink, 0.12, 0.04, b=0.02)
+    for path in ([(0.0, 3.42), (0.0, 4.1), (1.4, 5.1), (2.6, 5.5), (4.0, 6.9)], [(0.0, -3.42), (0.0, -4.1), (1.4, -5.1), (2.6, -5.5), (4.0, -6.9)],
+                 [(-2.72, 0.0), (-3.4, 0.0), (-5.0, 0.6), (-6.5, -0.4), (-8.1, 0.0)]):
+        ribbon(Y, ARMS[0], path, DECK, wall=14.0)
+    for B in SECT:                                              # a bench under each window
+        bench(Y, B, 7.15, 8.0, -1.9, 1.9)
 
 
 def rooms(Y):
@@ -925,7 +810,7 @@ def upper(Y, F, k):
     """What every arm has: a wall with two doors between its rooms, a stripe down the floor."""
     M = Y.M
     bone, acid, blue = (M[n] for n in ("w_bone", "w_acid", "s_blue"))
-    holes = [(-3.7, -1.3, DECK, 13.4), (1.3, 3.7, DECK, 13.4)]
+    holes = [(-4.5, -1.6, DECK, 13.7), (1.6, 4.5, DECK, 13.7)]
     for side, at in (("W", BULK - 0.18), ("E", BULK + 0.18)):
         LW.panel(Y.inside, F, side, at, -IW, IW, DECK, ACEIL, [(*h, 0.12) for h in holes], bone)
         for h in holes:
@@ -936,11 +821,11 @@ def upper(Y, F, k):
     LW.wall_solid(Y, F, "x", BULK - 0.18, BULK + 0.18, -IW, IW, DECK, ACEIL, holes)
     P = F.floor(Y.floor, DECK + 0.006)
     for a, b in ((14.3, 14.75), (BULK + 0.3, BULK + 0.7)):
-        P.stripes(a, -4.2, b, 4.2, acid, 0.3, 0.62, 1.0, 0.0)
+        P.stripes(a, -5.2, b, 5.2, acid, 0.3, 0.62, 1.0, 0.0)
     P.code(f"0{k + 1}", BULK + 1.3, -0.6, 1.2, blue, 0.0)
     for s in (-1, 1):                                           # borders of the walk, a dark inlay in the far room
         for a, b in ((j, j + 6.5) for j in (15.0, 22.0, 31.0, 38.6)):
-            P.rect(a, s * 3.42 - 0.05, b, s * 3.42 + 0.05, blue, 0.0)
+            P.rect(a, s * 4.3 - 0.05, b, s * 4.3 + 0.05, blue, 0.0)
     P.rect(37.6, -2.5, 43.2, 2.5, blue, 0.0)
     P.rect(37.85, -2.25, 42.95, 2.25, M["s_deck"], 0.006)
 
@@ -976,16 +861,16 @@ def optics(Y, F):
         F.box(Y.inside, x - 0.3, x + 0.3, DECK, y - 0.6, -0.8, 0.8, night)
         F.box(Y.inside, x - 0.4, x + 0.4, DECK, DECK + 0.2, -1.05, 1.05, acid)
     Y.block(F, 18.0, 27.0, DECK, y + 1.0, -1.0, 1.0)
-    for x, z in ((33.6, 1.7), (40.4, -1.7)):
+    for x, z in ((33.6, 2.1), (40.4, -2.1)):
         c = F(x, 12.75, z)
         lathe(Y.inside, c - F.x * 0.14, c + F.x * 0.14, [(0, 0.01, dark), (0, 1.25, dark), (0.05, 1.36, night), (0.23, 1.36, night), (0.28, 1.26, M["tank"]), (0.23, 0.7, M["tank"]), (0.21, 0.01, None)], night, 26)
         F.box(Y.inside, x - 0.45, x + 0.45, DECK, DECK + 0.25, z - 1.1, z + 1.1, acid)
         for e in (-1.42, 1.42):
             F.box(Y.inside, x - 0.1, x + 0.1, DECK, 13.0, z + e - 0.08, z + e + 0.08, night)
         Y.block(F, x - 0.3, x + 0.3, DECK, 14.1, z - 1.45, z + 1.45)
-    bench(Y, F, 34.6, 37.6, -4.3, -3.4)
-    bench(Y, F, 41.8, 44.8, 3.4, 4.3)
-    racks(Y, F, 19.0, 27.4, 3.75, IW, DECK, 12.25, "N", 11)
+    bench(Y, F, 34.6, 37.6, -5.1, -4.2)
+    bench(Y, F, 41.8, 44.8, 4.2, 5.1)
+    racks(Y, F, 19.0, 27.4, IW - 0.65, IW, DECK, 12.25, "N", 11)
 
 
 def tank(Y, F, x, z, y=DECK, h=2.6, r=0.66, fill="tank"):
@@ -1005,13 +890,13 @@ def samples(Y, F):
     """East arm: two staggered rows of sample tanks, then the sorting benches."""
     M = Y.M
     for i, x in enumerate((17.8, 20.4, 23.0, 25.6, 27.6)):
-        tank(Y, F, x, -1.5 if i % 2 else 1.5)
+        tank(Y, F, x, -1.9 if i % 2 else 1.9, h=3.0, r=0.8)
     bench(Y, F, 33.0, 36.8, -0.55, 0.55)
     for x in (33.8, 35.0, 36.1):
         tank(Y, F, x, 0, DECK + 0.95, 1.0, 0.3)
-    racks(Y, F, 32.0, 40.0, -IW, -3.75, DECK, 13.1, "S", 22)
+    racks(Y, F, 32.0, 40.0, -IW, 0.65 - IW, DECK, 13.1, "S", 22)
     for x in (40.6, 42.4):
-        tank(Y, F, x, 3.3, h=2.3, r=0.45)
+        tank(Y, F, x, 4.2, h=2.3, r=0.45)
 
 
 def computing(Y, F):
@@ -1020,8 +905,8 @@ def computing(Y, F):
     for i, (a, b) in enumerate(((17.6, 21.6), (23.4, 27.4))):
         racks(Y, F, a, b, 0.0, 0.8, DECK, 13.4, "S", 31 + i)
         racks(Y, F, a, b, -0.8, 0.0, DECK, 13.4, "N", 33 + i)
-    for z in (-2.2, 2.2):
-        on_frame(F, CW.console, Y, 34.0, z, DECK, 2.6, None, int(40 + z * 3))
+    for z in (-2.8, 2.8):
+        on_frame(F, CW.console, Y, 34.0, z, DECK, 2.6, None, int(40 + (6 if z > 0 else -6)))
     x, z = 40.0, 0.0                                            # plotting table
     F.box(Y.inside, x - 1.7, x + 1.7, DECK, DECK + 0.8, z - 1.1, z + 1.1, M["w_night"])
     F.box(Y.inside, x - 1.8, x + 1.8, DECK + 0.8, DECK + 0.95, z - 1.2, z + 1.2, M["w_bone"])
@@ -1031,7 +916,7 @@ def computing(Y, F):
         t = math.radians(b)
         P.stripes(x + 0.5 * math.cos(t) - 0.35, -z - 0.5 * math.sin(t) - 0.2, x + 0.5 * math.cos(t) + 0.35, -z - 0.5 * math.sin(t) + 0.2, M["s_blue"], 0.12, 0.2, 1.0, 0.012)
     Y.block(F, x - 1.8, x + 1.8, DECK, DECK + 0.95, z - 1.2, z + 1.2)
-    racks(Y, F, 37.0, 44.0, -IW, -3.75, DECK, 13.2, "S", 36)
+    racks(Y, F, 37.0, 44.0, -IW, 0.65 - IW, DECK, 13.2, "S", 36)
 
 
 # ------------------------------------------------------------------ cover under the arms
@@ -1057,7 +942,9 @@ def under(Y):
 # ------------------------------------------------------------------ what gives way
 MOVES = (((41.5, 50.5, -76.0, -68.0), (0.5, -11.5)),            # x0 x1 z0 z1 of a piece of the antenna yard -> its shift
          ((75.0, 80.5, -58.0, -53.0), (3.5, 6.5)),
-         ((0.5, 9.0, -69.5, -51.0), (5.5, -16.5)))
+         ((0.5, 9.0, -69.5, -51.0), (3.6, -17.1)))
+MOVED = {0: ((0.0, 0.0),) * 3, 1: ((0.5, -11.5), (3.5, 6.5), (5.5, -16.5))}   # by an object's `station_moved` mark: how far its pieces stand already
+MARK = 2                                                        # the mark for the shifts above; a new set of shifts gets a new one
 
 
 def clear(report):
@@ -1066,7 +953,8 @@ def clear(report):
         o.hide_render = o.hide_viewport = True
     report["hidden"], report["moved"] = len(gone), 0
     import heroes as H
-    for o in [o for o in bpy.data.objects if o.name.startswith("MX_N2_天线场") and not o.get("station_moved")]:
+    for o in [o for o in bpy.data.objects if o.name.startswith("MX_N2_天线场") and o.get("station_moved", 0) != MARK]:
+        before = MOVED[o.get("station_moved", 0)]
         Mw = world_matrix(o)
         inv = np.linalg.inv(np.array(Mw))
         co, parts = H._loose_parts(o.data)
@@ -1074,27 +962,27 @@ def clear(report):
         w = H.b2g(co @ R[:3, :3].T + R[:3, 3])
         for _, vs in parts:
             c = (w[vs].min(0) + w[vs].max(0)) / 2
-            for (x0, x1, z0, z1), d in MOVES:
-                if x0 < c[0] < x1 and z0 < c[2] < z1:
-                    w[vs] += np.array([d[0], 0, d[1]])
+            for ((x0, x1, z0, z1), d), e in zip(MOVES, before):
+                if x0 < c[0] - e[0] < x1 and z0 < c[2] - e[1] < z1:
+                    w[vs] += np.array([d[0] - e[0], 0, d[1] - e[1]])
                     report["moved"] += 1
                     break
         b = H.g2b(w)
         o.data.vertices.foreach_set("co", (b @ inv[:3, :3].T + inv[:3, 3]).reshape(-1))
         o.data.update()
-        o["station_moved"] = 1
+        o["station_moved"] = MARK
 
 
 def shelters():
     """Rain covers under the roofs: axis boxes, three to an arm. The shader holds 64 for the whole map."""
-    out = [{"id": f"{PRE}_大厅", "min": [C[0] - 13, 0.1, C[1] - 13], "max": [C[0] + 13, 18.2, C[1] + 13], "authoredLight": True}]
+    out = [{"id": f"{PRE}_大厅", "min": [C[0] - 9, 0.1, C[1] - 9], "max": [C[0] + 9, round(TOP + 0.4 - DROP, 3), C[1] + 9], "authoredLight": True}]
     for k, F in enumerate(ARMS):
         for i in range(3):
-            a, b = 12.5 + (R1 - 12.5) * i / 3, 12.5 + (R1 - 12.5) * (i + 1) / 3
+            a, b = J0 + (R1 - J0) * i / 3, J0 + (R1 - J0) * (i + 1) / 3
             p = np.array([F(x, 0, z) for x in (a, b) for z in (-IW, IW)])
             lo, hi = p.min(0), p.max(0)
             out.append({"id": f"{PRE}_机臂{NAMES[k]}_{i}", "min": [round(float(lo[0]), 3), 0.1, round(float(lo[2]), 3)],
-                        "max": [round(float(hi[0]), 3), TOP - 0.1, round(float(hi[2]), 3)], "authoredLight": True})
+                        "max": [round(float(hi[0]), 3), round(TOP - DROP - 0.1, 3), round(float(hi[2]), 3)], "authoredLight": True})
     return out
 
 
@@ -1111,6 +999,14 @@ def assemble(Y, report):
             report["triangles"] += n
 
 
+def settle(Y, by):
+    """Set everything drawn so far down."""
+    for m in vars(Y).values():
+        if isinstance(m, K.Mesh):
+            for v in m.verts:
+                v[1] -= by
+
+
 def build():
     scene = bpy.context.scene
     report = {}
@@ -1125,15 +1021,19 @@ def build():
     m = K.material("RS_样本罐", "#bfe4e6", 0.18, 0.05, emit="#9fd8dc", strength=0.12)
     m["lockdown_recipe"] = "hero"
     Y.M["tank"] = m
+    masts(Y)
+    settle(Y, LIFT)
+    for k in range(3):
+        arm(Y, k)
+    hub(Y)
+    with indoors(Y.M):
+        for part in (shell, core, rooms):
+            part(Y)
+    settle(Y, DROP)
     for k in range(3):
         pier(Y, k)
         jack(Y, k)
-        arm(Y, k)
-    for part in (hub, masts, under):
-        part(Y)
-    with indoors(Y.M):
-        for part in (shell, gallery, rooms):
-            part(Y)
+    under(Y)
     assemble(Y, report)
     extra = json.loads(scene.get("lockdown_runtime_extra", "{}"))
     extra["shelters"] = [s for s in extra.get("shelters", []) if not s["id"].startswith(PRE + "_")] + shelters()

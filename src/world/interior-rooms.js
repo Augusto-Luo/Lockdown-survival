@@ -20,21 +20,15 @@ const B09 = { at: [-42.61, 38.5], along: [0.9766, -0.2149] },
   WING = { at: [67.956, -10.995], along: [0.4959, -0.8684] },
   STATION = { at: [28, -73.5], along: [0.7431, -0.6691] };
 
-// The research station's arms: x runs out from the hub. Under each lies the bay its stair comes up in.
+// The research station's arms: x runs out from the hub, the stair comes up through the root of each.
+// The arms have no windows, so they get no daylight of their own.
 const arm = (id, degrees) => {
   const a = (degrees * Math.PI) / 180,
     frame = { at: STATION.at, along: [Math.cos(a), Math.sin(a)] };
   return [
-    { id: `station-${id}`, ...frame, x: [13.9, 46.4], z: [-4.8, 4.8], y: [10.75, 15.4],
-      daylight: { fill: 4.8, openings: [
-        { face: "north", at: -4.4, u: [20, 24.4], v: [12.15, 13.75], gain: 6 },
-        { face: "south", at: 4.4, u: [37, 41.4], v: [12.15, 13.75], gain: 6 },
-        { face: "west", at: 13.9, u: [11, 14.9], v: [-4.4, 4.4], gain: 2.5 },
-      ] } },
-    { id: `station-${id}-bay`, ...frame, x: [13.9, 20.5], z: [-4.2, 4.2], y: [6.4, 10.3],
-      daylight: { fill: 3.8, openings: [{ face: "west", at: 13.9, u: [7, 10.2], v: [-3.9, 3.9], gain: 3 }] } },
-    { id: `station-${id}-stair`, ...frame, x: [8.8, 20.7], z: [-1.75, 1.75], y: [0.3, 6.4],
-      daylight: { fill: 3, openings: [{ face: "east", at: 20.7, u: [0.5, 4.3], v: [-1.7, 1.7], gain: 5 }] } },
+    { id: `station-${id}-stair`, ...frame, x: [7.6, 19.5], z: [-1.55, 1.55], y: [0.3, 6.65],
+      daylight: { fill: 3, openings: [{ face: "east", at: 19.4, u: [0.3, 3], v: [-1.5, 1.5], gain: 5 }] } },
+    { id: `station-${id}`, ...frame, x: [7.05, 46.4], z: [-5.75, 5.75], y: [6.4, 11.2] },
   ];
 };
 
@@ -68,11 +62,11 @@ export const INTERIOR_ROOMS = [
   ...arm("north", 258),
   ...arm("east", 18),
   ...arm("south-west", 138),
-  { id: "station-hall", ...STATION, x: [-14, 13.4], z: [-14.4, 14.4], y: [6.4, 16.9],
+  { id: "station-hall", ...STATION, x: [-8.6, 8.4], z: [-9, 9], y: [6.4, 11.2],
     daylight: { fill: 4, openings: [
-      { face: "east", at: 12.9, u: [8.1, 15], v: [-3.2, 3.2], gain: 6 },
-      { face: "north", at: -12.2, u: [-9.5, -3.6], v: [8.1, 15], gain: 6 },
-      { face: "south", at: 12.2, u: [-9.5, -3.6], v: [8.1, 15], gain: 6 },
+      { face: "east", at: 8.2, u: [7.7, 10.3], v: [-2.2, 2.2], gain: 6 },
+      { face: "north", at: -7.1, u: [-6, -2.2], v: [7.7, 10.3], gain: 6 },
+      { face: "south", at: 7.1, u: [-6, -2.2], v: [7.7, 10.3], gain: 6 },
     ] } },
   { id: "b08b", ...B08B, x: [0, 7.6], z: [4, 25], y: [8.2, 13.3] },
 ];

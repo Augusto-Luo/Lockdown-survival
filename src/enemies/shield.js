@@ -10,7 +10,7 @@ import {
 // arc: degrees of the front it covers. raiseAfter: seconds between finding a target and the shield
 // standing. Charge per role is in ENEMY_DIFFICULTY (src/enemies/difficulty.js).
 export const SHIELD = { arc: 150, raiseAfter: 0.6, radius: 0.95, height: 1.8, lift: 0.1 };
-const COLOURS = { elite: 0x9a7bff, boss: 0xff7a2e };
+export const SHIELD_COLOURS = { elite: 0x9a7bff, boss: 0xff7a2e };
 const COS_HALF_ARC = Math.cos((SHIELD.arc / 2) * (Math.PI / 180));
 
 // Give a unit its shield (or none) for a new life.
@@ -75,7 +75,7 @@ function geometries() {
 // A curved pane of light with ribs, parented to the unit's body group. update(dt, enemy) each frame.
 export function createShieldPanel(parent, role) {
   const { panelGeometry: panel, ribGeometry: ribs } = geometries();
-  const colour = COLOURS[role] || COLOURS.elite;
+  const colour = SHIELD_COLOURS[role] || SHIELD_COLOURS.elite;
   const glass = new MeshBasicMaterial({ color: colour, transparent: true, opacity: 0, side: DoubleSide, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false });
   const lines = new LineBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false });
   const group = new Group();

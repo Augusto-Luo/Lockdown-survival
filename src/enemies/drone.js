@@ -444,7 +444,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
           // its owner settles what the shield takes; here it only lights up
           if (shieldCovers(m, C)) {
             m.shield.flash = 1;
-            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, blocked: amount, byPlayer: !attacker, remote: true });
+            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, dir: C, blocked: amount, byPlayer: !attacker, remote: true });
           } else m.anim.stagger = 1;
           s.events.emit("enemy:hit", { enemy: m, point: D, part: G || "body", damage: amount, absorbed: 0, armorDurability: m.armorDurability, remote: true });
           m.remote.hit(m, { amount, penetration: (typeof T === "object" && T.penetration) || 0, point: D, dir: C, part: G || "body", attacker });
@@ -458,7 +458,7 @@ function createDrone(i, e, t, n, humanTemplate = null) {
         if (shieldUp(m)) {
           const struck = shieldAbsorb(m, typeof adjusted === "object" ? adjusted.amount : adjusted, C);
           if (struck.blocked > 0) {
-            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, blocked: struck.blocked, left: m.shield.hp, max: m.shield.max, broke: struck.broke, byPlayer: !attacker, by: attacker || s.player });
+            s.events.emit("enemy:shield", { enemy: m, pos: m.pos, point: D, dir: C, blocked: struck.blocked, left: m.shield.hp, max: m.shield.max, broke: struck.broke, byPlayer: !attacker, by: attacker || s.player });
             if (struck.through <= 0) {
               if (byHuman) i.provoke(m);
               return false;

@@ -28,6 +28,7 @@ import {
   qc,
 } from "./particles.js";
 import { $1, Z1, j1 } from "./pools.js";
+import { createShieldSplash, moteDirection } from "./shield-splash.js";
 
 var effectsShowcaseModule = {};
 
@@ -1553,8 +1554,43 @@ async function createEffects(context) {
       }
     }
   }
+  const shieldTint = new Color(),
+    // far off they are drawn a little larger, or a hit at 20 m would not show
+    shieldScale = (at) => Math.min(2.6, Math.max(1, (context.camera?.position.distanceTo(at) ?? 0) / 5)),
+    shieldSplash = createShieldSplash({
+      clock: () => v,
+      spray(at, normal, glance, count, colour, force) {
+        shieldTint.set(colour);
+        const size = shieldScale(at);
+        for (let i = 0; i < count; i++) {
+          moteDirection(normal, glance, ht() * 6.283, Ze(0.1, 0.9), qe);
+          const speed = Ze(2.5, 8) * force,
+            white = ht() < 0.3 ? 0.55 : 0.06, // a few burn nearly white
+            power = Ze(9, 20),
+            mote = M(at.x, at.y, at.z, qe.x * speed, qe.y * speed + 0.5, qe.z * speed, Ze(0.18, 0.42), Ze(0.013, 0.025) * size,
+              power * (shieldTint.r + white), power * (shieldTint.g + white), power * (shieldTint.b + white), 0);
+          if (mote < 0) return;
+          c.ramp[mote] = 0; // they keep their colour; hot metal reddens
+          c.drag[mote] = 3.5;
+          c.grav[mote] = 5;
+        }
+      },
+      glow(at, colour, force) {
+        shieldTint.set(colour);
+        const size = force * Math.sqrt(shieldScale(at));
+        w(at.x, at.y, at.z, 0.08, 0.12 * size, 0.36 * size, 5 * shieldTint.r + 1, 5 * shieldTint.g + 1, 5 * shieldTint.b + 1, oo);
+        v - g > 0.09 && ((g = v), b(at, colour, 5 * force, 3.5, 0.05));
+      },
+    });
   context.events.on("impact", (ee) => {
-    !ee || !ee.point || C(ee.point, ee.normal, ee.surface, ee.dir, ee.enemy);
+    if (!ee || !ee.point) return;
+    if (ee.material === "shield") shieldSplash(ee);
+    else C(ee.point, ee.normal, ee.surface, ee.dir, ee.enemy);
+  });
+  // The player's rounds come as impacts; everybody else's against a shield only as this. A blast
+  // names the body itself as its point and throws no motes.
+  context.events.on("enemy:shield", (hit) => {
+    if (hit.blocked > 0 && !hit.byPlayer && hit.point !== hit.enemy.pos) shieldSplash(hit);
   });
   let $ = (ee, B) => {
     try {

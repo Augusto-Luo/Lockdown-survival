@@ -1,17 +1,17 @@
 {
   "revision": "lockdown-full-campus-marathon-v2-fold",
   "source": "lockdown-source/lockdown-fold.blend",
-  "sourceSHA256": "773c32f5742ab9f1ff42a771ebab3a763b1fb3323f6c184db2cb5f32383aa7a0",
-  "modelSourceSHA256": "1a9a4fc140b941f0854faa7795225d02d4d89d72e6fd0abcde9a8ba0aa8a5953",
+  "sourceSHA256": "2e7e4e328dd66bc84750ba65536a7d1e00099f046987dca332336bffc6946dad",
+  "modelSourceSHA256": "8ddbbd34380bb5af26d2c8ffbb617204a4f9bb6c9371f4bf8b35970bf37b80ef",
   "files": {
-    "map.json": "9be14e0dcba3833f964a8577fdce631e2c9658212bda47cd49ab7510fdf6f361",
-    "floor-sources.json": "c61461b5df3c04aed70b8517da4c41bca86650f8842ea548942ef710ddae6fe2",
-    "build-report.json": "1e3c533d9eda5f907bffed3a9c654bfa1e48e2e22e99837fc1199f03d3a40f80",
-    "ballistic.bin": "cffc9a6bec38eaaff85f2caa70d4ee197ccf8c06dfe3e51dde46ed3570c72ead",
-    "campus.glb": "a2e942f5ac7af63cf54464b6e66738d88a84091488939167e088cfd7488cb2c7",
-    "diet-report.json": "46e0cbe451fe27c8278623544c936e88b49fe36a05bf0f5ddcbf26ee9ac08072",
-    "collision-audit.json": "db80580d3a66a6291a32176c032c9a5ce119d99e5fc66273bf4f867b951bee62",
-    "nav.bin": "0d3c2983aba562e4cb98d6467092e55821eb2ee8a9414e01d9123875aedc0ae5"
+    "map.json": "ffc4a45c3425b3998e5db0737755a0d6a90bf1fada4f961167b49add61856b5a",
+    "floor-sources.json": "8267e7d8c57cd8c39fffa6308ac6170aea07cff1ced29c5b75abf54dbd07eb51",
+    "build-report.json": "f2cdc924874fb5d7ae112cb93eff9f0e0990f7a8fc24369393c3ae04dd68dcd7",
+    "ballistic.bin": "6e12a9dbae7814a79152671d4c432237ea2df3ffbb2259bdd4deda866591144e",
+    "campus.glb": "fbd128f0ec38ed1be92316184a518213fd0afc09244e2aeffe9c7ed07cda547f",
+    "diet-report.json": "320896e497fc125601ea8a1793eef1e0d32425547393638e4424d2b70243656b",
+    "collision-audit.json": "5e275ffd7687401344a3d18bfe4388bd59b090fbef0a39258a637233b71840ad",
+    "nav.bin": "e596ebe81d9843d567b331250b9d58867d5e337a26b27886e0df529142bafa14"
   },
   "runtimeAdaptation": "lockdown-full-campus-marathon-v2-fold",
   "upstreamGLBSHA256": "b0c18448130ca8f97a0f78523e3d732dc7851bbeebdea469f3e59b50b3cd4690"

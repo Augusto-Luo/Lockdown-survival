@@ -1,18 +1,18 @@
 {
   "source": {
-    "sha256": "1a9a4fc140b941f0854faa7795225d02d4d89d72e6fd0abcde9a8ba0aa8a5953",
-    "bytes": 69301604,
-    "triangles": 1181897,
-    "vertices": 1592166,
+    "sha256": "8ddbbd34380bb5af26d2c8ffbb617204a4f9bb6c9371f4bf8b35970bf37b80ef",
+    "bytes": 66447388,
+    "triangles": 1137156,
+    "vertices": 1519714,
     "primitives": 1036,
     "materials": 360,
     "imageBytes": 6840053
   },
   "output": {
-    "sha256": "a2e942f5ac7af63cf54464b6e66738d88a84091488939167e088cfd7488cb2c7",
-    "bytes": 24377028,
-    "triangles": 1181897,
-    "vertices": 1559196,
+    "sha256": "fbd128f0ec38ed1be92316184a518213fd0afc09244e2aeffe9c7ed07cda547f",
+    "bytes": 23477968,
+    "triangles": 1137156,
+    "vertices": 1486744,
     "primitives": 520,
     "staticBatches": 484,
     "treeParts": 22,
@@ -51,12 +51,12 @@
   "worstNormalDegrees": 0.00473,
   "zeroNormalsInSource": 200,
   "streamBytes": {
-    "position": 9282340,
-    "normal": 3441447,
-    "colour": 227392,
-    "pbr": 115047,
-    "index": 1238920,
-    "uv": 4606289,
+    "position": 8851941,
+    "normal": 3288961,
+    "colour": 218441,
+    "pbr": 110584,
+    "index": 1193481,
+    "uv": 4348343,
     "instances": 1120,
     "images": 4394664
   },
@@ -482,7 +482,7 @@
       "name": "WET_MIX2_RS_indigo",
       "members": [
         "WET_RS_indigo",
-        "WET_RS_white"
+        "WET_RS_floor"
       ]
     },
     {
