@@ -1,7 +1,7 @@
 // Personal feedback is kept separate from world debris. A pellet striking a
 // wall, or a nearby rival shooting, must never consume the shooter's hit cue.
 export function bindHitFeedback(on, play, clock) {
-  let lastHit = -1, lastBlock = -1, lastOtherBlock = -1;
+  let lastHit = -1, lastFrag = -1, lastBlock = -1, lastOtherBlock = -1;
   on("impact", ({ enemy, material, part, from }) => {
     if (!enemy || from !== "player" || material === "shield") return;
     const now = clock();
@@ -9,6 +9,16 @@ export function bindHitFeedback(on, play, clock) {
     lastHit = now;
     const sound = part === "weak" ? "impact_head" : material === "armor" ? "impact_armor" : "impact_flesh";
     play(sound, { delay: 0.027, jitter: 0.035 });
+  });
+
+  on("player:hitEnemy", ({ source, material, remote }) => {
+    // Local shield impacts already have a dedicated cue. A blast can be
+    // confirmed by multiple peers, so coalesce their reports over a short window.
+    if (source !== "frag" || (material === "shield" && !remote)) return;
+    const now = clock();
+    if (now - lastFrag < 0.12) return;
+    lastFrag = now;
+    play("impact_" + material, { delay: 0.075, gain: 1.25, jitter: 0.02 });
   });
 
   on("enemy:shield", ({ point, pos, raised, broke, byPlayer }) => {
@@ -20,7 +30,7 @@ export function bindHitFeedback(on, play, clock) {
     if (byPlayer) lastBlock = now;
     else lastOtherBlock = now;
     play(broke ? "shield_break" : "impact_shield", {
-      pos: at, ref: byPlayer ? 16 : undefined, gain: byPlayer && !broke ? 1.15 : 1,
+      pos: byPlayer ? undefined : at, gain: byPlayer && !broke ? 1.15 : 1,
       delay: byPlayer ? 0.027 : 0, jitter: 0.027,
     });
   });

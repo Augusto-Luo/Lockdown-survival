@@ -327,7 +327,7 @@ test("lever ADS keeps the sight steady without an overlay while tracking", async
 test("lever sight fills about 7.5% of screen height and resets on swap or hide", async () => {
   const { context, tick } = await setupPlayer();
   const { input, viewCamera, weapon } = context;
-  await weapon.setPrimary("lever", "revolver", true);
+  await weapon.setPrimary("lever", "revolver");
   weapon.reset();
   input.ads = true;
   tick(40);
@@ -562,7 +562,7 @@ test("Hound triggers carry sub-frame cadence at 30, 60 and 144 FPS, with no held
   const { context, shots } = setup();
   const weapon = await createWeapon(context);
   for (const [id, rpm, size] of [["lever",120,12], ["revolver",140,7]]) {
-    await weapon.setPrimary(id, null, true);
+    await weapon.setPrimary(id);
     for (const fps of [30,60,144]) {
       weapon.reset();
       shots.length = 0;
@@ -593,7 +593,7 @@ test("Hound dual carry seats cartridges once and shares a single heavy reserve a
   inventory.startMatch(kit);
   context.raid = { ammo: inventory.ammo };
   const w = await createWeapon(context);
-  await w.setPrimary(kit.primary, kit.secondary, true);
+  await w.setPrimary(kit.primary, kit.secondary);
   w.reset();
   const tick = n => { for (let i=0; i<n; i++) w.update(1/60); };
   const fire = () => { context.input.fire = true; tick(1); context.input.fire = false; tick(36); };
@@ -634,7 +634,7 @@ test("a replacement Hound drum retains live rounds and takes a short reserve onl
   inventory.ammo.add("revolver", 1);
   context.raid = { ammo: inventory.ammo };
   const w = await createWeapon(context);
-  await w.setPrimary("revolver", null, true);
+  await w.setPrimary("revolver");
   w.reset();
   const tick = n => { for (let i = 0; i < n; i++) w.update(1 / 60); };
   for (let i = 0; i < 3; i++) {

@@ -3,16 +3,14 @@
 // as the victim's page. A burst pauses only after its last shot.
 import { pathToFileURL } from "node:url";
 import { ARSENAL } from "../src/weapons/arsenal.js";
-import { bountyWeapon, damageAtRange, pvpDamage } from "../src/weapons/damage.js";
+import { damageAtRange } from "../src/weapons/damage.js";
 import { createArmorState, equipVest, absorbDamage } from "../src/raid/armor.js";
 import { round2 } from "../src/net/sync.js";
 
-export function duel(gun, { distance = 12, hp = 100, vest = "vest_1", part = "body", original = false } = {}) {
+export function duel(gun, { distance = 12, hp = 100, vest = "vest_1", part = "body" } = {}) {
   const armor = createArmorState();
   equipVest(armor, vest);
-  const damage = round2(original
-    ? damageAtRange(gun, distance) * (part === "weak" ? gun.headshot : 1)
-    : pvpDamage(gun, distance, part));
+  const damage = round2(damageAtRange(gun, distance) * (part === "weak" ? gun.headshot : 1));
   let seconds = 0;
   if (distance <= gun.range) {
     for (let shot = 1; shot <= gun.magSize + gun.reserve; shot++) {
@@ -41,8 +39,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const vest of [null, "vest_1", "vest_2", "vest_3"]) for (const part of ["body", "weak"]) {
       const target = { distance, hp, vest, part };
       const [damage, head, rpm = gun.rpm] = previous[gun.id];
-      const before = duel({ ...gun, damage, headshot: head / damage, rpm }, { ...target, original: true });
-      const after = duel(bountyWeapon(gun), target);
+      const before = duel({ ...gun, damage, headshot: head / damage, rpm }, target);
+      const after = duel(gun, target);
       console.log([gun.id, distance, hp, vest || "none", part, before.shots, before.seconds.toFixed(3),
         after.shots, after.seconds.toFixed(3)].join(","));
     }

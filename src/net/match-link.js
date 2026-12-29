@@ -15,6 +15,7 @@
 //
 // Messages are arrays, [match number, type, ...]:
 //   from any page   p  own state, 20 a second     s  a shot (for the tracer and the sound)
+//                   G  grenade contact (feedback only, privately to the thrower)
 //                   g  a grenade thrown           h  a hit on a body the receiver owns
 //                   L  "my health ran out" (to the host, which answers with an event)
 //                   x  "I am out of this match"   hi "I am here" (to the host, late or not)
@@ -32,6 +33,7 @@
 //   owner, player     the room player who owns it; whether that is a human's own body
 import { Vector3 } from "../vendor/three-r180.js";
 import { FLAG, createTrack, matchDigest, packFlags, round2, round3, seatId, swapIds } from "./sync.js";
+import { confirmFragHit } from "../combat/combat.js";
 import { shieldUp } from "../enemies/shield.js";
 import { startle } from "../enemies/hanging.js";
 
@@ -299,6 +301,10 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
         replaying = false;
       }
     },
+    G(from, [, , material]) {
+      if (!heldOf(from) || !["flesh", "armor", "shield"].includes(material)) return;
+      confirmFragHit(events, material, true);
+    },
     h(from, data) {
       const victim = inn(data[2]), amount = Number(data[3]), attacker = inn(data[8]);
       if (!(amount > 0) || typeof attacker !== "string") return;
@@ -442,6 +448,9 @@ export function createMatchLink(context, { channel, me, setup, hooks, clock: now
       return thrown;
     };
     restoreToss = () => { throwables.toss = toss; };
+    offs.push(events.on("frag:confirmed", ({ owner, material }) => {
+      if (owner) send(["G", material], owner);
+    }));
     offs.push(events.on("weapon:fire", (shot) => {
       if (!shot?.dir || !hooks.active()) return;
       weaponId = shot.weapon || weaponId;

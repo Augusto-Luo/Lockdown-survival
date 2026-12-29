@@ -3,6 +3,11 @@ import { canHit, combatantId } from "./combatants.js";
 import { shieldCovers } from "../enemies/shield.js";
 import { rayPlayerDistance } from "./targeting.js";
 
+// The owner of a hit body confirms blast damage. Never send another damage packet.
+export function confirmFragHit(events, material, remote = false) {
+  events.emit("player:hitEnemy", { source: "frag", part: "body", material, remote });
+}
+
 // Sample the material before damage can break the last plate or shatter a
 // shield. The body collider includes legs. This split is for sound only.
 function hitMaterial({ enemy, point, part }, dir) {
@@ -32,7 +37,7 @@ function createCombat(context) {
       playerShot(
         n,
         s,
-        { damage: o = 28, range: r = 300, headshot = 2.2, penetration = 0, pvpDamage } = {},
+        { damage: o = 28, range: r = 300, headshot = 2.2, penetration = 0 } = {},
       ) {
         e.shots++;
         let l = context.physics.raycast(n, s, r),
@@ -41,9 +46,7 @@ function createCombat(context) {
           if (!canHit(c.enemy.hunt?.match, "player", c.enemy.hunt?.id)) return null;
           e.hits++;
           const material = hitMaterial(c, s);
-          const amount = c.enemy.remote?.player && pvpDamage
-            ? pvpDamage(c.dist, c.part)
-            : (typeof o === "function" ? o(c.dist) : o) * (c.part === "weak" ? headshot : 1);
+          const amount = (typeof o === "function" ? o(c.dist) : o) * (c.part === "weak" ? headshot : 1);
           const impact = penetration && c.enemy.armorDurability > 0 ? { amount, penetration } : amount;
           let h = c.enemy.damage(impact, c.point, s, c.part) === !0,
             f = {
@@ -62,9 +65,10 @@ function createCombat(context) {
             context.events.emit("impact", f),
             context.events.emit("player:hitEnemy", {
               enemy: c.enemy,
-              part: c.part,
+              material,
+              part: material === "shield" ? "shield" : c.part,
               killed: h,
-              weak: c.part === "weak",
+              weak: material !== "shield" && c.part === "weak",
             }),
             f
           );
@@ -114,6 +118,9 @@ function createCombat(context) {
         );
       },
       explode(n, s = 5, o = 80, r = "player") {
+        // Aggregate a multi-target frag into one cue per simulation owner.
+        let contact = null;
+        const personal = r === "player" || r?.remote?.player;
         for (let l of context.enemies.list) {
           const sourceId = typeof r === "string" ? r : combatantId(l.hunt?.match, r);
           // A blast is settled by whoever owns each body: every page of a networked match sees the
@@ -121,18 +128,18 @@ function createCombat(context) {
           if (!l.alive || l.remote || !canHit(l.hunt?.match, sourceId, l.hunt?.id)) continue;
           const lift = l.hover || 0; // one that still hangs is up there, not where it will land
           let c = nm.copy(l.pos).setY(l.pos.y + lift).distanceTo(n);
-          c < s &&
-            context.physics.lineOfSight(
-              n,
-              nm.copy(l.pos).setY(l.pos.y + lift + 0.5),
-            ) &&
-            l.damage(
-              o * (1 - c / s),
-              l.pos,
-              zf.copy(l.pos).sub(n).normalize(),
-              "body",
-              r === "player" ? null : l.hunt?.match.roster.get(sourceId)?.body,
-            );
+          if (c >= s || !context.physics.lineOfSight(n, nm.copy(l.pos).setY(l.pos.y + lift + 0.5))) continue;
+          const hp = l.hp, plate = l.armorDurability, shield = l.shield?.hp;
+          l.damage(
+            o * (1 - c / s),
+            l.pos,
+            zf.copy(l.pos).sub(n).normalize(),
+            "body",
+            r === "player" ? null : l.hunt?.match.roster.get(sourceId)?.body,
+          );
+          if (!personal) continue;
+          if (l.shield?.hp < shield) contact = "shield";
+          else if (l.hp < hp || l.armorDurability < plate) contact ??= plate > 0 ? "armor" : "flesh";
         }
         let a = context.player;
         // (the dead leave the list: with everybody else gone the raid still knows the match)
@@ -142,10 +149,16 @@ function createCombat(context) {
             .copy(a.pos)
             .setY(a.pos.y + 1)
             .distanceTo(n);
-          l < s &&
-            context.physics.lineOfSight(n, nm.copy(a.pos).setY(a.pos.y + 1)) &&
+          if (l < s && context.physics.lineOfSight(n, nm.copy(a.pos).setY(a.pos.y + 1))) {
+            const health = a.health, plate = context.raid?.armor?.durability;
             a.damage(o * 0.5 * (1 - l / s), n, false, r);
+            if (r?.remote?.player && (a.health < health || context.raid?.armor?.durability < plate))
+              contact ??= plate > 0 ? "armor" : "flesh";
+          }
         }
+        if (contact && r === "player") confirmFragHit(context.events, contact);
+        else if (contact && r?.remote?.player)
+          context.events.emit("frag:confirmed", { owner: r.remote.owner, material: contact });
       },
     }
   );

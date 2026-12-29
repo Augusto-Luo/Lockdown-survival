@@ -11,22 +11,22 @@ const near = (actual, expected, tolerance = 1e-8) => assert.ok(Math.abs(actual -
 
 test("SMG damage falls to 45 percent by 48 metres and never drops further", () => {
   const smg = ARSENAL.find((def) => def.id === "bully");
-  near(damageAtRange(smg, 0), 18);
-  near(damageAtRange(smg, 14), 18);
-  near(damageAtRange(smg, 31), 13.05);
-  near(damageAtRange(smg, 48), 8.1);
-  near(damageAtRange(smg, 90), 8.1);
+  near(damageAtRange(smg, 0), 7.25);
+  near(damageAtRange(smg, 14), 7.25);
+  near(damageAtRange(smg, 31), 5.25625);
+  near(damageAtRange(smg, 48), 3.2625);
+  near(damageAtRange(smg, 90), 3.2625);
   const rifle = ARSENAL.find((def) => def.id === "m77");
-  near(damageAtRange(rifle, 100), 44 * 0.52); // tier 2 M77: 44 damage, floor 52%
+  near(damageAtRange(rifle, 100), 16.5 * 0.52); // tier 2 M77: 16.5 damage, floor 52%
 });
 
-test("only the shotgun, Longshot and a full ZEUS charge drop an unarmoured scav with one close body volley", () => {
+test("only the shotgun and a full ZEUS charge drop an unarmoured scav with one close body volley", () => {
   const scav = applyEnemyDifficulty({}, "scav");
-  assert.deepEqual(ARSENAL.filter((def) => volleyDamage(def) >= scav.hp).map((def) => def.id), ["longshot", "wstr", "zeus"]);
+  assert.deepEqual(ARSENAL.filter((def) => volleyDamage(def) >= scav.hp).map((def) => def.id), ["wstr", "zeus"]);
   const shotgun = ARSENAL.find((def) => def.id === "wstr");
   const raider = applyEnemyDifficulty({}, "raider");
-  assert.ok(absorbEnemyDamage(raider, { amount: volleyDamage(shotgun), penetration: shotgun.penetration }).damage >= raider.hp);
-  assert.ok(volleyDamage(shotgun, 25) >= scav.hp, "one barrel still does it at 25 m");
+  assert.ok(absorbEnemyDamage(raider, { amount: volleyDamage(shotgun), penetration: shotgun.penetration }).damage < raider.hp);
+  assert.ok(volleyDamage(shotgun, 25) < scav.hp, "falloff costs the single-barrel kill");
   assert.ok(volleyDamage(shotgun, shotgun.falloff.end) < scav.hp);
 });
 
@@ -47,6 +47,6 @@ test("the real combat path applies SMG falloff at the ray hit distance", () => {
   combat.playerShot(new Vector3(), new Vector3(0, 0, -1), {
     damage: (distance) => damageAtRange(smg, distance), range: 180,
   });
-  near(applied, 13.05);
+  near(applied, 5.25625);
   assert.equal(combat.stats.hits, 1);
 });

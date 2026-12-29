@@ -551,3 +551,26 @@ test("a page animates what another page moves only while its own player can see 
     assert.equal(g.body("patrol-0").hunt.distant, distant, `at ${x} m`);
   }
 });
+
+test("frag contact travels privately from the NPC or player owner to the thrower, without a second damage packet", async () => {
+  const { h, g, k, net } = await table();
+  const hits = [];
+  for (const page of [h, g, k])
+    page.context.events.on("player:hitEnemy", hit => hits.push([page.me, hit.source, hit.material]));
+  const unit = h.body("patrol-0");
+  unit.pos.set(60, 0, 0);
+  const hp = unit.hp;
+  h.context.combat.explode(v(60, .3, 0), 4, 10, h.body("hounds-1"));
+  assert.ok(unit.hp < hp);
+  assert.equal(hits.length, 0);
+  net.pump();
+  assert.deepEqual(hits, [["g", "frag", unit.armorDurability > 0 ? "armor" : "flesh"]]);
+  const player = g.context.player;
+  player.damage = amount => { player.health -= amount; };
+  g.context.combat.explode(player.pos.clone().setY(1), 3, 20, g.body("alpha-1"));
+  net.pump();
+  assert.equal(player.health, 90);
+  assert.equal(hits.length, 2);
+  assert.deepEqual(hits[1], ["h", "frag", "flesh"]);
+  assert.deepEqual([h.hurts.length, g.hurts.length, k.hurts.length], [0, 0, 0]);
+});

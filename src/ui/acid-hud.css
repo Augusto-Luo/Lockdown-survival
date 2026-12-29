@@ -360,6 +360,7 @@
 .hud .h-arc path { stroke: var(--ax-danger); stroke-width: 5; stroke-dasharray: 8 1.6; opacity: 1; }
 .hud .h-arc path.tip { fill: var(--ax-danger); stroke: none; }
 .hud .h-hit i { box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.6); }
+.hud .h-hit.shield i { box-shadow: none; filter: drop-shadow(0 1px 1px #101518); }
 .hud .h-cross i { background: #fff; box-shadow: 0 0 0 1px rgba(11, 12, 13, 0.55); }
 
 /* a coil weapon's charge, just under the sight: fills while the trigger is held, lime once it will fire */

@@ -725,7 +725,7 @@ function createRaidFlow(context, front) {
       if (equipmentMove) await equipmentMove;
       // 3v3 对抗 hands everybody the first gun of the ladder, whatever the kit issues.
       const ladder = isSkirmish(setup.settings) ? SKIRMISH.ladder : null;
-      await context.weapon.setPrimary(ladder ? ladder[0] : kit.primary, kit.secondary ?? null, !ladder);
+      await context.weapon.setPrimary(ladder ? ladder[0] : kit.primary, kit.secondary ?? null);
       if (ladder) context.weapon.preload(ladder).catch((error) => console.warn("无法预载升级武器", error));
     } catch (error) {
       if (session.client !== client) return null;
@@ -824,7 +824,8 @@ function createRaidFlow(context, front) {
     if (!player.alive || player.invulnerable || !rules || !inMatch()) return;
     raid.lastFoe = foeOf(raid.attacker || by) || raid.lastFoe;
     // A human on another page did this: their seat is the cause, so their page can count the kill.
-    const cause = raid.attacker && raid.roster.get(raid.attacker)?.human ? raid.attacker : "combat";
+    const attacker = raid.attacker || (by?.remote?.player ? by.hunt?.id : null);
+    const cause = attacker && raid.roster.get(attacker)?.human ? attacker : "combat";
     // On a page that mirrors the rules the host says whether this is down or dead; its event follows.
     const lethal = () => (rules.mirror ? (raid.net?.lethal(cause, headshot), "asked") : rules.lethal(PLAYER, { cause, headshot }));
     if (raid.downed) {

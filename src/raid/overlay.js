@@ -14,7 +14,6 @@ import { planRaidMove } from "./equipment.js";
 import { ammoFor, itemDef, RARITY, TIER_NAMES } from "./items.js";
 import { WEIGHT, loadEffects } from "./weight.js";
 import { ARSENAL } from "../weapons/arsenal.js";
-import { pvpDamage } from "../weapons/damage.js";
 import { throwTimeline } from "../weapons/throw-action.js";
 import { BOUNTY } from "../match/bounty-config.js";
 
@@ -237,7 +236,7 @@ export function createRaidOverlay(context, {
       rows.push(["等级", `${TIER_NAMES[def.tier]} · ${def.class}`]);
       if (gun) {
         const volley = gun.pellets ? `×${gun.pellets}` : "";
-        rows.push(["躯干伤害", `真人 ${pvpDamage(gun, 0, "body")}${volley} · 守军 ${gun.damage}${volley}`]);
+        rows.push(["躯干伤害", `${gun.damage}${volley}`]);
         rows.push(["射速", gun.burst ? `${gun.rpm} RPM · ${gun.burst} 连发` : `${gun.rpm} RPM`]);
         rows.push(["有效射程", `${gun.falloff.start} m`]);
         rows.push(["穿甲", `${Math.round(gun.penetration * 100)}%`]);

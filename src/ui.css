@@ -471,6 +471,22 @@ body {
   bottom: 0;
   transform: rotate(-45deg);
 }
+/* Cyan corners distinguish a blocked shot from a weak point. */
+.h-hit.shield i {
+  width: 9px;
+  height: 9px;
+  background: transparent;
+  border: solid #63eaff;
+  border-width: 2px 0 0 2px;
+  transform: none;
+}
+.h-hit.shield i:nth-child(2) { transform: rotate(90deg); }
+.h-hit.shield i:nth-child(3) { transform: rotate(-90deg); }
+.h-hit.shield i:nth-child(4) { transform: rotate(180deg); }
+.h-hit.frag i {
+  width: 3px;
+  background: #ffb552;
+}
 .h-hit.weak i {
   background: var(--signal);
 }

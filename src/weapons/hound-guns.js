@@ -4,14 +4,14 @@ import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, LatheG
 import { loadSquadMesh } from "../enemies/bodies/squad-models.js";
 
 const common = {
-  hound: true, auto: false, headshot: 2, recoilClimb: 0, recoilSustain: 1,
+  hound: true, auto: false, recoilClimb: 0, recoilSustain: 1,
   gain: 1, pitch: 1, skillRounds: 5, grip: [0, 0, 0], magParts: [], boltParts: [],
 };
 
 export const HOUND_GUNS = [
   {
     ...common, id: "lever", name: "LEVER 杠杆步枪", url: "/hounds/lever.glb",
-    rpm: 120, magSize: 12, reserve: 12, damage: 78, penetration: 0.5,
+    rpm: 120, magSize: 12, reserve: 12, damage: 46, headshot: 80 / 46, penetration: 0.5,
     falloff: { start: 48, end: 100, min: 0.68 }, range: 160,
     reloadStyle: "tube", reloadT: 5.75, reloadEmptyT: 5.75,
     adsTime: 0.21, zoom: 1.8, switchTime: 0.37, moveScale: 0.98, adsMoveScale: 0.93,
@@ -25,7 +25,7 @@ export const HOUND_GUNS = [
   },
   {
     ...common, id: "revolver", reticle: "holo", name: "REVOLVER 七发左轮", url: "/hounds/revolver.glb",
-    rpm: 140, magSize: 7, reserve: 7, damage: 54, penetration: 0.35,
+    rpm: 140, magSize: 7, reserve: 7, damage: 34, headshot: 62 / 34, penetration: 0.35,
     falloff: { start: 22, end: 66, min: 0.56 }, range: 100,
     reloadStyle: "drum", reloadT: 2.85, reloadEmptyT: 2.85,
     adsTime: 0.12, zoom: 1.35, switchTime: 0.23, moveScale: 1.06, adsMoveScale: 1.1,

@@ -134,7 +134,7 @@ export function createThrowables(context) {
   function burstFrag(grenade) {
     const origin = probe.copy(grenade.pos).setY(grenade.pos.y + 0.3).clone();
     const { radius, damage } = tune.frag;
-    const thrower = grenade.by === "player" ? "player" : context.raid?.roster?.get(grenade.by)?.body || "player";
+    const thrower = grenade.by === "player" ? "player" : context.raid?.roster?.get(grenade.by)?.body || grenade.by;
     context.fx?.explosion?.(origin, 1.1);
     flare(origin, 0xffc27a, 2.2, 0.18);
     context.combat?.explode(origin, radius, damage, thrower);

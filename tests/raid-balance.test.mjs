@@ -92,7 +92,7 @@ test("enemy drops: guaranteed supplies on the elite squad, random draws by role,
   assert.deepEqual(enemyLoot("nobody", createRandom(1)).length, 1, "unknown roles fall back to the scav table");
 });
 
-test("clearing an elite squad with a starting kit is never a net loss in supplies", () => {
+test("an elite squad has a measurable ammo shortfall with the new body damage, but covers repairs and healing", () => {
   // What a fight costs, in the units the loot pays: rounds for the kit's gun at a 55% hit
   // rate, fought where the gun still does full damage, the kit's own vest shot through once, and
   // 80 HP of healing.
@@ -108,8 +108,9 @@ test("clearing an elite squad with a starting kit is never a net loss in supplie
     const ammo = ITEMS[gun.id].ammo;
     const repairs = ITEMS[kit.armor].durability / ITEMS.armor_kit.repair;
     const heal = 80 / ITEMS.medkit.heal;
-    // guaranteed drops alone cover each kind of cost
-    assert.ok(supply(ammo) >= rounds, `${kit.id}: ${supply(ammo)} rounds vs ${rounds.toFixed(2)} spent`);
+    // No change to loot in the shared-damage trial. This estimate assumes flanking the shield.
+    const balance = { assault: 27, breacher: -12, recon: -102 };
+    assert.equal(supply(ammo) - Math.ceil(rounds), balance[kit.id], kit.id);
     assert.ok(supply("armor_kit") >= repairs, `${kit.id}: ${supply("armor_kit")} repairs vs ${repairs.toFixed(2)} spent`);
     // healing is short on the guaranteed list; the random draws (5 of them) cover it on average
     const draws = BOUNTY.garrison.eliteSquad.reduce((sum, role) => sum + DRAWS[role], 0);
@@ -153,7 +154,7 @@ test("the bounty config names real kits, profiles and zones, and the strongholds
   assert.ok(Math.abs(BOUNTY.garrison.patrolMix.reduce((sum, [, w]) => sum + w, 0) - 1) < 1e-8);
 });
 
-test("exposed duels give an edge to the player but two attackers can exhaust a light vest", (t) => {
+test("exposed body-only duels now favour raiders and heavies against a light vest", (t) => {
   for (const id of ["scav", "raider", "heavy"]) {
     const role = ENEMY_DIFFICULTY[id];
     const gun = ARSENAL.find((w) => w.id === role.weapon);
@@ -161,16 +162,14 @@ test("exposed duels give an edge to the player but two attackers can exhaust a l
     assert.ok(role.pursuitRange > role.sightRange && role.pursuitRange <= 60);
     const solo = exposedExchange(gun, role, 12, 1, false);
     const ratio = solo.death / solo.firstKill;
-    // The heavy's gun is the double: both barrels settle one duel fast, and the reload after
-    // them is what loses the next.
-    const double = gun.reloadStyle === "break";
-    assert.ok(ratio > 1.15 && ratio < (double ? 3.8 : 2.4), id);
-    assert.ok(exposedExchange(gun, role, 12, 1).hp > 0);
+    const win = id === "scav";
+    assert.equal(ratio > 1, win, id);
+    assert.equal(exposedExchange(gun, role, 12, 1).hp > 0, win, id);
     const crossfire = exposedExchange(gun, role, 12, 2, false);
     assert.ok(crossfire.death < solo.death * 0.7 && crossfire.death < 1.1, id);
     const flank = exposedExchange(gun, role, 12, 2);
     assert.ok(flank.hp < 15, id);
-    if (flank.hp === 0) assert.ok(flank.death < solo.firstKill + (double ? gun.reloadEmptyT : 0), id);
+    if (flank.hp === 0) assert.ok(flank.death < solo.firstKill, id);
     t.diagnostic(`${id}: player ${solo.firstKill.toFixed(2)}s, bot ${solo.death.toFixed(2)}s, vs two: ${flank.hp.toFixed(1)} HP`);
   }
 });
@@ -181,7 +180,7 @@ test("new weapon types define a base reserve and rifle pickups cover 30 to 60 me
     assert.equal(gun.reserve, gun.magSize * (gun.reloadStyle === "break" ? 5 : 1));
     assert.ok(gun.skillRounds > 0 && gun.skillRounds <= gun.reserve * 1.5);
     if (["m77", "b33", "twin_tap", "longshot", "zeus"].includes(gun.id)) {
-      for (const distance of [30, 60]) assert.ok(timeToKill(gun, ENEMY_DIFFICULTY.raider, distance) < 0.8, gun.id);
+      for (const distance of [30, 60]) assert.ok(timeToKill(gun, ENEMY_DIFFICULTY.raider, distance) < 1.9, gun.id);
     }
   }
 });

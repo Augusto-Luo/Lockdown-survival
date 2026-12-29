@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ARSENAL } from "../src/weapons/arsenal.js";
-import { bountyWeapon, weaponShotProfile } from "../src/weapons/damage.js";
+import { weaponShotProfile } from "../src/weapons/damage.js";
 import { applyEnemyDifficulty, absorbEnemyDamage } from "../src/enemies/difficulty.js";
 import { shieldAbsorb, tickShield } from "../src/enemies/shield.js";
 import { kitDef, kitEntries, KITS } from "../src/raid/kits.js";
@@ -28,46 +28,54 @@ test("only bounty Hounds spawn with both guns and a shared ammo stack", () => {
   }
 });
 
-function eliteHits(gun, facing, alreadyUp) {
-  const e = applyEnemyDifficulty({yaw:0}, "elite");
+// Hits required with enough reserve ammunition, counting all pellets from a barrel together.
+function weakHits(gun, role, facing = true, alreadyUp = true) {
+  const enemy = applyEnemyDifficulty({ yaw: 0 }, role);
   const profile = weaponShotProfile(gun);
-  e.shield.up = alreadyUp;
-  for (let n=1; n<=40; n++) {
-    const {through} = shieldAbsorb(e, profile.damage(12)*profile.headshot, {x:0,z:facing ? -1 : 1});
-    e.hp -= absorbEnemyDamage(e, {amount:through, penetration:profile.penetration}, "weak").damage;
-    if (e.hp <= 0) return n;
-    tickShield(e, 60/gun.rpm, true);
+  enemy.shield.up = alreadyUp;
+  const dir = { x: 0, z: facing ? -1 : 1 };
+  for (let n = 1; n <= 100; n++) {
+    for (let pellet = 0; pellet < (gun.pellets || 1); pellet++) {
+      const { through } = shieldAbsorb(enemy, profile.damage(12) * profile.headshot, dir);
+      const hit = { amount: through, penetration: profile.penetration };
+      enemy.hp -= absorbEnemyDamage(enemy, hit, "weak").damage;
+      if (enemy.hp <= 0) return n;
+    }
+    tickShield(enemy, 60 / gun.rpm, true);
   }
+  return Infinity;
 }
 
-test("bounty weak points against heavy vests and the elite's real frontal shield", () => {
-  const counts = {lever:3,revolver:4,m77:8,bully:19,magnum:5,twin_tap:6,b33:10,wstr:2,longshot:2,zeus:2};
-  for (const def of ARSENAL) {
-    const gun = bountyWeapon(def);
-    const target = {vest:"vest_3",part:"weak"};
-    assert.equal(duel(gun, target).shots, counts[gun.id],gun.id);
+test("12 m weak hits use common damage through heavy vests and both NPC shields", () => {
+  // Full vest, frontal elite, frontal Boss.
+  const counts = {
+    lever: [3, 6, 10], revolver: [4, 7, 12], m77: [8, 16, 29], bully: [19, 41, 73],
+    magnum: [5, 10, 18], twin_tap: [6, 13, 23], b33: [10, 20, 36], wstr: [2, 5, 8],
+    longshot: [2, 4, 6], zeus: [2, 4, 6],
+  };
+  for (const gun of ARSENAL) {
+    const [player, elite, boss] = counts[gun.id];
+    assert.equal(duel(gun, { vest: "vest_3", part: "weak" }).shots, player, gun.id);
+    assert.equal(weakHits(gun, "elite"), elite, gun.id);
+    assert.equal(weakHits(gun, "boss"), boss, gun.id);
     if (!gun.hound) continue;
-    assert.equal(duel(gun, {...target,hp:118}).shots, counts[gun.id]);
-    const unshielded = gun.id === "lever" ? 2 : 3;
-    assert.equal(eliteHits(gun,true,true), unshielded + 1);
-    assert.equal(eliteHits(gun,false,true), unshielded);
-    assert.equal(eliteHits(gun,true,false), gun.id === "lever" ? 2 : 4);
+    assert.equal(weakHits(gun, "elite", false), gun.id === "lever" ? 4 : 5);
+    assert.equal(weakHits(gun, "boss", false), gun.id === "lever" ? 6 : 7);
+    assert.equal(weakHits(gun, "elite", true, false), elite);
   }
 });
 
-test("12 m full-vest headshot breakpoints hold for both health pools in both PvP profiles", () => {
+test("12 m full-vest headshot breakpoints hold for both health pools", () => {
   for (const hp of [100, 118]) {
     for (const [id, vest, shots, seconds] of [
       ["revolver", "vest_2", 3, 120 / 140],
       ["revolver", "vest_3", 4, 180 / 140],
       ["lever", "vest_3", 3, 1],
     ]) {
-      const def = ARSENAL.find(gun => gun.id === id);
-      for (const gun of [def, bountyWeapon(def)]) {
-        const result = duel(gun, { distance: 12, hp, vest, part: "weak" });
-        assert.equal(result.shots, shots, id);
-        assert.ok(Math.abs(result.seconds - seconds) < 1e-6, id);
-      }
+      const gun = ARSENAL.find(g => g.id === id);
+      const result = duel(gun, { distance: 12, hp, vest, part: "weak" });
+      assert.equal(result.shots, shots, id);
+      assert.ok(Math.abs(result.seconds - seconds) < 1e-6, id);
     }
   }
 });

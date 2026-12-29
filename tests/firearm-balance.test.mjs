@@ -70,20 +70,21 @@ test("each arsenal profile reaches the actual hit at its distance, part and rema
 test("near and far body TTK, weak hits, reloads and penetration keep distinct roles", () => {
   const t = (id, role, distance = 8, part) =>
     timeToKill(guns[id], roles[role], distance, part);
-  assert.ok(t("m77", "scav") > 0.2 && t("m77", "scav") < 0.35);
-  assert.ok(t("m77", "heavy") > 0.7 && t("m77", "heavy") < 1);
-  assert.ok(t("m77", "boss") >= 1.8 && t("m77", "boss") <= 2.3);
+  assert.ok(t("m77", "scav") > 0.8 && t("m77", "scav") < 0.85);
+  assert.ok(t("m77", "heavy") > 2.4 && t("m77", "heavy") < 2.6);
+  assert.ok(t("m77", "boss") >= 8.7 && t("m77", "boss") <= 8.8);
   assert.ok(t("m77", "guard", 8, "weak") < t("m77", "guard") / 2);
-  // the double: one barrel up close, both at range, and a reload in the middle of anything bigger
-  assert.equal(t("wstr", "raider"), 0);
-  assert.ok(Math.abs(t("wstr", "raider", 35) - 60 / guns.wstr.rpm) < 1e-6);
+  // Two barrels up close. Beyond falloff a third round needs an empty reload.
+  assert.equal(t("wstr", "scav"), 0);
+  assert.equal(t("wstr", "raider"), 60 / guns.wstr.rpm);
+  assert.equal(t("wstr", "raider", 35), 60 / guns.wstr.rpm + guns.wstr.reloadEmptyT);
   assert.ok(t("wstr", "heavy", 35) > guns.wstr.reloadEmptyT);
   assert.equal(t("wstr", "raider", guns.wstr.range + 1), Infinity);
-  assert.equal(t("longshot", "raider", 75), 0);
+  assert.equal(t("longshot", "raider", 75, "weak"), 0);
   assert.ok(t("bully", "raider") < t("m77", "raider"));
   assert.ok(t("bully", "raider", 60) > t("m77", "raider", 60));
-  assert.equal(t("magnum", "raider", 12, "weak"), 0);
-  assert.ok(t("twin_tap", "scav") < 0.1);
+  assert.equal(t("magnum", "raider", 12, "weak"), 0.5);
+  assert.ok(t("twin_tap", "scav") > 0.8 && t("twin_tap", "scav") < 0.9);
   assert.ok(t("b33", "guard") < t("twin_tap", "guard"));
   assert.ok(t("zeus", "heavy") < t("b33", "heavy"));
   assert.ok(
@@ -99,7 +100,7 @@ test("near and far body TTK, weak hits, reloads and penetration keep distinct ro
       times,
       times.slice().sort((a, b) => a - b),
     );
-    assert.ok(Number.isFinite(times.at(-1)), gun.id);
+    assert.equal(Number.isFinite(times.at(-1)), !["bully", "magnum", "revolver"].includes(gun.id), gun.id);
   }
 });
 

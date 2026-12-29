@@ -17,7 +17,7 @@ import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linea
 import { createAimReticle } from "./reticle.js";
 import { beginHoundReload, advanceHoundReload, moveAction, muzzleKick, poseHound } from "./hound-action.js";
 import { boltCues, crossedCues, reloadCues } from "./handling-cues.js";
-import { bountyWeapon, weaponShotProfile } from "./damage.js";
+import { weaponShotProfile } from "./damage.js";
 import { N_, Wv } from "./rig.js";
 import {
   HIP_SPREAD,
@@ -134,7 +134,7 @@ async function createWeapon(context) {
     scopeSlot = slot;
     slot.model.scopeMaterial.uniforms.uScene.value = scopeRT.texture;
   }
-  let arms = armKit(), bounty = false;
+  let arms = armKit();
   function createSlot(model) {
     let root = model.root;
     root.visible = false;
@@ -157,7 +157,7 @@ async function createWeapon(context) {
       model,
       def: model.def,
       reloadShift: reloadShift(model),
-      shotProfile: weaponShotProfile(bounty ? bountyWeapon(model.def) : model.def),
+      shotProfile: weaponShotProfile(model.def),
       stroke: null,
       root,
       armR,
@@ -311,7 +311,7 @@ async function createWeapon(context) {
           dressLineArm(s.armR, kit);
         }
       },
-      async setPrimary(Me, secondary = null, isBounty = false) {
+      async setPrimary(Me, secondary = null) {
         const def = ARSENAL.find((d) => d.id === Me) || ARSENAL[0];
         const model = await ensureModel(def);
         let slot = slots.find((s) => s.def.id === def.id);
@@ -320,8 +320,6 @@ async function createWeapon(context) {
           slots.push(slot);
         }
         if (secondary) await this.preload([secondary]);
-        bounty = isBounty;
-        for (const item of slots) item.shotProfile = weaponShotProfile(bounty ? bountyWeapon(item.def) : item.def);
         cancelAim();
         k.switch = null;
         k.secondary = secondary;

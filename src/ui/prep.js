@@ -14,7 +14,6 @@ import { CHARACTERS } from "../raid/characters.js";
 import { KITS, HOUND_SUPPLIES, kitDef, kitReserve } from "../raid/kits.js";
 import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
-import { pvpDamage } from "../weapons/damage.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
 import { ROOM, canEditBot, canMoveTo, createRoom, humans, isAdmin, seatOf } from "../net/room.js";
 import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.js";
@@ -61,9 +60,9 @@ function weaponStats(id, reserve) {
   const def = ARSENAL.find((entry) => entry.id === id);
   if (!def) return [];
   const pellets = def.pellets || 1;
-  const human = pvpDamage(def, 0, "body") * pellets;
+  const damage = def.damage * pellets;
   return [
-    { name: "对人/守军", value: `${human} / ${def.damage * pellets}`, ratio: human / STAT_MAX.damage },
+    { name: "躯干伤害", value: String(damage), ratio: damage / STAT_MAX.damage },
     { name: "射速", value: `${def.rpm} RPM`, ratio: def.rpm / STAT_MAX.rpm },
     { name: "有效射程", value: `${def.falloff.start} m`, ratio: def.falloff.start / STAT_MAX.range },
     { name: "弹匣 + 备弹", value: `${def.magSize} + ${reserve} 发`, ratio: def.magSize / STAT_MAX.mag },

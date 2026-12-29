@@ -252,9 +252,9 @@ function createHUD(context) {
       (I.hitmarker(
         k && k.killed
           ? "kill"
-          : k && (k.weak || k.part === "weak")
-            ? "weak"
-            : "hit",
+          : k?.material === "shield" ? "shield"
+          : k?.source === "frag" ? "frag"
+          : k?.weak || k?.part === "weak" ? "weak" : "hit",
       ),
         k &&
           k.killed &&
