@@ -224,7 +224,7 @@ export function resetTactics(tac) {
   Object.assign(tac, createTactics(tac.seed));
 }
 
-// One step. `ctx`: { speed, run, moveW, crouch, crouchV, aim, engaged, sprint, yawRate, rest, phase, up }
+// One step. `ctx`: { speed, run, full, moveW, crouch, crouchV, aim, engaged, sprint, yawRate, rest, phase, up }
 // (up: 1 on its feet, 0 on the ground). Returns the layer; hands and feet are asked for below.
 export function stepTactics(tac, human, enemy, dt, ctx) {
   const { L, last } = tac;
@@ -313,14 +313,14 @@ export function stepTactics(tac, human, enemy, dt, ctx) {
 
   // Sprinting, the gun is slung across the chest and rides the shoulders.
   const sprint = ctx.run * (1 - smooth(0.2, 0.42, ctx.aim));
-  const beat = Math.sin(TAU * ctx.phase);
-  L.gw += sprint * (0.72 + 0.16 * beat);
-  L.gr += sprint * (0.2 + 0.1 * beat);
-  L.gp += sprint * (0.2 - 0.07 * Math.cos(2 * TAU * ctx.phase));
-  L.gz -= sprint * (0.07 - 0.018 * beat);
+  const beat = Math.sin(TAU * ctx.phase), pump = 1 + 0.8 * (ctx.full || 0);
+  L.gw += sprint * (0.72 + 0.16 * pump * beat);
+  L.gr += sprint * (0.2 + 0.1 * pump * beat);
+  L.gp += sprint * (0.2 - 0.07 * pump * Math.cos(2 * TAU * ctx.phase));
+  L.gz -= sprint * (0.07 - 0.018 * pump * beat);
   L.gx += sprint * 0.03;
-  L.cy -= sprint * 0.13 * beat;
-  L.cr += sprint * 0.05 * beat;
+  L.cy -= sprint * 0.13 * pump * beat;
+  L.cr += sprint * 0.05 * pump * beat;
   L.hp -= sprint * 0.06;
 
   // Working on something: gun down along the leg, eyes on the job.

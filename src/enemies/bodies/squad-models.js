@@ -6,6 +6,7 @@ import { PropertyBinding } from "../../vendor/three-r180.js";
 import { underMapLight } from "../../render/map-light.js";
 import { loadSquadLevels } from "./squad-detail.js";
 import { BONE_NAMES } from "./rig.js";
+import { rigCape } from "../cape.js";
 import { isHound, operatorRole, SQUAD_ROLES } from "./operator-palette.js";
 
 export function squadBody(style, team) {
@@ -67,6 +68,7 @@ export function loadSquadMesh(squad, name) {
           if (BONE_NAMES.some((bone, i) => mesh.skeleton?.bones[i]?.name !== PropertyBinding.sanitizeNodeName(bone))) {
             throw new Error(`Incompatible skeleton: ${squad}/${name}`);
           }
+          rigCape(mesh.geometry);
           mesh.material.onBeforeCompile = satinFinish;
           asset.lodUrl = url.replace(/\.glb$/, ".lod.bin");
           asset.byteLength = bytes.byteLength;

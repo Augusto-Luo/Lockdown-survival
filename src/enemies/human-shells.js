@@ -21,6 +21,7 @@ import {
 } from "../vendor/three-r180.js";
 
 import { houndDisplayGun } from "../weapons/hound-guns.js";
+import { CAPE_BONES, createCape, layCape, resetCape, stepCape } from "./cape.js";
 import { createGripSolver } from "./human-pose.js";
 import { SWAP_HIDE, THROW_SECONDS, createTactics, placeFoot, propInHand, resetTactics, springTo, stepTactics, supportHand } from "./tactical-motion.js";
 import { SQUAD_ROLES, TEAM_COLORS, operatorRole } from "./bodies/operator-palette.js";
@@ -126,9 +127,12 @@ function createSkeleton() {
     const foot = add(`foot.${label}`, shin, 0, -0.36, 0);
     legs[label] = { thigh, shin, foot, side, ankle: new Vector3(), takeoff: new Vector3() };
   }
-  // Last joint only affects the imported back panels, clear of the leg IK.
+  // The rig's last joint only affects the imported back panels, clear of the leg IK. The cloth's own
+  // joints (cape.js) go on after it.
   const hem = add("hem", pelvis, 0, 0.1, 0);
-  return { list, root, pelvis, spine, chest, neck, head, arms, legs, hem };
+  const cape = [];
+  for (const [name, parent, x, y, z] of CAPE_BONES) cape.push(add(name, parent === "hem" ? hem : cape[0], x, y, z));
+  return { list, root, pelvis, spine, chest, neck, head, arms, legs, hem, cape };
 }
 
 const emptySkin = new BufferGeometry();
@@ -199,7 +203,8 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     strideActive: false,
     plantTime: 0,
     firstStep: 0,
-    run: 0,
+    run: 0, // 0 walking .. 1 running
+    full: 0, // 1 flat out
     velF: 0,
     velR: 0,
     dirF: 1,
@@ -213,6 +218,7 @@ export function createOperator(template = { id: "operator", style: "raider" }, v
     crouchS: { x: 0, v: 0 },
     peekS: { x: 0, v: 0 },
     tactics: createTactics(variant),
+    cape: createCape(variant),
     stowed: null, // the gun being put away while the next one comes up
     peek: 0,
     stagger: 0,
@@ -369,7 +375,8 @@ export function solveLimb(upperOut, lowerOut, origin, target, pole, l1, l2, rest
 
 // One leg of the gait cycle. Stance drags the foot backwards at ground speed
 // (no sliding); swing lifts and carries it forward. Returns values in `out`.
-export function gaitFoot(out, phase, stanceFraction, stride, lift) {
+// `drive` 0 walks, 1 runs: the heel is thrown up behind first and the boot then swings through high.
+export function gaitFoot(out, phase, stanceFraction, stride, lift, drive = 0) {
   const p = ((phase % 1) + 1) % 1;
   if (p < stanceFraction) {
     const u = p / stanceFraction;
@@ -380,8 +387,8 @@ export function gaitFoot(out, phase, stanceFraction, stride, lift) {
     const u = (p - stanceFraction) / (1 - stanceFraction);
     const eased = u * u * (3 - 2 * u);
     out.along = stride * (eased - 0.5);
-    out.lift = Math.sin(Math.PI * u) * lift;
-    out.pitch = lerp(-0.28, 0.16, eased) - 0.2 * Math.sin(Math.PI * u);
+    out.lift = Math.sin(Math.PI * u ** (1 - 0.3 * drive)) * lift;
+    out.pitch = lerp(-0.28, 0.16, eased) - (0.2 + 0.85 * drive) * Math.sin(Math.PI * u ** (1 - 0.42 * drive));
   }
   return out;
 }
@@ -487,7 +494,8 @@ export function resetHumanMotion(human, enemy) {
   human.fall = 0;
   human.deathFrom = null;
   human.lastPos = null;
-  human.velF = human.velR = human.moveW = human.run = 0;
+  human.velF = human.velR = human.moveW = human.run = human.full = 0;
+  resetCape(human.cape);
   human.stagger = human.staggerV = 0;
   human.lastHp = enemy.hp ?? null;
   // Its last death took it apart (src/effects/dissolve.js): its own look again, all of it there.
@@ -554,7 +562,12 @@ export function updateHumanShell(human, dt, enemy) {
     human.dirF = damp(human.dirF, human.velF / speed, 14, dt);
     human.dirR = damp(human.dirR, human.velR / speed, 14, dt);
   }
-  const run = (human.run = damp(human.run, smooth(2.4, 4.6, speed), 8, dt));
+  // People break into a run a little over two metres a second. Squad bots cover most of their ground
+  // at 3 to 3.4 (hunt-plans.js), so that already has to read as one, and flat out as more than that.
+  // On target the legs stay under the gun.
+  const held = 1 - 0.4 * smooth(0.5, 1, human.aim);
+  const run = (human.run = damp(human.run, smooth(1.9, 3.1, speed) * held, 8, dt));
+  const full = (human.full = damp(human.full, smooth(3.7, 5.7, speed) * held, 7, dt));
   const turning = Math.min(1, Math.abs(yawRate) * 0.4);
   human.moveW = damp(human.moveW, clamp(Math.max(speed / 0.55, turning * 0.7), 0, 1), 10, dt);
   // One reversible timeline: buckle, catch the body's weight, fold the
@@ -599,17 +612,18 @@ export function updateHumanShell(human, dt, enemy) {
 
   // --- gait ---------------------------------------------------------------
   const marks = !anim.portrait && READY_STANCES[operatorRole(human.style, human.team)];
-  const stanceFraction = lerp(0.62, 0.4, run);
+  // Running, both boots are off the ground between steps.
+  const stanceFraction = lerp(0.62, 0.37, run) - 0.08 * full;
   if (marks && !ground) trackFootPlant(human, dt, turning, stanceFraction);
   else {
     human.firstStep = 0;
     human.strideActive = false;
   }
-  const stride = lerp(0.3, 0.62, clamp(speed / 1.8, 0, 1)) + 0.34 * run;
+  const stride = lerp(0.3, 0.62, clamp(speed / 1.8, 0, 1)) + 0.3 * run + 0.1 * full;
   const cadence = Math.max(speed > 0.08 ? (stanceFraction * speed) / stride : 0, turning * 1.5);
   human.phase = (human.phase + dt * cadence) % 1;
   const phase = human.phase;
-  const liftHeight = 0.07 + 0.14 * run;
+  const liftHeight = 0.07 + 0.13 * run + 0.12 * full;
   const robot = OPERATOR_STYLES[human.style]?.family === "robot";
   const heavy = human.style === "boss" || human.style === "heavy";
   const breath = Math.sin(human.clock * (robot ? 1.1 : 1.7)) * (robot ? 0.45 : 1);
@@ -627,23 +641,21 @@ export function updateHumanShell(human, dt, enemy) {
   const tac = human.tactics;
   // On target the chest still has to finish its own turn: rest offsets are all zero.
   const L = stepTactics(tac, human, enemy, dt, {
-    speed, run, moveW, crouch, crouchV: human.crouchS.v, aim, engaged, yawRate, rest, phase, up: 1 - smooth(0, 0.3, ground),
+    speed, run, full, moveW, crouch, crouchV: human.crouchS.v, aim, engaged, yawRate, rest, phase, up: 1 - smooth(0, 0.3, ground),
   });
   const knee = tac.knee.x;
   if (!anim.portrait) human.drawn = human.weaponId ? human.drawn + dt : 0;
   if (human.stowed && tac.swap >= SWAP_HIDE) dropStowed(human);
-  // Sweep the long coat behind the boots as the pelvis drops, then settle
-  // against the back once the whole torso is horizontal.
-  bones.hem.rotation.z = -(1 - prone) * (0.86 * crouch + 0.34 * run + 0.14 * moveW + 0.6 * kneel);
 
   // --- pelvis -------------------------------------------------------------
-  const bob = moveW * (0.016 + 0.032 * run) * Math.cos(2 * TAU * (phase - stanceFraction / 2));
+  // Walking vaults over the planted leg; running drops onto it and flies between the two.
+  const bob = moveW * (0.016 * (1 - run) - run * (0.034 + 0.02 * full)) * Math.cos(2 * TAU * (phase - stanceFraction / 2));
   // Leave enough leg reach for a staggered stance even at the top of a breath.
   const settle = still ? 0.023 : marks ? uprightWeight * (marks.drop + 0.015 * load) : 0;
-  const drop = settle + 0.05 * moveW + 0.05 * run + 0.37 * crouch + 0.37 * knee * (1 - Math.min(1, crouch)) + 0.05 * stagger;
-  const pelvisPitch = -(0.05 * moveW + 0.2 * run) * human.dirF - 0.16 * crouch;
+  const drop = settle + 0.05 * moveW + 0.045 * run + 0.02 * full + 0.37 * crouch + 0.37 * knee * (1 - Math.min(1, crouch)) + 0.05 * stagger;
+  const pelvisPitch = -(0.05 * moveW + 0.17 * run + 0.13 * full) * human.dirF - 0.16 * crouch;
   const blade = 0.28 * clamp(aim, 0, 1);
-  const twist = Math.sin(TAU * phase) * (0.05 + 0.07 * run) * moveW;
+  const twist = Math.sin(TAU * phase) * (0.05 + 0.08 * run + 0.07 * full) * moveW;
   bones.pelvis.position.set(
     -bias * uprightWeight + 0.02 * forwardness - 0.05 * stagger + L.px,
     human.pelvisY - drop + bob + breath * 0.004 + L.py,
@@ -820,7 +832,7 @@ export function updateHumanShell(human, dt, enemy) {
   for (const label of ["L", "R"]) {
     const leg = bones.legs[label];
     const side = leg.side;
-    gaitFoot(foot, phase + (side > 0 ? 0 : 0.5), stanceFraction, stride, liftHeight);
+    gaitFoot(foot, phase + (side > 0 ? 0 : 0.5), stanceFraction, stride, liftHeight, 0.7 * run + 0.3 * full);
     const restX = 0.02 - side * step;
     const restZ = side * (REST.hipZ + width);
     // The forward knee tracks the sights. The trailing knee opens over its toes.
@@ -877,6 +889,12 @@ export function updateHumanShell(human, dt, enemy) {
   if (flash) {
     flash.visible = !enemy.downed && human.recoil > 0.45;
     if (flash.visible) flash.scale.setScalar(0.8 + (enemy.flare || 0) * 0.7);
+  }
+  if (!robot) {
+    stepCape(human, dt, {
+      velF: human.velF, velR: human.velR, accF: tac.accF, accR: tac.accR, yawRate, y: enemy.pos?.y,
+      phase, moveW, run, prone,
+    });
   }
   if (enemy.hang) poseHang(human, enemy.hang);
 }
@@ -936,7 +954,7 @@ function poseHang(human, hang) {
   slack(bones.chest, hangChest, tilt, loose * 1.6 * vary(4), -of("chest") - loose * vary(5) + tremor(2));
   slack(bones.neck, hangBone, loll * 0.65, side * 0.2 * limp, -of("neck") - loose * vary(6) + tremor(3));
   slack(bones.head, hangBone, loll * 0.45, 0, -of("head") + tremor(4) * 1.6);
-  bones.hem.rotation.z *= 1 - weight;
+  layCape(human, weight);
 
   vPelvis.set(0, 0.92, 0);
   bones.pelvis.position.lerp(vPelvis, weight);
@@ -1056,6 +1074,7 @@ function updateDeath(human, dt, enemy) {
   if (!human.deathFrom) beginDeath(human, enemy);
   human.deadT += dt;
   human.fall = Math.min(1, human.deadT / 0.85);
+  layCape(human, 1 - Math.exp(-3.5 * dt));
   const t = human.deadT;
   const from = human.deathFrom;
   const side = human.deathSide;
