@@ -38,6 +38,8 @@ SOURCES = {
     "fs/370345.ogg": FS + "370345/",  # Mosin Nagant Bolt Action Cycle, Zott820
     "fs/701049.ogg": FS + "701049/",  # Hunting Rifle, Kohnn
     "fs/52202.ogg": FS + "52202/",  # Single Barreled Shotgun Loading, sentryx86
+    "fs/842989.ogg": FS + "842989/",  # Airsoft MP5 Empty fire, Sadiquecat
+    "fs/842991.ogg": FS + "842991/",  # Airsoft MP5 Mag charging the spring feeder, Sadiquecat
     "fs/767308.ogg": FS + "767308/",  # EQUIPTact_Leather Revolver Holster Equip, Hano_van_Dalen
     "oga/5shell.mp3": OGA + "shotgun-reload-sound-effects",  # "5 Shell Reload.mp3", zer0_sol
     "bsb/1984.flac": BSB + "pistol-cocking-1-s1984.html",  # the BigSoundBank files: Joseph Sardin
@@ -188,6 +190,69 @@ LOUDNESS = {
     "latch": -21, "open": -16, "shell": -18.5, "snap": -14.5, "round": -25, "drop": -24,
 }
 PEAK = 0.82
+
+# ---- in the player's own hands -------------------------------------------
+# Every gun but the two Hounds is heard from half a metre: louder than LOUDNESS, full from the knock
+# of the receiver to the click of the catch, and never a bare hit: small steel answers it, then the
+# loose parts and the glove settle. Each gun has its own small steel.
+#   pitch: of all of it. click: [(file, second)] for the catch or sear inside a contact. loose: [(file,
+#   second)] of parts shaken. knock: (Hz, s) of the receiver. balance: dB of the whole in each of
+#   BANDS; a clip is taken most of the way there and keeps the rest of its own colour.
+BANDS = [(80, 160), (160, 320), (320, 640), (640, 1250), (1250, 2500), (2500, 5000), (5000, 10000), (10000, 18000)]
+AR, MP5, FEED = "fs/689395.ogg", "fs/842989.ogg", "fs/842991.ogg"
+M4, COLT = "fs/393732.ogg", "fs/689396.ogg"
+CLOSE = {
+    "m77": dict(pitch=1.0, click=[(AR, 19.955), (AR, 21.09)], loose=[(AR, 38.56), (M4, 18.16)], knock=(150, .022),
+                balance=[-15, -12, -10, -7.5, -6.5, -7, -9, -17]),
+    "bully": dict(pitch=1.25, click=[(MP5, 10.86), (MP5, 22.91)], loose=[(FEED, 3.12), (FEED, 6.0)], knock=(230, .012),
+                  balance=[-26, -20, -14, -10, -6.5, -5, -6, -11]),
+    "magnum": dict(pitch=.95, click=[(COLT, 27.445), (COLT, 23.395)], loose=[(FEED, 9.68), (AR, 22.08)], knock=(190, .016),
+                   balance=[-20, -15, -11.5, -8.5, -5.5, -6, -8.5, -14]),
+    "twin_tap": dict(pitch=.88, click=[(AR, 22.36), (AR, 21.09)], loose=[(AR, 86.72), (AR, 38.56)], knock=(150, .024),
+                     balance=[-15, -11.5, -9, -6.5, -6.5, -8, -10, -17]),
+    "b33": dict(pitch=.72, click=[(AR, 19.955), (AR, 22.36)], loose=[(AR, 38.56), (M4, 8.16)], knock=(104, .034),
+                balance=[-10, -8.5, -8.5, -7.5, -8, -9, -12, -21]),
+    "longshot": dict(pitch=.9, click=[(COLT, 23.395), (AR, 21.09)], loose=[(M4, 6.56), (AR, 22.08)], knock=(148, .02),
+                     balance=[-18, -14, -11.5, -8, -6, -6.5, -8, -14]),
+    "wstr": dict(pitch=.78, click=[(AR, 21.09), (COLT, 27.445)], loose=[(M4, 18.16), (AR, 86.72)], knock=(124, .034),
+                 balance=[-11, -8, -8, -7.5, -8, -8.5, -10.5, -19]),
+    "zeus": dict(pitch=.6, click=[(AR, 22.36), (MP5, 22.91)], loose=[(AR, 86.72), (FEED, 4.48)], knock=(74, .055),
+                 balance=[-8, -8.5, -8.5, -8, -8, -9, -12, -21]),
+}
+LIFT = {"start": 6, "grip": 6, "stow": 6, "fresh": 6, "end": 4.5, "draw": 4.5, "holster": 4, "aim": 5, "lower": 5, "dry": 4,
+        "round": 4, "spin": 3, "knock": 4, "release": 4, "tap": 4.5, "unclamp": 3.5, "latch": 4}  # the other cues: 3
+STEEL = {"release", "seat", "tap", "rack", "home", "unclamp", "clamp", "lift", "pull", "push", "lock", "latch", "open", "shell", "snap", "dry", "knock"}
+
+
+def close(gun, cue, take):
+    """What a contact, or a handful of gun, sounds like from behind it: the layers `cues` leaves out."""
+    own = CLOSE[gun]
+    pitch, (file, at), (parts, shaken) = own["pitch"], own["click"][take % 2], own["loose"][take % 2]
+    if cue not in STEEL:
+        if cue in ("aim", "lower", "grip"):
+            return [cut(parts, shaken, .09, -9, pitch * 1.1, .015, hp=500, head=.01)]
+        return [cut(parts, shaken, .26, -7, pitch, .05, hp=350, head=.03, tail=.16), swing(take, .28, -8, pitch, .02)]
+    small = cue in ("knock", "dry", "lift", "latch", "tap")
+    # A pull or a push is a stroke: its steel is at the far end of it.
+    late = {"rack": .05, "pull": .11, "push": .19, "shell": .06}.get(cue, 0)
+    layers = [
+        cut(file, at - .002, .05, -8 if small else -4, pitch * 1.12, late, hp=900, head=.0008),
+        cut(parts, shaken, .1 if small else .24, -15 if small else -11, pitch, late + .016, hp=450, head=.008, tail=.07 if small else .17),
+    ]
+    if not small:
+        hz, seconds = own["knock"]
+        layers += [thump(hz, seconds, -2, late, .7), cloth(take + 2, .22, -4, pitch, late + .03, lp=5200)]
+    return layers
+
+
+def toward(x, want, share):
+    """Brings the energy of `x` in each of BANDS `share` of the way to `want`."""
+    for _ in range(3):
+        power, f = np.abs(np.fft.rfft(x, 1 << 16)) ** 2, np.fft.rfftfreq(1 << 16, 1 / SR)
+        have = np.array([power[(f >= low) & (f < high)].sum() for low, high in BANDS])
+        off = np.clip((np.array(want) - 10 * np.log10(have / have.sum() + 1e-9)) * share, -9, 12)
+        x = filtered(x, [biquad("peak", np.sqrt(low * high), 1.1, gain * .55) for (low, high), gain in zip(BANDS, off)])
+    return x
 # Cues that are a contact.
 HITS = {"grip", "knock", "seat", "tap", "home", "end", "dry", "clamp", "lift", "lock", "latch", "open", "snap", "drop"}
 
@@ -208,7 +273,9 @@ def cues():
         "grip": [[cut(lt, 12.17, .09, 0, 1.1, lp=3500), cloth(2, .1, -9)], [cut(lt, 47.27, .09, 0, 1.15, lp=3500), cloth(3, .1, -9)]],
         "release": [[cut(ar, .235, .24, 0), cut(m4, 8.28, .1, -10, .9, .06)], [cut(ar, 2.24, .2, 0), cut(m4, 8.28, .1, -10, 1, .05)]],
         "stow": [[cloth(3, .27, 0, .9), cut(lt, 12.17, .12, -5, 1, .11, lp=1800), cloth(4, .2, -3, 1, .2)], [cloth(5, .3, 0, .95), cut(lt, 47.27, .12, -5, 1, .09, lp=1800), cloth(6, .2, -3, 1, .19)]],
+        "fresh": [[cloth(2, .24, 0, .95), cut(m4, 12.94, .12, -4, .95, .1)], [cloth(7, .24, 0, .95), cut(m4, 13.42, .12, -4, .9, .1)]],
         "knock": [[cut(ar, 1.035, .1, 0)], [cut(m4, 4.985, .08, 0, .92)]],
+        "tap": [[cut(lt, 47.27, .1, 0, 1.05, lp=4200), cut(m4, 9.15, .1, -4, .95)], [cut(lt, 12.17, .1, 0, 1.0, lp=4200), cut(m4, 15.08, .09, -4, .95)]],
         "seat": [[cut(ar, 1.565, .17, 0), cut(m4, 15.08, .09, -4, .92), thump(165, .018, -7)], [cut(ar, 2.865, .18, 0), cut(m4, 9.15, .12, -4, .92), thump(155, .018, -7)]],
         "rack": [[cut(ar, 3.45, .15, 0), cut(m4, 1.0, .15, -5)], [cut(ar, 3.45, .15, 0, .95), cut(m4, 16.15, .12, -4)]],
         "home": [[cut(ar, 3.64, .2, 0), cut(m4, 1.37, .1, -3, .92), thump(190, .014, -8)], [cut(ar, 4.26, .13, 0), cut(m4, 16.63, .1, -3, .92), thump(180, .014, -8)]],
@@ -226,6 +293,7 @@ def cues():
         "grip": [[cut(p40, .745, .05, 0, 1.3), cloth(2, .06, -8, 1.3)], [cut(p40, 5.5, .05, 0, 1.3), cloth(4, .06, -8, 1.3)]],
         "release": [[cut(p40, 8.21, .03, -2, 1.3), cut(b("0443"), 5.44, .13, 0, 1.35, .015)], [cut(p40, 10.6, .03, -2, 1.3), cut(b("0443"), 2.94, .13, 0, 1.3, .015)]],
         "stow": [[cloth(0, .16, 0, 1.25), cut(p40, .84, .06, -2, 1.3, .08), cloth(1, .13, -3, 1.3, .13)], [cloth(3, .16, 0, 1.25), cut(p40, 24.24, .06, -2, 1.3, .07), cloth(5, .13, -3, 1.3, .12)]],
+        "fresh": [[cloth(4, .16, 0, 1.25), cut(b("0443"), 14.235, .03, -2, 1.1, .08)], [cloth(7, .16, 0, 1.25), cut(b("0443"), 13.485, .03, -2, 1.1, .08)]],
         "knock": [[cut(b("1990"), .37, .035, 0, 1.3)], [cut(b("1988"), .18, .035, 0, 1.35)]],
         "seat": [[cut(p40, 9.38, .06, 0, 1.25), cut(b("1580"), .14, .06, -5, 1.25), cut(b("0443"), .72, .09, -7, 1.2, .028), cut(b("1990"), .42, .07, -3, 1.3, .035)], [cut(p40, 2.74, .06, 0, 1.25), cut(b("1580"), .14, .05, -5, 1.35), cut(b("0443"), 6.5, .09, -7, 1.2, .028), cut(b("1988"), .27, .08, -3, 1.3, .035)]],
         "tap": [[cut(p40, 5.955, .05, 0, 1.3)], [cut(p40, 11.84, .05, 0, 1.3)]],
@@ -244,6 +312,7 @@ def cues():
         "start": [[cloth(4, .2, 0, 1.1), cut(p40, 18.43, .06, -3, 1, .06)], [cloth(7, .2, 0, 1.1), cut(p40, 18.81, .04, -3, 1, .07)]],
         "release": [[cut(p40, 16.44, .13, 0, 1.0), cut(colt, 27.45, .02, -6)], [cut(b("1991"), .25, .06, -3, 1), cut(p40, 24.24, .15, 0, 1.0, .02)]],
         "stow": [[cloth(2, .2, 0, 1.05), cut(p40, 19.3, .1, -4, .95, .1), cloth(3, .16, -3, 1.05, .17)], [cloth(6, .2, 0, 1.05), cut(p40, 20.05, .1, -4, .95, .1), cloth(0, .16, -3, 1.05, .17)]],
+        "fresh": [[cloth(5, .18, 0, 1.05), cut(p40, 18.81, .05, -3, 1, .09)], [cloth(1, .18, 0, 1.05), cut(p40, 18.43, .06, -3, 1, .09)]],
         "knock": [[cut(b("1989"), .11, .045, 0)], [cut(b("1991"), .25, .045, 0, .95)]],
         "seat": [[cut(p40, 2.735, .06, 0, .95), cut(b("1989"), .3, .1, -3, .95), thump(230, .01, -9)], [cut(p40, 9.38, .07, 0, .92), cut(b("1991"), .47, .1, -3, .95), thump(220, .01, -9)]],
         "home": [[cut(colt, 35.4, .08, 0, .72, lp=8000), cut(p40, 22.655, .06, 0, .78), cut(eagle, .07, .14, -12, .85, lp=5000), thump(230, .01, -10)], [cut(colt, 33.88, .08, 0, .72, lp=8000), cut(p40, 44.405, .06, 0, .78), cut(eagle, .07, .14, -12, .8, lp=5000), thump(220, .01, -10)]],
@@ -261,6 +330,8 @@ def cues():
         "grip": [[cut(garand, 4.16, .1, 0, 1.05, lp=2600), cloth(6, .1, -8)], [cut(garand, 4.16, .1, 0, .95, lp=2600), cloth(4, .1, -8)]],
         "release": [[cut(lt, 19.35, .11, 0, .95), cut(garand, 22.52, .11, -4, .95, .05, hp=250)], [cut(lt, 24.43, .11, 0, .95), cut(garand, 19.07, .11, -4, .95, .05, hp=250)]],
         "stow": [[cloth(1, .28, 0, .85), cut(garand, 4.16, .12, -4, .9, .12, lp=1800), cloth(7, .24, -3, .9, .22)], [cloth(3, .28, 0, .85), cut(garand, 4.16, .12, -4, .85, .13, lp=1800), cloth(5, .24, -3, .9, .22)]],
+        "fresh": [[cloth(0, .26, 0, .9), cut(garand, 15.48, .16, -4, .95, .1, hp=300)], [cloth(4, .26, 0, .9), cut(garand, 14.86, .16, -4, .95, .1, hp=300)]],
+        "tap": [[cut(garand, 4.16, .1, 0, 1, lp=3600), cut(garand, 24.71, .1, -4, .9)], [cut(garand, 4.16, .1, 0, .92, lp=3600), cut(garand, 32.53, .1, -4, .9)]],
         "knock": [[cut(garand, 31.44, .1, 0, .95, hp=250)], [cut(garand, 29.95, .1, 0, 1, hp=250)]],
         "seat": [[cut(lt, 19.93, .3, 0, .78, tail=.16), cut(garand, 32.53, .12, -5, .8), thump(150, .02, -10)], [cut(lt, 21.0, .3, 0, .78, tail=.16), cut(garand, 24.71, .12, -5, .8), thump(140, .02, -10)]],
         "rack": [[cut(ak, 2.24, .16, 0, .95), cut(garand, 21.77, .13, -4, .95, hp=250)], [cut(ak, 4.60, .16, 0, .95), cut(garand, 21.77, .13, -4, .9, hp=250)]],
@@ -279,6 +350,7 @@ def cues():
         "grip": [[cut(lt, 25.2, .12, 0, .85, lp=1700)], [cut(lt, 12.17, .12, 0, .8, lp=1700)]],
         "release": [[cut(ar, .235, .2, 0, .68), cut(b("1539"), 2.24, .22, -3, .95, .03)], [cut(ar, 2.24, .18, 0, .68), cut(b("1540"), 1.59, .22, -3, .95, .03)]],
         "stow": [[cloth(2, .3, -1, .7, lp=3500), cut(lt, 25.2, .2, 0, .7, .14, lp=1100), cloth(6, .28, -4, .75, .26, lp=3500)], [cloth(4, .3, -1, .7, lp=3500), cut(lt, 47.27, .2, 0, .7, .14, lp=1100), cloth(1, .28, -4, .75, .26, lp=3500)]],
+        "fresh": [[cloth(3, .32, 0, .7, lp=3500), cut(garand, 34.02, .15, -4, .62, .12)], [cloth(0, .32, 0, .7, lp=3500), cut(garand, 24.99, .15, -4, .62, .12)]],
         "knock": [[cut(ar, 1.035, .1, 0, .66), thump(170, .014, -10)], [cut(m4, 15.08, .09, 0, .62), thump(160, .014, -10)]],
         "seat": [[cut(ar, 1.565, .18, 0, .66), cut(b("1540"), 1.29, .16, -1, .85), thump(98, .034, -7)], [cut(ar, 2.865, .18, 0, .66), cut(b("1540"), .67, .2, -1, .85), thump(92, .034, -7)]],
         "tap": [[cut(b("1540"), 1.6, .15, 0, .9), cut(garand, 31.44, .1, -4, .7)], [cut(b("1539"), 2.25, .15, 0, .85), cut(garand, 22.52, .1, -4, .7)]],
@@ -387,8 +459,10 @@ def window_db(x, seconds=0.05):
     return 10 * np.log10((power[n:] - power[:-n]).max() / n + 1e-12)
 
 
-def render(gun, cue, layers):
-    voice = VOICES[gun]
+def render(gun, cue, layers, take=0):
+    voice, near = VOICES[gun], CLOSE.get(gun)
+    if near:
+        layers = layers + close(gun, cue, take)
     out = np.zeros(max(int(at * SR) + len(x) for at, x in layers) + int(0.02 * SR))
     for at, x in layers:
         start = int(at * SR)
@@ -408,13 +482,15 @@ def render(gun, cue, layers):
         body = np.fft.irfft(np.fft.rfft(out, n) * np.fft.rfft(impulse, n), n)[:len(out) + len(impulse) // 2]
         out = np.pad(out, (0, len(body) - len(out)))
         out = out + body / max(1e-9, np.abs(body).max()) * np.abs(out).max() * voice["wet"]
-    stages = [biquad("hp", voice["hp"]), biquad("lp", voice["lp"])]
+    stages = [biquad("hp", voice["hp"] * (.75 if near else 1)), biquad("lp", min(18000, voice["lp"] * 1.35) if near else voice["lp"])]
     stages += [biquad("peak", f, q, g) for f, g, q in voice["tone"]]
     out = filtered(out, stages)
+    if near:
+        out = toward(out, near["balance"], .7)
     drive = voice["drive"]
     out = np.tanh(out / np.abs(out).max() * drive) / np.tanh(drive)
     # to the cue's loudness, its peak held under the ceiling by a second, gentler bend
-    want = LOUDNESS[cue] + voice["level"]
+    want = LOUDNESS[cue] + voice["level"] + (LIFT.get(cue, 3) if near else 0)
     for _ in range(4):
         out *= db(want - window_db(out))
         peak = np.abs(out).max()
@@ -446,7 +522,7 @@ def main():
         for cue, variants in sounds.items():
             row = table.setdefault(gun, {}).setdefault(cue, [])
             for layers in variants:
-                clip = render(gun, cue, layers)
+                clip = render(gun, cue, layers, len(row))
                 clips[f"{gun}.{cue}.{len(row)}"] = clip
                 row.append([round(offset / SR, 4), round(len(clip) / SR, 4)])
                 pieces += [clip, gap]
@@ -455,7 +531,7 @@ def main():
 
     ogg = os.path.join(ROOT, "public/audio/handling.ogg")
     sound = aud.Sound.buffer(sprite.reshape(-1, 1), SR)
-    sound.write(ogg, SR, 1, aud.FORMAT_FLOAT32, aud.CONTAINER_OGG, aud.CODEC_VORBIS, 80000, 4096)
+    sound.write(ogg, SR, 1, aud.FORMAT_FLOAT32, aud.CONTAINER_OGG, aud.CODEC_VORBIS, 56000, 4096)
     lines = [f"  {gun}: {{\n" + "".join(f"    {cue}: {json.dumps(row)},\n" for cue, row in sounds.items()) + "  }," for gun, sounds in table.items()]
     with open(os.path.join(ROOT, "src/audio/handling-cuts.js"), "w") as file:
         file.write("// Generated by scripts/build-handling-sounds.py. Do not edit by hand.\n"

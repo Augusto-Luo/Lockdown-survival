@@ -2,7 +2,8 @@ import { createInterfaceClips, INTERFACE_CUES } from "./interface-clips.js";
 import { createHandlingClips, HANDLING_STANDS } from "./handling-clips.js";
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
-import { createShotSpace, probeShotSpace } from "./shot-space.js";
+import { GUNFIRE_CUTS, GUNFIRE_SECONDS } from "./gunfire-cuts.js";
+import { createShotSpace, probeShotDepth, probeShotSpace } from "./shot-space.js";
 import { createEnemyAudio, machineProfile } from "./enemy-audio.js";
 import { addEntryTexture } from "./enemy-sounds.js";
 import { bindHitFeedback } from "./hit-feedback.js";
@@ -375,12 +376,28 @@ function u_(i, e, t) {
     amb: m(0.55),
     dry: m(1),
     music: m(0.62),
+    // The gun in the player's own hands. It goes round the compressor: there it would only push the
+    // rest down and come out no louder itself.
+    gun: m(0.56),
   };
-  (H.world.connect(S), H.near.connect(S), H.amb.connect(S), H.dry.connect(A));
+  (H.world.connect(S), H.near.connect(S), H.dry.connect(A));
   let O = m(1);
   (H.music.connect(O), O.connect(A));
   const over = m(1);
   over.connect(E);
+  // Low end is what fills the shaper first; hold it back a little so the crack stays on top.
+  const gunLow = e.createBiquadFilter();
+  ((gunLow.type = "lowshelf"), (gunLow.frequency.value = 120), (gunLow.gain.value = -2));
+  (H.gun.connect(gunLow), gunLow.connect(over));
+  // Rain, wind and score step back for a shot and come up again behind its echo.
+  const under = m(1);
+  (H.amb.connect(under), under.connect(S));
+  function duck(depth) {
+    const now = e.currentTime, { gain } = under;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(depth, now, 0.014);
+    gain.setTargetAtTime(1, now + 0.24, 0.42);
+  }
   let q = m(1),
     U = m(1),
     T = m(0),
@@ -433,6 +450,7 @@ function u_(i, e, t) {
   let X = {
     world: [],
     near: [],
+    gun: [],
     dry: [],
     music: [],
   };
@@ -455,6 +473,7 @@ function u_(i, e, t) {
   }
   for (let te = 0; te < 22; te++) ne("world", !0);
   for (let te = 0; te < 12; te++) ne("near", !1);
+  for (let te = 0; te < 10; te++) ne("gun", !1);
   for (let te = 0; te < 8; te++) ne("dry", !1);
   for (let te = 0; te < 3; te++) ne("music", !1);
   const clips = t ? null : createInterfaceClips(e, H.dry, {
@@ -1018,6 +1037,22 @@ function u_(i, e, t) {
       }
     });
   }).catch(error => console.warn("[audio] using synthesized Hound cues", error));
+  // The other eight guns: whole shots cut from live fire (scripts/build-gunfire.py). Until the file
+  // is there, and where it cannot be decoded, their synthesized reports stand in.
+  if (clips) clips.ready.then(async () => {
+    const file = await fetch(`${import.meta.env?.BASE_URL || "./"}audio/gunfire.ogg`);
+    if (!file.ok) throw new Error(`gunfire.ogg: ${file.status}`);
+    const recording = await e.decodeAudioData(await file.arrayBuffer());
+    if (recording.duration < GUNFIRE_SECONDS - 0.05) throw new Error("truncated gunfire sprite");
+    const source = recording.getChannelData(0), sr = recording.sampleRate;
+    for (const [weapon, cuts] of Object.entries(GUNFIRE_CUTS)) {
+      const id = WEAPON_SOUND_BY_ID[weapon];
+      cuts.forEach(([offset, seconds], variant) => {
+        const from = Math.round(offset * sr);
+        h(id + "#" + variant, { sr, ch: [source.slice(from, from + Math.round(seconds * sr))] });
+      });
+    }
+  }).catch(error => console.warn("[audio] using synthesized gunshots", error));
   // The hands on the gun, behind the UI preload as well.
   const handling = clips && createHandlingClips(e, H.near, {
     load: () => clips.ready.then(() => fetch(`${import.meta.env?.BASE_URL || "./"}audio/handling.ogg`)).then((file) => {
@@ -1033,15 +1068,33 @@ function u_(i, e, t) {
   // The charge weapon's coil: one loop whose pitch and level follow the charge.
   let coil = null,
     coilAt = 0;
+  // How far the ambience drops for one shot. The fast one is held down by the next anyway.
+  const DUCK = { bully: 0.34, m77: 0.28, longshot: 0.18, wstr: 0.2, zeus: 0.18, lever: 0.22 };
+  // The Hounds keep their own reports, which are sharper and leave more room under the ceiling than
+  // the others: this fills it, so that they stand level with them.
+  const TRIM = { lever: 1.75, revolver: 1.7 };
+  // A burst comes from one place: look round again only after a step or a turn.
+  const depthAt = { x: Infinity, y: 0, z: 0, fx: 0, fz: 0, t: -1, value: null };
+  function shotDepth(origin, facing, space) {
+    const fx = facing?.[0] ?? 1, fz = facing?.[2] ?? 0, now = e.currentTime;
+    if (depthAt.value && now - depthAt.t < 1.2 && depthAt.inside === space.inside && fx * depthAt.fx + fz * depthAt.fz > 0.97 &&
+        Math.hypot(origin.x - depthAt.x, origin.y - depthAt.y, origin.z - depthAt.z) < 0.7) return depthAt.value;
+    Object.assign(depthAt, { x: origin.x, y: origin.y, z: origin.z, fx, fz, t: now, inside: space.inside });
+    return (depthAt.value = probeShotDepth(i.physics, origin, facing, space));
+  }
   (ln("weapon:fire", (ev) => {
+    const origin = Hn(ev.origin) || re, facing = i.camera?.matrixWorld?.elements;
+    const space = probeShotSpace(i.physics, origin, facing, B > .5);
+    space.depth = shotDepth(origin, facing, space);
+    duck(DUCK[ev.weapon] ?? 0.3);
     ze(WEAPON_SOUND_BY_ID[ev.weapon] || "rifle_shot", {
-      gain: ev.sound?.gain || 1,
+      gain: (ev.sound?.gain || 1) * (TRIM[ev.weapon] ?? 1),
       pitch: ev.sound?.pitch || 1,
       jitter: 0.012,
       weapon: ev.weapon,
-      space: probeShotSpace(i.physics, Hn(ev.origin) || re, i.camera?.matrixWorld?.elements, B > .5),
+      space,
     });
-    ((J = Math.min(J, 0.55)),
+    ((J = Math.min(J, 0.4)),
       Y > 0.3 && (Y = Math.min(1, Y + 0.015)));
   }),
     ln("weapon:dry", (ev) => handle(ev.weapon, "dry")),

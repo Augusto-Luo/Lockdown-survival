@@ -65,6 +65,17 @@
 
 `public/audio/hound.ogg` 为项目方提供的 `44397758087-1-192.mp4` 中 02:53–02:58 和 11:07–11:20 的枪声、装填与机械声切片，经过剪辑、滤波与淡化。来源视频未纳入仓库，公开发行前需确认录音的使用授权。
 
+## 第一人称枪声
+
+`public/audio/gunfire.ogg` 由 `scripts/build-gunfire.py` 从下列录音剪出，逐层叠加后变调、滤波、饱和并限幅，再配合成的低频冲击和电弧声。各条目自己的页面均标明 CC0（公有领域贡献）；原始下载不在仓库中。
+
+| 素材 | 作者 | 用在哪里 |
+| --- | --- | --- |
+| [Freesound 677395](https://freesound.org/s/677395/)（Lever Action Winchester） | GrayEpic | 八把枪的枪声主体和尾声 |
+| [Freesound 76885](https://freesound.org/s/76885/)（Marlin.wav） | Jon285 | 八把枪的枪声主体 |
+| [Freesound 842989](https://freesound.org/s/842989/)（Airsoft MP5 Empty fire） | Sadiquecat | 连发枪的枪机声 |
+| Freesound 689395、689396、701049、52202，BigSoundBank 3442 | 见下表 | 各枪的机件声 |
+
 ## 第一人称枪械操作声
 
 `public/audio/handling.ogg` 由 `scripts/build-handling-sounds.py` 从下列录音剪出并叠加合成。各条目自己的页面均标明 CC0（公有领域贡献），允许使用、修改和再分发，不要求署名；这里仍列出来源备查。所有素材都经过剪辑、变调、滤波、叠层与饱和处理，原始下载不在仓库中。Freesound 的条目使用站点公开的高质量预览文件。
@@ -77,6 +88,7 @@
 | [M1911 Pistol .45 - KWC M1911A1 Airsoft Pistol Foley](https://freesound.org/s/689396/) | Joblez | Magnum 套筒与空击 |
 | [.40 Pistol Various Foley](https://freesound.org/s/567612/) | e9118586020 | Bully、Magnum 的弹匣、套筒与晃动 |
 | [Single Action Army (SAA) Various Foley](https://freesound.org/s/567611/) | e9118586020 | 猎犬左轮的手部动作与空击 |
+| [Freesound 842989](https://freesound.org/s/842989/)、[842991](https://freesound.org/s/842991/)（Airsoft MP5 Empty fire、Mag charging） | Sadiquecat | 近处的入匣、拍底和拉机柄 |
 | [Desert Eagle .50AE slide release](https://freesound.org/s/151070/) | vabadus | Magnum 套筒复位的尾音 |
 | [GUNMech_M1 GARAND HANDLING_MP](https://freesound.org/s/460850/) | MPierluissi | Twin Tap 全套，B33 的松动声 |
 | [GUNRif_M1 GARAND DRY FIRE_MP](https://freesound.org/s/460852/) | MPierluissi | Twin Tap、B33 空击 |

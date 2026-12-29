@@ -10,6 +10,7 @@ const MAG = [
   ["grip", "out", -0.06],
   ["release", "out", 0],
   ["stow", "belt", 0],
+  ["fresh", "leave", 0],
   ["knock", "in", -0.07],
   ["seat", "in", 0],
   ["end", "end", -0.24],
@@ -17,8 +18,9 @@ const MAG = [
 const RACK = [["rack", "bolt", -0.13, "empty"], ["home", "bolt", 0, "empty"]];
 
 const RELOADS = {
-  m77: [...MAG, ...RACK],
-  twin_tap: [...MAG, ...RACK],
+  // the palm comes back and drives it home
+  m77: [...MAG, ["tap", "in", 0.13], ...RACK],
+  twin_tap: [...MAG, ["tap", "in", 0.14], ...RACK],
   // the long thin magazine takes a second tap to stay in
   bully: [...MAG, ["tap", "in", 0.1], ...RACK],
   // the heavy one is tugged to see that it holds
@@ -26,13 +28,13 @@ const RELOADS = {
   // no visible magazine: it slides out of the grip and in again, then the slide drops
   magnum: [...MAG.filter(([name]) => name !== "grip"), ["home", "bolt", 0, "empty"]],
   longshot: [
-    ...MAG, ["fresh", "leave", 0],
+    ...MAG,
     // here the bolt flies home in 0.03 s, too short for the push of the cycle after a shot
     ["lift", "bolt", -0.19, "empty"], ["pull", "bolt", -0.15, "empty"], ["lock", "bolt", 0, "empty"],
   ],
   // a cell behind two clamps; once they are shut the coil wakes
   zeus: [
-    ...MAG.filter(([name]) => name !== "grip"), ["unclamp", "out", -0.14], ["fresh", "leave", 0],
+    ...MAG.filter(([name]) => name !== "grip"), ["unclamp", "out", -0.14],
     ["clamp", "in", 0.14], ["spin", "in", 0.24], ...RACK,
   ],
   // The shells themselves are added per barrel below.
