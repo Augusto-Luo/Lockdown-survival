@@ -22,15 +22,16 @@ export const SKIRMISH = {
   killsOptions: [1, 2, 3],
 
   // The ladder, weakest first, by the guns' tiers (src/raid/items.js) and inside a tier by how
-  // forgiving the gun is: the pistol before the SMG, the rifle before the two-shell shotgun, the
-  // burst rifle before the volley rifle, the DMR before the coil gun that has to be charged. The
-  // match is won with a kill from the last one.
-  ladder: ["magnum", "bully", "m77", "wstr", "twin_tap", "b33", "longshot", "zeus"],
+  // forgiving the gun is: the pistol before the SMG; the revolver, then the rifle, then the lever
+  // gun that is fired shot by shot, then the two-shell shotgun; the burst rifle before the volley
+  // rifle, the DMR before the coil gun that has to be charged. The match is won with a kill from the
+  // last one.
+  ladder: ["magnum", "bully", "revolver", "m77", "lever", "wstr", "twin_tap", "b33", "longshot", "zeus"],
   // Every step up the ladder also hands each member of the squad one of these, drawn once for the squad.
   gifts: ["frag", "flashbang"],
 
   // Arenas. `ring`: [x, z] corners, a convex polygon (the fence slides bodies along its edges).
-  // The bunker has no ring: its walls and the four shut gates are the limit. Nobody's spawn is
+  // The bunker and the station have no ring: walls and shut gates are the limit. Nobody's spawn is
   // written down here: they are read off the level at run time (src/raid/skirmish-arena.js).
   arenas: {
     bunker: { id: "bunker", name: "地下掩体", code: "BUNKER HALL", line: "地下大厅 · 四道闸门全程封闭" },
@@ -45,6 +46,14 @@ export const SKIRMISH = {
       // The floors a squad is put down on: the street ("1 楼") and the deck level ("2 楼": the
       // tower's deck, the scaffold decks, the cloud ladder), by height above the map's datum.
       floors: [{ id: "ground", y: [-1.5, 1.6], sites: 5, apart: 24 }, { id: "deck", y: [7.5, 10.6], sites: 4, apart: 14 }],
+    },
+    // The research station (N1), all of it indoors: three arms off a hub, the stairs under them shut
+    // off at the foot (src/world/station-rooms.js). It has no power, and that is the point of it: this is
+    // the one arena with torches. `dark` says so. It needs little of the map, so it comes with a pack of
+    // its own (`pack`, src/world/map-packs.js): a page that has not loaded the campus loads only that.
+    station: {
+      id: "station", name: "研究站", code: "RESEARCH STATION", line: "全室内 · 断电无照明，按 L 开手电 · 外门全程封闭",
+      dark: true, pack: "station",
     },
   },
   arenaDefault: "bunker",

@@ -89,6 +89,23 @@ if (revision.files["nav.bin"]) {
   );
   navNote = `nav graph ${nav.header.nodes.toLocaleString()} nodes`;
 }
+// the station's own set (scripts/cut-map.mjs) must be cut out of these very files
+let packNote = "no station pack";
+const pack = await json("station/revision.json").catch((error) => {
+  if (error.code !== "ENOENT") throw error;
+  return null;
+});
+if (pack) {
+  for (const [name, expected] of Object.entries(pack.cutFrom))
+    assert.equal(revision.files[name], expected, `station/ was cut from another ${name}: run node scripts/cut-map.mjs`);
+  let bytes = 0;
+  for (const [name, expected] of Object.entries(pack.files)) {
+    const file = await readFile(new URL(`station/${name}`, folder));
+    assert.equal(createHash("sha256").update(file).digest("hex"), expected, `station/${name} is not what scripts/cut-map.mjs wrote`);
+    bytes += file.length;
+  }
+  packNote = `station pack ${(bytes / 1e6).toFixed(1)} MB`;
+} else assert.ok(process.env.LOCKDOWN_RUNTIME_DIR, "station/ is missing: run node scripts/cut-map.mjs");
 console.log(
-  `Verified map ${revision.revision}: ${(diet.output.bytes / 1e6).toFixed(1)} MB model of ${diet.output.triangles.toLocaleString()} triangles, ${ballistic.surfaces.length.toLocaleString()} bullet triangles, ${map.shelters.length} shelters, ${map.ladders.length} ladders, ${navNote}`,
+  `Verified map ${revision.revision}: ${(diet.output.bytes / 1e6).toFixed(1)} MB model of ${diet.output.triangles.toLocaleString()} triangles, ${ballistic.surfaces.length.toLocaleString()} bullet triangles, ${map.shelters.length} shelters, ${map.ladders.length} ladders, ${navNote}, ${packNote}`,
 );

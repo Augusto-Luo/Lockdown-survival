@@ -245,6 +245,8 @@ export function createDusk(context) {
       return putBack;
     },
     dispose() {
+      light(0);
+      scene.environment = early;
       for (const thing of [env, lateTarget, mix, quad.geometry]) thing.dispose();
     },
   };

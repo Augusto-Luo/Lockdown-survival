@@ -1,4 +1,4 @@
-// Torches in the world (a hunt only): the player's own (L), and everybody else's as they carry them.
+// Torches in the world (a hunt, and the dark arena of 3v3 对抗): the player's own (L), and everybody else's as they carry them.
 // Two real lights, in the scene from the start so that switching one on never compiles a material:
 // one is the player's, the other goes to the nearest torch in somebody else's hand. The rest are
 // seen by their beam. What shakes a torch is in torch-state.js.

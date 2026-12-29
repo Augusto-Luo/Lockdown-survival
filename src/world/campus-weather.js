@@ -3,18 +3,19 @@ import { createWeather } from "../campus-weather/weather.js";
 import { createRoomSun } from "../campus-weather/room-sun.js";
 import { isDaylit, isGlassName } from "../campus-weather/material-kinds.js";
 import { INTERIOR_ROOMS } from "./interior-rooms.js";
-import { STATION_FLOOR, STATION_ROOMS } from "./station-rooms.js";
+import { STATION_FLOOR, STATION_ROOMS, STATION_SHUT_ROOMS } from "./station-rooms.js";
 import { bakeSkyReach, lampPatches } from "../render/sky-reach.js";
 
 // The folded campus (tools/map/fold.py) stands as walls west and north of the area and leans over it
 // from 22 m up. Taken at its word it would keep the low sun off the whole map, so it throws no shadow.
 const NOT_FOLDED = "vAt.x > -123. && vAt.z > -198. && (vAt.y < 21. || (vAt.x > -80. && vAt.z > -165.))";
 function bakeMapLight(context) {
-  const { boundary, undergroundStadium } = context.level.mapConfig;
+  const { boundary, undergroundStadium, pack } = context.level.mapConfig;
+  // (a pack of the map is lit in the whole map's frame, so its light falls the same)
   const points = [];
   for (const p of boundary) {
     const [x, z] = Array.isArray(p) ? p : [p.x, p.z];
-    for (const y of [undergroundStadium ? -16 : -2, 46]) points.push(new THREE.Vector3(x, y, z));
+    for (const y of [undergroundStadium || pack ? -16 : -2, 46]) points.push(new THREE.Vector3(x, y, z));
   }
   const { mapLight, renderer, sun } = context.render,
     { root } = context.level,
@@ -38,7 +39,7 @@ function bakeMapLight(context) {
     lamps,
   });
   mapLight.setSky(reach);
-  mapLight.setUnlit(STATION_ROOMS);
+  mapLight.setUnlit(context.level.stationSealed ? STATION_SHUT_ROOMS : STATION_ROOMS);
   return { ...stats, patches: reach.patches, lamps: lamps.length, grid: reach.grid.join("x"), ms: Math.round(performance.now() - started) };
 }
 
@@ -81,6 +82,7 @@ export async function createCampusWeather(context) {
     quality,
   });
   const materialStats = weather.applyMaterials(context.level.root);
+  context.level.sealStation(context.level.pack !== "campus"); // a pack is cut for a match with the gates shut
   const mapLightStats = bakeMapLight(context);
   const removePass = render.addPrePass((renderer, scene, camera, frame) => {
     if (disposed || !reflections) return;
@@ -105,6 +107,12 @@ export async function createCampusWeather(context) {
     roomSun,
     sea: null,
     apron: null,
+    // The light of day over the map once more: something that lets it in has been shut or opened.
+    relight() {
+      const stats = bakeMapLight(context);
+      console.info("[campus] light again", stats);
+      return stats;
+    },
     setRain: (value) => weather.setRainy(value),
     setReflections(value) {
       reflections = Boolean(value);

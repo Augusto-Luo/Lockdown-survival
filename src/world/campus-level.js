@@ -13,8 +13,9 @@ import { MeshoptDecoder } from "../vendor/meshopt_decoder.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import { isGroundName } from "../campus-weather/material-kinds.js";
 import { carveGeometry } from "./map-cuts.js";
-import { gloomAt } from "./station-rooms.js";
-import { createStationView, splitStation } from "./station-shell.js";
+import { gloomAt, stationRoomAt } from "./station-rooms.js";
+import { createStationView, splitStation, stationShutters } from "./station-shell.js";
+import { MAP_FILES, MAP_PACKS } from "./map-packs.js";
 import { LOOT_SPOTS, standAt } from "./loot-spots.js";
 import { createLootCuts } from "./loot-cuts.js";
 import { decodeBallistic } from "./ballistic-data.js";
@@ -392,11 +393,10 @@ export function createCampusRaidPoints(query) {
   return { playerStarts, gates, shafts, hall, lootPoints };
 }
 
-// The four files of the map, by address. A download started ahead of time (src/app/preload.js)
-// is picked up here; without one they are fetched now.
-const campusAsset = (name) =>
-  new URL(`${import.meta.env?.BASE_URL || "./"}campus/${name}`, document.baseURI).href;
-export const campusFiles = () => ["campus.glb", "map.json", "ballistic.bin", "nav.bin"].map(campusAsset);
+// The four files of the map, or of a pack cut out of it (map-packs.js), by address. A download started
+// ahead of time (src/app/preload.js) is picked up here; without one they are fetched now.
+export const campusFiles = (pack = "campus") => MAP_FILES.map((name) =>
+  new URL(`${import.meta.env?.BASE_URL || "./"}${MAP_PACKS[pack]}${name}`, document.baseURI).href);
 
 // nav.bin (scripts/bake-nav.mjs) is optional: without it the graph is built at boot.
 async function loadOptionalBuffer(url) {
@@ -589,9 +589,11 @@ export function addCampusOriginalSolids(mapConfig) {
   }
 }
 
-export async function createCampusLevel(context) {
+// pack: which set of files (map-packs.js). One that is not the whole campus says so in its map.json, with
+// a place to stand in it (`start`): it has no bunker, no insertions, nothing to search.
+export async function createCampusLevel(context, { pack = "campus" } = {}) {
   const started = performance.now();
-  const [glb, map, ballistic, nav] = campusFiles();
+  const [glb, map, ballistic, nav] = campusFiles(pack);
   const [gltf, mapText, ballisticData, navBuffer] = await Promise.all([
     loadBuffer(glb).then((buffer) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buffer, "")),
     loadBuffer(map).then((buffer) => new TextDecoder().decode(buffer)),
@@ -717,12 +719,35 @@ export async function createCampusLevel(context) {
         hallMeshes.push(object);
       } else if (!object.name.startsWith("playu") && !object.userData.station) surfaceMeshes.push(object);
     });
+  else
+    root.traverse((object) => {
+      if (object.isMesh && !object.userData.station && !object.name.startsWith("shade")) surfaceMeshes.push(object);
+    });
+  // Light that is not drawn: what a pack leaves out of the picture still stands in the way of the day.
+  root.traverse((object) => {
+    if (object.isMesh && object.name.startsWith("shade")) object.visible = false;
+  });
   const stationView = createStationView(stationParts, surfaceMeshes, context.scene);
+  // The station's gates, shut for a match inside it (cullArena). In the level while it is set up, so the
+  // weather finds its material with the rest; campus-weather.js takes it out again before the light is baked.
+  const shutters = stationShutters();
+  root.add(shutters);
+  geometries.add(shutters.geometry);
+  materials.add(shutters.material);
+  let stationSealed = null;
+  function sealStation(on) {
+    if (on === stationSealed) return false;
+    stationSealed = on;
+    if (on) root.add(shutters);
+    else root.remove(shutters);
+    stationView.seal(on);
+    return true;
+  }
   stats.hallMeshes = hallMeshes.length;
   stats.bunkerFinishes = finishBunker(root, textures, hallFrame, hallAcross);
   const cutMeshes = [];
   root.traverse((object) => { if (object.isMesh) cutMeshes.push(object); });
-  const lootCuts = createLootCuts(cutMeshes, LOOT_SPOTS);
+  const lootCuts = createLootCuts(cutMeshes, mapConfig.pack ? [] : LOOT_SPOTS);
   // The hall without power (a hunt after the Boss's first death, src/raid/raid.js): its probe, its
   // walls' share of it and its lamps go down to `power`, reddening as they die. The lamps'
   // materials are shared with the surface, so this holds only while the camera is down there.
@@ -766,14 +791,16 @@ export async function createCampusLevel(context) {
   //              batches that close the shafts in are drawn (`shaftCover`): the corridors behind
   //              the west doors are roofed by the terrace above them, which is a surface batch.
   //   "hall"     the arena is on the surface: the hall is never on screen
+  //   "station"  the arena is the research station, its gates shut: nor is anything but what its windows show
   // null: a match that opens the gates, where the camera's position decides (below).
   let sealed = null,
     shaftCover = null, // Set of surface meshes, while sealed === "surface"
     surfaceSet = 2; // which surface batches are switched on: 0 none, 1 shaftCover, 2 all
-  // arena: { cull: "surface" | "hall", shafts?: [{ minX, maxX, minZ, maxZ }] } or null.
+  // arena: { cull: "surface" | "hall" | "station", shafts?: [{ minX, maxX, minZ, maxZ }] } or null.
   // shafts: where the arena reaches outside the hall's shell, as boxes on the map.
   function cullArena(arena) {
-    sealed = arena?.cull === "surface" || arena?.cull === "hall" ? arena.cull : null;
+    sealed = arena?.cull === "surface" ? "surface" : arena?.cull ? "hall" : null;
+    if (sealStation(Boolean(mapConfig.pack) || arena?.cull === "station")) context.ground?.relight?.();
     shaftCover = null;
     surfaceSet = -1; // whatever comes next is applied afresh
     if (sealed !== "surface") return;
@@ -791,7 +818,7 @@ export async function createCampusLevel(context) {
     stats.shaftCover = shaftCover.size;
   }
   function updateVisibility(camera, showAll = false) {
-    if (!hallFrame) return;
+    if (!hallFrame) return stationView.update(camera, { all: showAll });
     const p = camera.position;
     const dx = p.x - hallFrame.centre[0],
       dz = p.z - hallFrame.centre[1];
@@ -829,7 +856,7 @@ export async function createCampusLevel(context) {
 
   const choose = (x, z, maxY = 1, search = 3) =>
     query.findSupport(x, z, maxY, 0.38, search);
-  const playerPos = choose(-88, -14, 1, 5) || choose(-98, -48, 1, 3);
+  const playerPos = mapConfig.pack ? new Vector3(...mapConfig.start) : choose(-88, -14, 1, 5) || choose(-98, -48, 1, 3);
   if (!playerPos) throw new Error("Campus arena has no supported player spawn");
   const enemySpawns = [];
   const groundCandidates = [
@@ -905,9 +932,10 @@ export async function createCampusLevel(context) {
     const pos = choose(x, z, 1, 2);
     if (pos) coverPoints.push(pos);
   }
-  const groundField = createCampusGroundField(query, worldBounds);
+  const groundField = mapConfig.pack ? [] : createCampusGroundField(query, worldBounds);
   enemySpawns.push(...groundField);
-  const { playerStarts, gates, shafts, hall, lootPoints } = createCampusRaidPoints(query);
+  const { playerStarts, gates, shafts, hall, lootPoints } = mapConfig.pack
+    ? { playerStarts: [], gates: [], shafts: [], hall: [], lootPoints: [] } : createCampusRaidPoints(query);
   // Each carries the opening behind it, for whoever mounts it (src/raid/stash-models.js).
   const supplyPoints = lootPoints;
   for (const point of supplyPoints) point.cut = lootCuts.get(point.id);
@@ -920,6 +948,9 @@ export async function createCampusLevel(context) {
   console.info("[campus] level", stats);
   return {
     root,
+    pack,
+    get stationSealed() { return Boolean(stationSealed); },
+    sealStation,
     // 0..1: how much of its light the bunker hall has. 1 is as built.
     setHallPower(level) { power = Math.max(0.001, Math.min(1, level)); },
     mapConfig,
@@ -973,7 +1004,8 @@ export async function createCampusLevel(context) {
     visibility,
     hallFloor: hallFrame ? HALL.floor : null,
     updateVisibility,
-    gloomAt, // 0..1, how much of the daylight a place has lost for want of windows
+    // 0..1, how much of the daylight a place has lost for want of windows
+    gloomAt: (x, y, z) => (stationSealed && stationRoomAt(x, y, z) ? 1 : gloomAt(x, y, z)),
     cullArena,
     update() {},
     dispose() {

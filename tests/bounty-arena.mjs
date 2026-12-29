@@ -37,15 +37,20 @@ export async function arena(points = [], seed = 53, campusBodies = false) {
   return context;
 }
 
-export async function campus(seed) {
+// folder: which set of the map's files (src/world/map-packs.js). A pack has no insertions, gates or loot.
+export async function campus(seed, folder = 'campus/') {
   const context = await arena([], seed);
-  const asset = name => readFileSync(new URL('../public/campus/' + name, import.meta.url));
+  const asset = name => readFileSync(new URL('../public/' + folder + name, import.meta.url));
   const text = asset('map.json').toString();
   const map = JSON.parse(text), nav = asset('nav.bin');
   attachBakedNav(map, text, nav.buffer.slice(nav.byteOffset, nav.byteOffset + nav.byteLength));
   addCampusOriginalSolids(map);
   context.physics = createCampusPhysics(context, map, await decodeBallistic(asset('ballistic.bin')));
   context.physics.build();
+  if (map.pack) {
+    context.level = { enemySpawns: [], coverPoints: [], supplyPoints: [], boundary: map.boundary, playerStarts: [], gates: [], shafts: [], hall: [], gloomAt };
+    return context;
+  }
   const floors = createCampusFloorQuery(map, map.bounds);
   const { playerStarts, lootPoints, gates, shafts, hall } = createCampusRaidPoints(floors);
   context.level = { enemySpawns: createCampusGroundField(floors, map.bounds), coverPoints: [],

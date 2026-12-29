@@ -1,4 +1,4 @@
-// 3v3 对抗 on the real map, six bots: both arenas open, the squads are put down at opposite ends,
+// 3v3 对抗 on the real map, six bots: every arena opens, the squads are put down at opposite ends,
 // a squad kills its way up the weapon ladder to the last gun, the dead are put back, nobody leaves
 // the arena, and the world is whole again afterwards. (tests/skirmish-rules.test.mjs has the rules on their own.)
 import test from "node:test";
@@ -9,11 +9,13 @@ import { insideRing, openArena } from "../src/raid/skirmish-arena.js";
 import { createRandom } from "../src/core/random.js";
 import { behindGates } from "../src/match/gates.js";
 import { HALL, hallFrame } from "../src/world/bunker-rooms.js";
+import { STATION_FLOOR } from "../src/world/station-rooms.js";
+import { Vector3 } from "../src/vendor/three-r180.js";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-test("both arenas open on the map: two ends far apart, joined on foot, and the world closes around them", async () => {
-  for (const id of ["bunker", "tower"]) {
+test("the arenas open on the map: two ends far apart, joined on foot, and the world closes around them", async () => {
+  for (const id of ["bunker", "tower", "station"]) {
     const { context, arena } = await skirmishWorld(3, id);
     const { physics, level } = context, nav = physics.nav;
     const [a, b] = arena.spawns;
@@ -28,6 +30,18 @@ test("both arenas open on the map: two ends far apart, joined on foot, and the w
       assert.ok(Math.min(...ends) < HALL.s[0] + 24 && Math.max(...ends) > HALL.s[1] - 24, `bunker: the squads start at the hall's two ends (${ends.map((s) => s.toFixed(0))})`);
       assert.ok(arena.spawns.every((spawn) => Math.abs(spawn.pos.y - HALL.floor) < 0.3 && behindGates(level.gates, spawn.pos)), "bunker: on the hall floor, behind the gates");
       assert.ok(arena.fence === null && arena.cull === "surface" && arena.shafts.length === level.gates.length);
+    } else if (id === "station") {
+      assert.ok(arena.dark && arena.fence === null && arena.cull === "station");
+      assert.ok(arena.spawns.length === 3 && arena.spawns.every((spawn) => Math.abs(spawn.pos.y - STATION_FLOOR) < 0.3), "station: an end of each arm");
+      // the three gates are shut for the match, and stand open again after it
+      for (const { a, b, inside } of arena.shut) {
+        const mid = { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2 }, way = new Vector3(mid.x - inside[0], 0, mid.z - inside[1]).normalize();
+        const from = new Vector3(mid.x, 1.6, mid.z).addScaledVector(way, -0.8);
+        assert.ok(physics.raycast(from, way, 6)?.dist < 1, "station: the shutter stops a shot");
+        closeArena(physics);
+        assert.ok(!(physics.raycast(from, way, 1.6)?.dist < 1.6), "station: the gate stands open without it");
+        openArena("station", { physics, gates: level.gates, rng: createRandom(3) });
+      }
     } else {
       assert.ok(arena.fence.length >= 4 && arena.cull === "hall");
       const xs = arena.ring.map((corner) => corner.x), zs = arena.ring.map((corner) => corner.z);
@@ -64,9 +78,9 @@ test("both arenas open on the map: two ends far apart, joined on foot, and the w
   }
 });
 
-test("six bots play whole matches in both arenas: a squad climbs the ladder to the last gun, the dead come back, nobody leaves, nobody stands idle", { timeout: 600_000 }, async () => {
+test("six bots play whole matches in every arena: a squad climbs the ladder to the last gun, the dead come back, nobody leaves, nobody stands idle", { timeout: 600_000 }, async () => {
   const last = SKIRMISH.ladder.length - 1;
-  for (const id of ["bunker", "tower"]) {
+  for (const id of ["bunker", "tower", "station"]) {
     const wins = { alpha: 0, hounds: 0 }, times = [];
     let outside = 0, strayed = 0, idle = 0, away = 0, back = 0;
     for (const seed of [1, 2, 3]) {

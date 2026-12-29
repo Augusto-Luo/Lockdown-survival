@@ -43,8 +43,8 @@ function match(settings = {}, { mirror = false, rng = () => 0, ends = [0, 50] } 
   return { roster, rules, events, run, live, kills, of };
 }
 
-test("the ladder is every skirmish gun once, weakest tier first, and every rung is a gun the bots can fire", () => {
-  assert.deepEqual([...SKIRMISH.ladder].sort(), ARSENAL.filter(def => !def.hound).map((def) => def.id).sort());
+test("the ladder is every gun of the game once, weakest tier first, and every rung is a gun the bots can fire", () => {
+  assert.deepEqual([...SKIRMISH.ladder].sort(), ARSENAL.map((def) => def.id).sort());
   const tiers = SKIRMISH.ladder.map((id) => ITEMS[id].tier);
   assert.deepEqual(tiers, [...tiers].sort((a, b) => a - b), "tiers never go down along the ladder");
   assert.equal(ITEMS[SKIRMISH.ladder[LAST]].tier, Math.max(...tiers));
@@ -85,7 +85,7 @@ test("a kill puts the whole squad on the next gun, with a grenade drawn for the 
   assert.deepEqual([dead.id, dead.team, dead.cause, dead.headshot, dead.seconds], ["hounds-1", "hounds", "player", true, SKIRMISH.respawnSeconds]);
   const [up] = of("ladder:up");
   assert.deepEqual([up.team, up.level, up.weapon, up.gift, up.broadcast], ["alpha", 1, SKIRMISH.ladder[1], SKIRMISH.gifts[0], true]);
-  assert.match(up.text, /2\/8/);
+  assert.match(up.text, /2\/10/);
   assert.equal(rules.levelOf("alpha"), 1);
   assert.equal(rules.weaponOf("alpha"), SKIRMISH.ladder[1]);
   assert.equal(rules.levelOf("hounds"), 0, "the ladder is a squad's own");
@@ -286,23 +286,23 @@ test("settings become a config: the mode, the arena, kills a rung; a bounty room
 test("what the HUD, the lobby and the end screens say about a skirmish", () => {
   const { roster, rules, live, kills } = match();
   const name = (index) => ITEMS[SKIRMISH.ladder[index]].name;
-  assert.match(skirmishScore(rules, "alpha").kicker, /共 8 把/);
+  assert.match(skirmishScore(rules, "alpha").kicker, /共 10 把/);
   assert.deepEqual(skirmishScore(rules, "hounds").teams.map((team) => [team.id, team.wins, team.own, team.of, team.progress, team.gun]),
-    [["alpha", 1, false, 8, 0, name(0)], ["hounds", 1, true, 8, 0, name(0)]]);
+    [["alpha", 1, false, 10, 0, name(0)], ["hounds", 1, true, 10, 0, name(0)]]);
   assert.equal(skirmishRows(rules, roster, "alpha")[0].tone, "free");
   assert.match(skirmishGoal(rules, roster, "alpha"), /^预备/);
   live();
   kills("alpha", 2);
   kills("hounds");
-  assert.deepEqual(ladderOf(rules, "alpha"), { level: 2, step: 3, of: 8, kills: 0, need: 1, gun: ladderDef(2), next: ladderDef(3), progress: 2 / 8 });
+  assert.deepEqual(ladderOf(rules, "alpha"), { level: 2, step: 3, of: 10, kills: 0, need: 1, gun: ladderDef(2), next: ladderDef(3), progress: 2 / 10 });
   assert.equal(scoreText(rules), "苍狼 3 : 2 猎犬".replace("苍狼", rules.config.teams[0].name).replace("猎犬", rules.config.teams[1].name));
   const rows = skirmishRows(rules, roster, "alpha");
   assert.deepEqual(rows.map((row) => [row.id, row.tone]), [["round", ""], ["ours", "own"], ["theirs", "hot"]]);
-  assert.equal(rows[1].text, `${name(2)} · 3/8`);
-  assert.equal(rows[2].text, `${name(1)} · 2/8`);
+  assert.equal(rows[1].text, `${name(2)} · 3/10`);
+  assert.equal(rows[2].text, `${name(1)} · 2/10`);
   assert.equal(skirmishGoal(rules, roster, "alpha"), `再击杀 1 人 · 全队换装 ${name(3)}`);
   assert.equal(skirmishGoal(rules, roster, "alpha", { dead: true, respawn: 3.2 }), "你已阵亡 · 4 秒后重新部署");
-  assert.match(skirmishStatus(rules, roster, "9:12"), /武器升级 · .+ 3\/8 · .+ 2\/8 · 剩余 9:12/);
+  assert.match(skirmishStatus(rules, roster, "9:12"), /武器升级 · .+ 3\/10 · .+ 2\/10 · 剩余 9:12/);
   assert.deepEqual(ladderChips(rules, "alpha").map((chip) => chip.tone), ["pos", "neg"]);
   kills("alpha", LAST - 2);
   assert.equal(skirmishGoal(rules, roster, "alpha"), `最后一把 · 用 ${name(LAST)} 再击杀 1 人获胜`);
@@ -311,7 +311,7 @@ test("what the HUD, the lobby and the end screens say about a skirmish", () => {
   const [won, report] = skirmishVerdict(rules.state.over, rules, "alpha");
   assert.equal(won, true);
   assert.match(report.line, new RegExp(name(LAST).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.match(report.code, /^ARMS RACE \/\/ 8 : 2 \/\/ 8 GUNS$/);
+  assert.match(report.code, /^ARMS RACE \/\/ 10 : 2 \/\/ 10 GUNS$/);
   const [lost, other] = skirmishVerdict(rules.state.over, rules, "hounds");
   assert.equal(lost, false);
   assert.ok(!other.draw);
@@ -321,12 +321,12 @@ test("what the HUD, the lobby and the end screens say about a skirmish", () => {
   const two = match({ killsPerLevel: 2 });
   two.live();
   two.kills("alpha");
-  assert.equal(skirmishRows(two.rules, two.roster, "alpha")[1].text, `${name(0)} · 1/8 · 本级 1/2`);
-  assert.equal(ladderOf(two.rules, "alpha").progress, 1 / 16);
+  assert.equal(skirmishRows(two.rules, two.roster, "alpha")[1].text, `${name(0)} · 1/10 · 本级 1/2`);
+  assert.equal(ladderOf(two.rules, "alpha").progress, 1 / 20);
 
   const brief = skirmishBrief({ arena: "tower", killsPerLevel: 2 });
-  assert.deepEqual([brief.mode, brief.arena, brief.kills, brief.total, brief.guns.length], ["skirmish", "tower", 2, 16, 8]);
+  assert.deepEqual([brief.mode, brief.arena, brief.kills, brief.total, brief.guns.length], ["skirmish", "tower", 2, 20, 10]);
   assert.equal(brief.timeline.length, 4);
-  assert.match(brief.intro.head, /ARMS RACE \| 8 GUNS/);
+  assert.match(brief.intro.head, /ARMS RACE \| 10 GUNS/);
   assert.equal(skirmishBrief({ killsPerLevel: 7 }).kills, SKIRMISH.killsPerLevel);
 });

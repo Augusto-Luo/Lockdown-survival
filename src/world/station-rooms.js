@@ -23,6 +23,8 @@ export const STATION_ROOMS = ARMS.flatMap(([name, degrees]) => [
 ]);
 const GATE = 18.4; // the plane of the gates; what stands before it is the yard's
 const MOUTH = 7.05; // from here out an arm is an arm, and before it the hub
+// The rooms with the gates shut: no stair gives way to anything.
+export const STATION_SHUT_ROOMS = STATION_ROOMS.map((room) => (room.kind === "stair" ? { ...room, open: 0.25 } : room));
 // Beyond the hub and above the stairs no opening faces the sky.
 export const STATION_WINDOWLESS = { at: AXIS, from: 8.4, above: STATION_FLOOR - 0.4 };
 
@@ -52,6 +54,20 @@ export function stationRoomAt(x, y, z, slack = 0) {
 export function stationZoneAt(x, y, z) {
   const place = stationRoomAt(x, y, z);
   return place && !(place.kind === "stair" && place.u > GATE) ? place.zone : null;
+}
+
+// The arms as frames of their own, and the three gates at the foot of their stairs: where a shutter stands
+// when a match is fought inside and nowhere else (3v3 对抗, src/raid/skirmish-arena.js). `a` / `b`: the
+// opening's two sides on the map, `inside` a place on the stair just behind it.
+export const STATION_ARMS = STATION_ROOMS.filter(({ kind }) => kind === "arm");
+export const STATION_GATES = ARMS.map(([name, degrees]) => {
+  const arm = frame(degrees);
+  return { id: `${name}-gate`, a: fromFrame(arm, GATE, -1.72), b: fromFrame(arm, GATE, 1.72), minY: 0.2, maxY: 3.25, inside: fromFrame(arm, GATE - 1.4, 0) };
+});
+// Inside with the gates shut: every room, and the stairs down to the shutters.
+export function withinStation(x, y, z, slack = 0) {
+  const place = stationRoomAt(x, y, z, slack);
+  return Boolean(place) && !(place.kind === "stair" && place.u > GATE - 0.2);
 }
 
 // How far the light of day is gone where an eye is, 0..1: all of it in the station, coming on up a stair.

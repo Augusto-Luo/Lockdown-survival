@@ -966,7 +966,13 @@
 /* the name over its code, each on one line */
 .lb-seg-text button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 12px 12px 11px; }
 .lb-seg-text b { font: 700 16px/1.1 var(--ax-cjk); letter-spacing: 0.06em; white-space: nowrap; }
-.lb-seg-text span { font: 400 10px/1.2 var(--ax-mono); letter-spacing: 0.08em; white-space: nowrap; }
+.lb-seg-text span { font: 400 10px/1.2 var(--ax-mono); letter-spacing: 0.08em; }
+/* equal shares whatever the names, the small line on two if it must; three to a row are the arenas */
+.lb-seg-text { grid-auto-columns: minmax(0, 1fr); }
+.lb-seg-text button { text-align: left; }
+.lb-seg-text:has(> :nth-child(3)) button { justify-content: flex-start; padding-inline: 9px; }
+.lb-seg-text:has(> :nth-child(3)) b { font-size: 15px; letter-spacing: 0; }
+.lb-seg-text:has(> :nth-child(3)) span { letter-spacing: 0.04em; }
 
 /* The next click acquires the view, never fires. */
 .capture-hint:not([hidden]) {

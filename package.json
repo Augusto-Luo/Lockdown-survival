@@ -15,6 +15,7 @@
     "map:full": "node scripts/map-chain.mjs full",
     "bake:nav": "node scripts/bake-nav.mjs",
     "diet:map": "node scripts/diet-map.mjs",
+    "cut:map": "node scripts/cut-map.mjs",
     "verify:archive": "node scripts/verify-archive.mjs",
     "verify:refactor": "node scripts/verify-refactor.mjs",
     "test": "node --test tests/*.test.mjs",

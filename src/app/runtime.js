@@ -32,6 +32,7 @@ import { hold, holdInTurn, onProgress, progressOf } from "./preload.js";
 import { campusFiles, createCampusLevel } from "../world/campus-level.js";
 import { createCampusPhysics } from "../world/campus-physics.js";
 import { createCampusWeather } from "../world/campus-weather.js";
+import { packFor, packHolds } from "../world/map-packs.js";
 import { SHOWCASE_MODULES } from "./showcases.js";
 import { showFatalError } from "./diagnostics.js";
 import { leaveBoot, setBootProgress } from "./boot-screen.js";
@@ -107,54 +108,78 @@ async function startGame() {
   // the player, weapons, enemies, the HUD and the match itself. Built once, the first time a match
   // deploys (src/raid/front.js). The lobby may already have loaded the suits and guns.
   // report(label, 0..1) is awaited between the pieces, so whoever shows it can draw a frame.
+  // settings: the match's. They say how much of the map it needs (src/world/map-packs.js); the rest is
+  // not fetched until a match is played there.
   let front = null,
     world = null;
-  function loadWorld(report = () => {}) {
-    world ||= buildWorld(report).catch((error) => {
+  async function loadWorld(report = () => {}, settings = null) {
+    const pack = packFor(settings);
+    world ||= buildWorld(report, pack).catch((error) => {
       world = null; // the next deployment tries again
       throw error;
     });
-    return world;
+    const flow = await world;
+    if (!packHolds(context.level.pack, pack)) await changeMap(report, pack);
+    return flow;
   }
-  async function buildWorld(report) {
-    const ui = document.getElementById("ui"),
-      before = new Set(ui.children);
-    // The network first. The gun is the one the weapon system starts with (context.loadout).
-    const gun = ARSENAL.find((entry) => entry.id === context.loadout?.primary) || ARSENAL[0];
-    const files = campusFiles();
-    if (!hasWeaponSource(gun)) files.push(weaponUrl(gun));
-    const stop = onProgress(() => report("接收战区数据", 0.45 * progressOf(files)));
+  // The map's files, and whatever else `more` lists, with the download on the screen as its first `share`.
+  async function fetchMap(report, pack, share, more = []) {
+    const files = [...campusFiles(pack), ...more];
+    const stop = onProgress(() => report("接收战区数据", share * progressOf(files)));
     try {
-      await report("接收战区数据", 0.45 * progressOf(files));
+      await report("接收战区数据", share * progressOf(files));
       // nav.bin is optional and a gun has a stand-in: the level reports what it cannot do without
       await Promise.all([preloadSquadBodies(), Promise.allSettled(files.map((url) => hold(url)))]);
     } finally {
       stop();
     }
+  }
+  const physicsOf = (level) => createCampusPhysics(context, { ...level.mapConfig, bounds: level.arenaBounds }, level.ballisticData);
+  async function raiseWeather() {
+    await initializeSystem("ground", "ground", () => createCampusWeather(context), !0);
+    if (!context.ground.stub) context.dusk = createDusk(context);
+    context.physics.build();
+  }
+  // Another map under the same match system. The level and the physics are held on to by whoever was made
+  // with them (the match, the enemies' senses), so the two objects stay and take on what is in the new ones;
+  // everybody asks the context for the weather and the hour. Up to where the old map is taken down
+  // nothing has been touched: files that do not arrive leave the page as it was.
+  async function changeMap(report, pack) {
+    const become = (one, other) => {
+      for (const key of Object.keys(one)) delete one[key];
+      Object.defineProperties(one, Object.getOwnPropertyDescriptors(other));
+    };
+    await fetchMap(report, pack, 0.6);
+    await report("展开战区", 0.62);
+    const level = await createCampusLevel(context, { pack });
+    context.dusk?.dispose();
+    context.ground.dispose?.();
+    context.dusk = null;
+    context.ground = FALLBACKS.ground();
+    context.level.dispose();
+    become(context.level, level);
+    become(context.physics, physicsOf(context.level));
+    await report("预热雨景与物理", 0.8);
+    await raiseWeather();
+    await report("等待首帧画面", 0.94);
+    await context.render.onLevelReady();
+    await report("战区就绪", 1);
+  }
+  async function buildWorld(report, pack) {
+    const ui = document.getElementById("ui"),
+      before = new Set(ui.children);
+    // The network first. The gun is the one the weapon system starts with (context.loadout).
+    const gun = ARSENAL.find((entry) => entry.id === context.loadout?.primary) || ARSENAL[0];
+    await fetchMap(report, pack, 0.45, hasWeaponSource(gun) ? [] : [weaponUrl(gun)]);
     await report("展开战区", 0.46);
     if (!context.level) {
-      await initializeSystem("level", "level", () => createCampusLevel(context), !0);
-      context.physics = createCampusPhysics(
-        context,
-        { ...context.level.mapConfig, bounds: context.level.arenaBounds },
-        context.level.ballisticData,
-      );
+      await initializeSystem("level", "level", () => createCampusLevel(context, { pack }), !0);
+      context.physics = physicsOf(context.level);
       context.backdrop = FALLBACKS.backdrop();
     }
     await report("预热雨景与物理", 0.68);
     if (!context.ground) {
-      await initializeSystem("ground", "ground", () => createCampusWeather(context), !0);
-      if (context.ground.stub) {
-        let h = createMesh(
-          new PlaneGeometry(400, 400).rotateX(-Math.PI / 2),
-          context.mats.get("asphalt"),
-          {
-            cast: !1,
-          },
-        );
-        context.scene.add(h);
-      } else context.dusk = createDusk(context);
-      context.physics.build();
+      await raiseWeather();
     }
     await report("装填曳光与烟雾", 0.76);
     await initializeSystem("fx", "fx", () => createEffects(context));
@@ -293,7 +318,7 @@ async function startGame() {
     context.game = front;
     // A run that starts in a match (?autostart=1, ?shot=1, the benchmark) needs the world now.
     if (params.shot || params.autostart)
-      await loadWorld((label, fraction) => setBootProgress(label, 0.72 + 0.26 * fraction));
+      await loadWorld((label, fraction) => setBootProgress(label, 0.72 + 0.26 * fraction), front.soloSettings());
   }
   if (showcaseName) {
     await setBootProgress("等待首帧画面", 0.92);

@@ -13,8 +13,8 @@ import { insertSquad } from "../src/enemies/hunt-deployment.js";
 export { closeArena };
 
 // A context with the map loaded and `arena` opened in it.
-export async function skirmishWorld(seed, arenaId) {
-  const context = await campus(seed);
+export async function skirmishWorld(seed, arenaId, folder) {
+  const context = await campus(seed, folder);
   context.camera = null;
   const arena = openArena(arenaId, { physics: context.physics, gates: context.level.gates, rng: createRandom(seed) });
   return { context, arena };

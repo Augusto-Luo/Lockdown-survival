@@ -97,6 +97,7 @@ const steps = box
     ["fold", () => blender("fold", styled, [tool("fold.py")])],
     ["export", () => blender("export", folded, [tool("export_runtime.py")])],
     ...after,
+    ["cut", () => node("cut", "cut-map.mjs")], // the station's own set of files, out of the finished map
     ["check", async () => { if (!folder) for (const script of ["check-source.mjs", "verify-archive.mjs", "verify-map.mjs"]) await node(script, script); }],
   ];
 const first = from ? steps.findIndex(([name]) => name === from) : 0;

@@ -1,0 +1,15 @@
+{
+  "pack": "station",
+  "cutFrom": {
+    "campus.glb": "fbd128f0ec38ed1be92316184a518213fd0afc09244e2aeffe9c7ed07cda547f",
+    "map.json": "ffc4a45c3425b3998e5db0737755a0d6a90bf1fada4f961167b49add61856b5a",
+    "ballistic.bin": "6e12a9dbae7814a79152671d4c432237ea2df3ffbb2259bdd4deda866591144e",
+    "nav.bin": "e596ebe81d9843d567b331250b9d58867d5e337a26b27886e0df529142bafa14"
+  },
+  "files": {
+    "campus.glb": "5b14bd5b91f2baf335d6735f6dec13440b6cfdf4a917ac300a166d2d9c7d5f69",
+    "map.json": "e3acc644bb80f3f20de436a4b3a4ab019b07b81a10c31f0548520403e82f2467",
+    "ballistic.bin": "07419b337fb460f31d62e3ea6b106f3cd2fd60521883aa3ec27585788780efd8",
+    "nav.bin": "8b2017abafe6f65e94031e0f0fb9108022d186c21e326fde411067f19f5c8fa9"
+  }
+}

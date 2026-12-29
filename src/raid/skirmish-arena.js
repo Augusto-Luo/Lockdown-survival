@@ -10,12 +10,15 @@
 //     contains(pos) true inside the arena: bots are never sent, routed or left anywhere else
 //     centre        a walkable spot in the middle
 //     spawns        [{ pos, yaw }, { pos, yaw }, ...] the two squads' starts first; the tower court
-//                   goes on with every other place of its floors somebody can come back at
+//                   and the station go on with every other place somebody can come back at
 //     points        walkable spots the bots sweep when they have lost the other squad
 //     box           where a spectator's free camera may be
+//     shut          openings closed for the match: [{ a, b, minY, maxY }] (the station's gates; the
+//                   bunker's own are shut by the match's props, src/raid/bounty-props.js)
 //   }
 import { Vector3 } from "../vendor/three-r180.js";
 import { HALL, hallFrame, hallPoint } from "../world/bunker-rooms.js";
+import { STATION_ARMS, STATION_FLOOR, STATION_GATES, fromFrame, stationRoomAt, toFrame, withinStation } from "../world/station-rooms.js";
 import { behindGates } from "../match/gates.js";
 import { SKIRMISH, arenaDef } from "../match/skirmish-config.js";
 import { isSafeGroundPoint, placeSquad } from "./spawning.js";
@@ -288,16 +291,78 @@ function towerArena(def, physics, gates, rng) {
   };
 }
 
+// The research station: all of its inside, down to the shutters at the foot of the three stairs. Each
+// squad starts at the far end of an arm, the pair drawn from the match's stream, and the third arm's
+// end is one more place to come back at.
+function stationArena(def, physics, rng) {
+  const tune = SKIRMISH.spawn, nav = physics.nav;
+  const contains = (pos) => withinStation(pos.x, pos.y + 0.3, pos.z, 0.15);
+  nav.setFence(contains);
+  const floor = mainComponent(nav.nodes.filter((node) => !node.out && Math.abs(node.y - STATION_FLOOR) < 0.3));
+  if (!floor.length) throw new Error("skirmish: the station has no walkable floor");
+  const [axis] = STATION_ARMS.map(({ at }) => ({ x: at[0], z: at[1] }));
+  const centre = vec(floor.reduce((best, node) => (flat(node, axis) < flat(best, axis) ? node : best)));
+  const ends = STATION_ARMS.map((arm) => {
+    const far = (node) => arm.x[1] - toFrame(arm, node.x, node.z)[0];
+    const own = floor.filter((node) => stationRoomAt(node.x, node.y + 0.3, node.z)?.room === arm && far(node) > 1.5 && far(node) < tune.band);
+    const [site] = candidates(physics, own, (node) => far(node) + Math.abs(toFrame(arm, node.x, node.z)[1]) * 0.35, { anchor: centre, limit: 1 });
+    if (!site) throw new Error(`skirmish: no room for a squad at the end of the station's ${arm.zone} arm`);
+    return site.pos;
+  });
+  // one arm's end each, and the one that is left
+  const first = Math.min(2, Math.floor(rng() * 3)), second = (first + 1 + Math.min(1, Math.floor(rng() * 2))) % 3;
+  const order = [first, second, 3 - first - second].map((index) => ends[index]);
+  // Where the bots look for the other squad: the hub, then up and down every arm on either side of its stair.
+  const points = [centre.clone()];
+  for (const u of [34, 14, 24]) for (const arm of STATION_ARMS) {
+    const [x, z] = fromFrame(arm, u, u === 14 ? 3.8 : u === 24 ? -3.6 : 0);
+    const spot = nav.nearestPoint(new Vector3(x, STATION_FLOOR, z), 5);
+    if (spot && contains(spot) && nav.canReach(centre, spot) && points.every((other) => other.distanceTo(spot) > 5)) points.push(spot);
+  }
+  const ring = [];
+  for (const arm of [...STATION_ARMS].sort((a, b) => Math.atan2(a.along[1], a.along[0]) - Math.atan2(b.along[1], b.along[0])))
+    for (const [u, v] of [[8.6, arm.z[0]], [arm.x[1], arm.z[0]], [arm.x[1], arm.z[1]], [8.6, arm.z[1]]]) {
+      const [x, z] = fromFrame(arm, u, v);
+      ring.push({ x, z });
+    }
+  const xs = ring.map((corner) => corner.x), zs = ring.map((corner) => corner.z);
+  return {
+    // nothing of the outside is ever on screen but what the hub's three windows show
+    ...def, ring, fence: null, cull: "station", contains, centre, shut: STATION_GATES,
+    spawns: order.map((pos, index) => ({ pos, yaw: outlook(physics, pos, index ? order[0] : order[1]) })),
+    points,
+    box: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), minY: STATION_FLOOR + 0.4, maxY: STATION_FLOOR + 4 },
+  };
+}
+
+// The openings an arena keeps shut, as walls for bodies, bullets and sight. A gate can stand at any angle
+// on the map, so it is a row of small upright boxes.
+const shutters = new WeakMap(); // physics -> its boxes
+function shut(physics, openings = []) {
+  const boxes = [], half = 0.09;
+  for (const { a, b, minY, maxY } of openings) {
+    const parts = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.3);
+    for (let i = 0; i < parts; i++) {
+      const [x0, z0, x1, z1] = [i, i + 1].flatMap((n) => [a[0] + (b[0] - a[0]) * n / parts, a[1] + (b[1] - a[1]) * n / parts]);
+      boxes.push(physics.addBox([Math.min(x0, x1) - half, minY - 0.4, Math.min(z0, z1) - half], [Math.max(x0, x1) + half, maxY + 0.2, Math.max(z0, z1) + half],
+        { ballistic: true, surface: "metal", tag: "shutter" }));
+    }
+  }
+  if (boxes.length) shutters.set(physics, boxes);
+}
+
 // Reads the arena off the level and closes the world around it: the nav mesh stops at its limit,
 // and a fenced arena also stops every moving body there (src/world/campus-physics.js setFence).
 // Deterministic: every page of a networked match builds the same arena. `rng` is the match's own
-// stream (the tower court draws each squad's floor and start from it).
+// stream (the tower court draws each squad's floor and start from it, the station each squad's arm).
 export function openArena(id, { physics, gates = [], rng = Math.random }) {
   const def = arenaDef(id);
   physics.nav.build?.();
   try {
-    const arena = def.id === "tower" ? towerArena(def, physics, gates, rng) : bunkerArena(def, physics, gates);
+    const arena = def.id === "tower" ? towerArena(def, physics, gates, rng)
+      : def.id === "station" ? stationArena(def, physics, rng) : bunkerArena(def, physics, gates);
     physics.setFence?.(arena.fence);
+    shut(physics, arena.shut);
     return arena;
   } catch (error) {
     closeArena(physics);
@@ -309,14 +374,18 @@ export function openArena(id, { physics, gates = [], rng = Math.random }) {
 export function closeArena(physics) {
   physics?.nav?.setFence?.(null);
   physics?.setFence?.(null);
+  for (const box of shutters.get(physics) || []) physics.removeBox(box);
+  shutters.delete(physics);
 }
 
 // What the rules, the bots and the link are built from in a skirmish. The lair is only the name
 // of the arena's middle; there are no strongholds and no ways out.
 export function skirmishSites(arena, { gates = [], shafts = [] } = {}) {
+  // (a page that has loaded the station and nothing else does not know where the bunker's gates are)
+  const bunker = arena.pack ? { gates: [], shafts: [] } : { gates, shafts };
   return {
     lair: { pos: arena.centre.clone(), label: arena.name },
-    elites: [], extractions: [], echoes: [], gates, shafts, arena,
+    elites: [], extractions: [], echoes: [], ...bunker, arena,
     teams: null,
   };
 }

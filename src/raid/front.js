@@ -251,7 +251,7 @@ function createFront(context, { loadWorld }) {
   // The first world load can reuse the gun geometry shown in the lobby.
   async function world(setup, report) {
     context.loadout = { primary: kitDef(setup?.local?.kit || inventory.state.loadout.kit, setup?.own, setup?.settings?.mode === "skirmish").primary };
-    return loadWorld(report);
+    return loadWorld(report, setup?.settings);
   }
 
   // A deployment from the room runs under the deployment sequence: the world is built (the first
@@ -354,6 +354,7 @@ function createFront(context, { loadWorld }) {
       record: { ...inventory.state.record },
       room: session.room ? { phase: session.room.phase, match: session.room.match, me: session.me, humans: session.room.order.length } : null,
     }),
+    soloSettings: () => soloSetup().settings, // what a run that starts in a match is played on
     // The world is there: from here on the match controller is the game.
     attach(flow) {
       match = flow;

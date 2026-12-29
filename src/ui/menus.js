@@ -61,7 +61,7 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>左右探头</dt><dd>按住 <kbd>Q</kbd> / <kbd>E</kbd></dd></div>
     <div><dt>互动 / 搜索</dt><dd>靠近后按 <kbd>F</kbd>，键帽下有横线的要按住</dd></div>
     <div><dt>施救</dt><dd>靠近倒地的队友，按住 <kbd>F</kbd></dd></div>
-    <div><dt>手电</dt><dd><kbd>L</kbd>（仅赏金撤离）</dd></div>
+    <div><dt>手电</dt><dd><kbd>L</kbd>（赏金撤离，以及 3v3 对抗的研究站）</dd></div>
     <div><dt>投掷物</dt><dd><kbd>G</kbd> 投出，<kbd>Z</kbd> 切换闪光弹 / 破片手雷</dd></div>
     <div><dt>地图</dt><dd><kbd>M</kbd></dd></div>
     <div><dt>背包</dt><dd><kbd>TAB</kbd></dd></div>

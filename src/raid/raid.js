@@ -570,7 +570,7 @@ function createRaidFlow(context, front) {
     bots.begin({ roster, rules, teams, sites, rng, config, net });
     props.begin(sites, { team: OWN, physics: context.physics, roomSun: context.ground?.roomSun, terminals: !skirmish });
     signs.begin(skirmish ? null : { team: OWN, rules, roster, sites, config });
-    torches.begin(!skirmish);
+    torches.begin(!skirmish || raid.arena.dark); // (of the arenas only the station is dark)
     fixed = skirmish ? [] : fixedTargets();
     raid.power = 1;
     const ours = teams.find((team) => team.id === OWN);
@@ -848,7 +848,7 @@ function createRaidFlow(context, front) {
       const mates = squad().map((mate) => mate.name).join("和");
       if (raid.arena) {
         const { freezeSeconds, killsPerLevel, ladder } = raid.config.skirmish;
-        hud.radio(`已进入${raid.arena.name}。${mates ? mates + "和你同队。" : ""}${freezeSeconds} 秒预备后开战：小队每击杀 ${killsPerLevel} 人，全队换下一把武器，共 ${ladder.length} 把，用最后一把完成击杀获胜`, 8);
+        hud.radio(`已进入${raid.arena.name}。${mates ? mates + "和你同队。" : ""}${raid.arena.dark ? "室内没有照明，按 L 开手电。" : ""}${freezeSeconds} 秒预备后开战：小队每击杀 ${killsPerLevel} 人，全队换下一把武器，共 ${ladder.length} 把，用最后一把完成击杀获胜`, 8);
       }
     };
     if (hold) {
@@ -1690,7 +1690,7 @@ function createRaidFlow(context, front) {
     if (!raid.arena && field.update(dt, { cores: rules.state.cores, eye: context.camera.position }) && raid.container) overlay.searchRefresh();
     props.update(dt, rules.state, view, { eye: context.camera.position });
     signs.update(dt);
-    if (input.pressed?.("torch") && player.alive && !raid.arena) torches.toggle();
+    if (input.pressed?.("torch") && player.alive) torches.toggle();
     torches.update(dt, { roster: raid.roster, held: player.alive, dark: Math.max(raid.night || 0, context.level?.visibility?.gloom || 0) });
     updatePower(dt);
     updateThrowing(dt);

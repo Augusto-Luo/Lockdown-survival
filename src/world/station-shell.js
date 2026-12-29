@@ -7,8 +7,8 @@
 //  - only what an eye can see is drawn. The station meets the outside at three windows and three gates,
 //    and nowhere else, so from inside only the batches behind one of those are drawn, and from outside
 //    its rooms are drawn only through them.
-import { Box3, BufferAttribute, BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Mesh, MeshBasicMaterial, Plane, Sphere, Vector3 } from "../vendor/three-r180.js";
-import { STATION_FLOOR, STATION_LEDGES, STATION_PORTALS, STATION_SHEETS, STATION_WINDOWLESS, behindMast, gloomAt, stationRoomAt, stationZoneAt, throughWell } from "./station-rooms.js";
+import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Float32BufferAttribute, Frustum, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Plane, Sphere, Vector3 } from "../vendor/three-r180.js";
+import { STATION_FLOOR, STATION_GATES, STATION_LEDGES, STATION_PORTALS, STATION_SHEETS, STATION_WINDOWLESS, behindMast, gloomAt, stationRoomAt, stationZoneAt, throughWell } from "./station-rooms.js";
 
 const NEAR = 1.2; // metres: this close to an opening everything beyond it may be in view
 const SEEN_IN = 70; // metres from which the unlit rooms are made out through a window
@@ -119,19 +119,74 @@ function sheets() {
   return mesh;
 }
 
+// The roller shutters that close the three gates for a match fought inside (3v3 对抗): corrugated slats
+// between two rails, with a band of the station's blue. One mesh, on nobody's list: it is in the level
+// or it is not (campus-level.js sealStation). Nothing about it is lit.
+const SLAT = 0.122, SLATS = [[0, 0], [0.018, 0.026], [0.086, 0.026], [0.104, 0]]; // one slat: metres up, metres out
+const PAINT = { slat: [0.3, 0.32, 0.35], band: [0.035, 0.055, 0.32], rail: [0.09, 0.095, 0.11], foot: [0.62, 0.63, 0.6] };
+export function stationShutters() {
+  const position = [], normal = [], color = [], index = [];
+  for (const { a, b, minY, maxY } of STATION_GATES) {
+    const width = Math.hypot(b[0] - a[0], b[1] - a[1]), ax = (b[0] - a[0]) / width, az = (b[1] - a[1]) / width;
+    // across the opening, up, and out of the station
+    const quad = (corners, [ny, no], paint) => {
+      const n = position.length / 3;
+      for (const [s, y, o] of corners) {
+        position.push(a[0] + ax * s + az * o, y, a[1] + az * s - ax * o);
+        normal.push(az * no, ny, -ax * no);
+        color.push(...paint);
+      }
+      index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    };
+    const strip = (s0, s1, y0, o0, y1, o1, paint) => {
+      const length = Math.hypot(y1 - y0, o1 - o0) || 1;
+      quad([[s0, y0, o0], [s1, y0, o0], [s1, y1, o1], [s0, y1, o1]], [-(o1 - o0) / length, (y1 - y0) / length], paint);
+    };
+    const count = Math.floor((maxY - minY - 0.16) / SLAT);
+    for (let i = 0; i < count; i++) {
+      const y = minY + 0.16 + i * SLAT, paint = i >= 11 && i < 15 ? PAINT.band : PAINT.slat;
+      for (const [k, [up, out]] of SLATS.entries()) {
+        const [next, far] = SLATS[k + 1] || [SLAT, 0];
+        strip(0, width, y + up, out, y + next, far, paint);
+      }
+    }
+    // the bar at the foot and the rails at the sides, boxes with their two faces
+    for (const [s0, s1, y0, y1, deep, paint] of [[0, width, minY - 0.05, minY + 0.16, 0.05, PAINT.foot], [-0.02, 0.1, minY, maxY, 0.075, PAINT.rail], [width - 0.1, width + 0.02, minY, maxY, 0.075, PAINT.rail]]) {
+      strip(s0, s1, y0, deep, y1, deep, paint);
+      strip(s0, s1, y0, -deep, y1, -deep, paint);
+      quad([[s0, y1, -deep], [s1, y1, -deep], [s1, y1, deep], [s0, y1, deep]], [1, 0], paint);
+    }
+  }
+  const geometry = new BufferGeometry();
+  for (const [name, values] of [["position", position], ["normal", normal], ["color", color]]) geometry.setAttribute(name, new Float32BufferAttribute(values, 3));
+  geometry.setIndex(index);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const material = new MeshStandardMaterial({ name: "station_shutter", vertexColors: true, roughness: 0.52, metalness: 0.4, side: DoubleSide });
+  material.userData.indoors = STATION_WINDOWLESS;
+  const mesh = new Mesh(geometry, material);
+  mesh.name = "station_shutters";
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+  mesh.userData = { station: "gates", campusBounds: geometry.boundingBox.clone() };
+  return mesh;
+}
+
 // Which of the map's batches can be on screen. `outside`: the surface batches; the station's own are `inside`.
 export function createStationView(inside, outside, scene) {
   const backing = sheets();
   scene.add(backing);
   const visibility = { station: null, sealed: false, gloom: 0 };
-  const portals = STATION_PORTALS.map(({ corners, out, through, foot = [] }) => {
+  const portals = STATION_PORTALS.map(({ id, corners, out, through, foot = [] }) => {
     const points = corners.map((c) => new Vector3(...c)), middle = points.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(4);
     const ball = new Sphere().setFromPoints([...points, ...foot.map((c) => new Vector3(...c))]);
-    return { corners: [...corners, ...foot], points, through, middle, out: new Vector3(...out), ball, frame: new Sphere(ball.center, ball.radius + 0.8) };
+    return { gate: id.endsWith("gate"), corners: [...corners, ...foot], points, through, middle, out: new Vector3(...out), ball, frame: new Sphere(ball.center, ball.radius + 0.8) };
   });
   const frustum = new Frustum(), matrix = new Matrix4(), corner = new Vector3(), under = new Vector3();
   const views = Array.from({ length: portals.length * 2 }, () => Array.from({ length: 5 }, () => new Plane()));
   let shown = null; // how the batches were last set, null: not touched
+  let shut = false; // the gates are down: no daylight on the stairs, nothing to see through them
 
   // What lies beyond an opening as seen from an eye: four planes through its edges, one of its own.
   function beyond(planes, eye, { points, middle, out }, way) {
@@ -154,7 +209,7 @@ export function createStationView(inside, outside, scene) {
   function update(camera, { all = false, surface = true } = {}) {
     const eye = camera.position, place = all ? null : stationRoomAt(eye.x, eye.y, eye.z);
     visibility.station = place?.kind ?? null;
-    visibility.gloom = all ? 0 : gloomAt(eye.x, eye.y, eye.z);
+    visibility.gloom = all ? 0 : shut && place ? 1 : gloomAt(eye.x, eye.y, eye.z);
     visibility.sealed = false;
     backing.visible = place !== null && surface;
     if (!surface) {
@@ -170,6 +225,7 @@ export function createStationView(inside, outside, scene) {
     const way = place ? 1 : -1;
     let count = 0, wide = false;
     for (const portal of portals) {
+      if (shut && portal.gate) continue;
       const away = eye.distanceTo(portal.middle), off = corner.copy(eye).sub(portal.middle).dot(portal.out) * -way;
       if (away < portal.ball.radius + NEAR) wide = true; // standing in it
       if (wide || off < 0.05 || (!place && away > SEEN_IN)) continue; // seen from behind, or too far
@@ -207,6 +263,7 @@ export function createStationView(inside, outside, scene) {
   return {
     visibility,
     update,
+    seal(on) { shut = on; },
     dispose() {
       scene.remove(backing);
       backing.geometry.dispose();

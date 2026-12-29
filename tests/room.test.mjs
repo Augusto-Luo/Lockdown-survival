@@ -337,7 +337,7 @@ test("nothing about players, rooms or loadouts is written to browser storage", a
 test("the admin picks the mode, the arena and the kills a gun; only offered values, and everyone readies again", () => {
   let room = run(createRoom(), admin("boss"), join("a"), { type: "setReady", by: "a", ready: true });
   assert.deepEqual(ROOM.modes, ["bounty", "skirmish"]);
-  assert.deepEqual(ROOM.arenas, ["bunker", "tower"]);
+  assert.deepEqual(ROOM.arenas, ["bunker", "tower", "station"]);
   assert.deepEqual(ROOM.killsPerLevel, [1, 2, 3]);
   for (const bad of [{ mode: "deathmatch" }, { arena: "moon" }, { killsPerLevel: 9 }, { killsPerLevel: "2" }, { mode: null }])
     assert.equal(applyAction(room, { type: "setSettings", by: "boss", ...bad }).error, ROOM_ERRORS.badSetting, JSON.stringify(bad));
