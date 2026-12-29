@@ -21,6 +21,11 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     cwReflectionWeight: { value: 0 },
     cwReflectionPlane: { value: PAVEMENT },
   };
+  // Stands in for the picture while it is being painted. Outdoors and in the bunker what shows the
+  // mirror is left out of it (`excluded`); the station's walls and floor are one mesh and are not, and
+  // a picture cannot be read while it is drawn into: the driver drops the draw.
+  const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  blank.needsUpdate = true;
   const eye = new THREE.Vector3(),
     forward = new THREE.Vector3(),
     up = new THREE.Vector3(),
@@ -143,8 +148,9 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     camera.updateMatrixWorld(true);
     camera.updateProjectionMatrix();
 
+    // (a hair over an even indoor floor: along the foot of a wall the picture would show what is behind it)
     plane
-      .set(normal, -(planeY + 0.017))
+      .set(normal, -(planeY + (interior ? 0.002 : 0.017)))
       .applyMatrix4(camera.matrixWorldInverse);
     clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
     q.set(Math.sign(clip.x), Math.sign(clip.y), 1, 1).applyMatrix4(
@@ -190,6 +196,8 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
         culled++;
       }
     }
+    uniforms.cwReflection.value = blank;
+    uniforms.cwReflectionWeight.value = 0;
     try {
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.shadowMap.needsUpdate = false;
@@ -198,6 +206,7 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
       renderer.clear();
       renderer.render(scene, camera);
     } finally {
+      uniforms.cwReflection.value = target.texture;
       renderer.setRenderTarget(oldTarget);
       renderer.toneMapping = oldToneMapping;
       renderer.shadowMap.needsUpdate = oldShadowUpdate;
@@ -225,7 +234,10 @@ export function createPuddleReflection(THREE, excluded, groundAt) {
     setPlane,
     setQuality,
     setScenery,
-    dispose: () => target.dispose(),
+    dispose() {
+      target.dispose();
+      blank.dispose();
+    },
     stats: () => ({
       enabled: scale > 0,
       active,

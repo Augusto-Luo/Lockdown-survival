@@ -12,8 +12,37 @@ const FIELD_SIZE = 320;
 const MAX_SHELTERS = 64;
 
 function isGroundMaterial(material) {
-  return isGroundName(material?.name);
+  return isGroundName(material?.name) && !material.userData.indoors;
 }
+
+const mirrorUniformsGLSL = "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight,cwReflectionPlane;";
+// The planar mirror (puddle-reflection.js) laid on a floor, just before the colour goes out. `polish`:
+// how much of it a floor under a roof shows all over, in GLSL; null outdoors, where it shows in puddles.
+const mirrorPass = (polish) => `
+        float cwPlaneMask=(1.-smoothstep(.055,.19,abs(vCwWorld.y-cwReflectionPlane)))*smoothstep(.65,.96,normalize(vCwNormal).y);
+        // outdoors the mirror shows where water stands; a sealed floor is polished all over
+        float cwMirrorMix=cwReflectionWeight*cwPlaneMask*${polish ?? "smoothstep(.18,.58,cwPool)"};
+        if(cwMirrorMix>.004){
+          vec4 cwProjected=cwReflectionVP*vec4(vCwWorld.x,cwReflectionPlane,vCwWorld.z,1.);
+          vec2 cwRuv=cwProjected.xy/max(.001,cwProjected.w)*.5+.5;
+          vec2 cwEdge=min(cwRuv,1.-cwRuv);
+          float cwValid=step(.001,cwProjected.w)*smoothstep(.005,.05,min(cwEdge.x,cwEdge.y));
+          vec2 cwDistort=vec2(cwRipple,-cwRipple*.7)*.65;
+          vec2 cwBlur=cwReflectionTexel*${polish ? "1.15" : "mix(1.5,.65,cwPool)"};
+          // a glint of the sun is one texel of the picture and would come out as a block: held down
+          const vec3 cwGlint=vec3(${polish ? "1e3" : "1.3"});
+          vec3 cwMirror=(min(texture2D(cwReflection,cwRuv+cwDistort+vec2(cwBlur.x,0.)).rgb,cwGlint)+
+                         min(texture2D(cwReflection,cwRuv+cwDistort-vec2(cwBlur.x,0.)).rgb,cwGlint)+
+                         min(texture2D(cwReflection,cwRuv+cwDistort+vec2(0.,cwBlur.y)).rgb,cwGlint))*.333333;
+          float cwGrazing=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
+          ${
+            polish
+              ? // resin over a pale base: the room shows in it. Dark things darken the floor (the blend),
+                // lamps stand out on it (the added part); both grow toward grazing angles
+                "float cwGloss=cwMirrorMix*cwValid;outgoingLight=mix(outgoingLight,cwMirror,mix(.2,.46,cwGrazing)*cwGloss)+cwMirror*mix(.1,.42,cwGrazing)*cwGloss;"
+              : "float cwFresnel=mix(.13,.64,cwGrazing);outgoingLight=mix(outgoingLight,cwMirror*vec3(.78,.88,.93),cwMirrorMix*cwValid*cwFresnel);"
+          }
+        }`;
 
 const noiseGLSL = `
 float cwHash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -407,6 +436,43 @@ export function createWeather({
     material.customProgramCacheKey = () => `${oldCache?.() || ""}:campus-rooms`;
     material.needsUpdate = true;
   }
+  // For the unlit rooms of the research station (src/world/station-shell.js): never wet, no window to
+  // reckon with, and whatever lies at the height of the floor is polished like the bunker's. `indoors`:
+  // { at, from, above }, no sun gets in further than `from` metres from `at` (x, z) and higher than `above`.
+  function patchIndoors(material) {
+    const { at, from, above } = material.userData.indoors,
+      windowless = `( vCwWorld.y > ${above.toFixed(2)} && distance( vCwWorld.xz, vec2( ${at.map((v) => v.toFixed(2))} ) ) > ${from.toFixed(2)} )`;
+    const vertexPBR = !!material.userData.vertexPBR,
+      decal = material.userData.weatherProfile === "decal",
+      glass = isGlassName(material.name);
+    if (decal) material.polygonOffset = true, material.polygonOffsetFactor = material.polygonOffsetUnits = -1;
+    if (glass) material.roughness = 0.19, material.metalness = 0.48, material.transmission = 0;
+    material.envMapIntensity = glass ? 1.5 : decal ? 0.55 : 0.75;
+    if (glass) return;
+    const oldCompile = material.onBeforeCompile;
+    const oldCache = material.customProgramCacheKey?.bind(material);
+    material.onBeforeCompile = (shader) => {
+      oldCompile?.call(material, shader, renderer);
+      Object.assign(shader.uniforms, reflection.uniforms);
+      shader.vertexShader = worldVaryings(
+        shader.vertexShader,
+        vertexPBR ? "attribute vec4 _pbr;varying vec2 vCwPbr;" : "",
+        vertexPBR ? "vCwPbr=_pbr.xy;" : "",
+      );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>
+        #define SL_WINDOWLESS ${windowless}
+        varying vec3 vCwWorld,vCwNormal;${vertexPBR ? "varying vec2 vCwPbr;" : ""}${mirrorUniformsGLSL}`)
+        .replace("#include <opaque_fragment>", `const float cwRipple=0.;${mirrorPass("0.9")}
+        #include <opaque_fragment>`);
+      if (vertexPBR)
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor*=vCwPbr.x;")
+          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor*=vCwPbr.y;");
+    };
+    material.customProgramCacheKey = () => `${oldCache?.() || ""}:campus-indoors${vertexPBR ? ":vpbr" : ""}`;
+    material.needsUpdate = true;
+  }
   function patchMaterial(material, isGround) {
     if (
       !material ||
@@ -415,6 +481,10 @@ export function createWeather({
     )
       return;
     modifiedMaterials.add(material);
+    if (material.userData.indoors) {
+      patchIndoors(material);
+      return;
+    }
     const name = material.name || "";
     const authoredCoating = material.userData.weatherProfile === "coated";
     // Material-recipe paint: clean colour blocks with a shared panel detail map.
@@ -490,7 +560,7 @@ export function createWeather({
         ${vertexPBR ? "varying vec2 vCwPbr;" : ""}
         ${panels ? "uniform sampler2D cwPanelMap;uniform vec4 cwPanelFrame;uniform vec3 cwPanelTune;" : ""}
         ${hall ? "uniform vec4 cwHall;uniform float cwHallMirror;" : ""}
-        ${isGround ? "uniform sampler2D cwReflection;uniform mat4 cwReflectionVP;uniform vec2 cwReflectionTexel;uniform float cwReflectionWeight,cwReflectionPlane;" : ""}
+        ${isGround ? mirrorUniformsGLSL : ""}
         ${noiseGLSL}${sunny ? roomSun.glsl : ""}`,
       );
       if (sunny) shader.fragmentShader = lightInRooms(shader.fragmentShader);
@@ -580,30 +650,7 @@ export function createWeather({
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `
-        float cwPlaneMask=(1.-smoothstep(.055,.19,abs(vCwWorld.y-cwReflectionPlane)))*smoothstep(.65,.96,normalize(vCwNormal).y);
-        // outdoors the mirror shows where water stands; the hall's sealed floor is polished all over
-        float cwMirrorMix=cwReflectionWeight*cwPlaneMask*${hall ? "cwHallMirror" : "smoothstep(.18,.58,cwPool)"};
-        if(cwMirrorMix>.004){
-          vec4 cwProjected=cwReflectionVP*vec4(vCwWorld.x,cwReflectionPlane,vCwWorld.z,1.);
-          vec2 cwRuv=cwProjected.xy/max(.001,cwProjected.w)*.5+.5;
-          vec2 cwEdge=min(cwRuv,1.-cwRuv);
-          float cwValid=step(.001,cwProjected.w)*smoothstep(.005,.05,min(cwEdge.x,cwEdge.y));
-          vec2 cwDistort=vec2(cwRipple,-cwRipple*.7)*.65;
-          vec2 cwBlur=cwReflectionTexel*${hall ? "1.15" : "mix(1.5,.65,cwPool)"};
-          // a glint of the sun is one texel of the picture and would come out as a block: held down
-          const vec3 cwGlint=vec3(${hall ? "1e3" : "1.3"});
-          vec3 cwMirror=(min(texture2D(cwReflection,cwRuv+cwDistort+vec2(cwBlur.x,0.)).rgb,cwGlint)+
-                         min(texture2D(cwReflection,cwRuv+cwDistort-vec2(cwBlur.x,0.)).rgb,cwGlint)+
-                         min(texture2D(cwReflection,cwRuv+cwDistort+vec2(0.,cwBlur.y)).rgb,cwGlint))*.333333;
-          float cwGrazing=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
-          ${
-            hall
-              ? // resin over a pale base: the room shows in it. Dark things darken the floor (the blend),
-                // lamps stand out on it (the added part); both grow toward grazing angles
-                "float cwGloss=cwMirrorMix*cwValid;outgoingLight=mix(outgoingLight,cwMirror,mix(.2,.46,cwGrazing)*cwGloss)+cwMirror*mix(.1,.42,cwGrazing)*cwGloss;"
-              : "float cwFresnel=mix(.13,.64,cwGrazing);outgoingLight=mix(outgoingLight,cwMirror*vec3(.78,.88,.93),cwMirrorMix*cwValid*cwFresnel);"
-          }
-        }
+${mirrorPass(hall ? "cwHallMirror" : null)}
         #include <opaque_fragment>`,
         );
     };

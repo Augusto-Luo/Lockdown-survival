@@ -538,11 +538,39 @@ function scatter(patches, bounce, { nx, ny, nz, minX, minZ, sunColor, reach: mos
 // GLSL: what the grid says about a surface. `slSkyReach` answers with the share of the sky's soft light
 // (x), the share of its mirror image (y) and the light thrown back from around (`thrown`, an irradiance).
 export const SKY_TUNE = [DARKEST, 1.3, 0.8, OUTDOORS];
+// Unlit rooms (`slUnlit`, set by map-light.js setUnlit: boxes, each turned about the upright axis) are
+// as dark as the grid says and no less: no floor under the light, no sky in what shines, none of the
+// sunlit walls' light, which knows nothing of the walls between. The grid is coarser than a wall is
+// thick, so in there it is asked at a place well clear of the walls (`ask`), not right beside them.
+export const UNLIT_ROOMS = 9; // room for this many boxes
 export const SKY_REACH_GLSL = `
 uniform mediump sampler3D slSky;
 uniform vec4 slSkyLo; // w: is there one
 uniform vec4 slSkySize; // w: layers
 uniform vec4 slSkyTune; // darkest corner, bounce, how much the mirror obeys, how much sky outdoors
+uniform vec4 slUnlitFrame[ ${UNLIT_ROOMS} ], slUnlitPlan[ ${UNLIT_ROOMS} ];
+uniform vec3 slUnlitRise[ ${UNLIT_ROOMS} ]; // from, to, metres over which the far end opens to the day
+uniform vec4 slUnlitLo, slUnlitHi; // around all of them; Lo.w: what the darkest corner keeps in there
+float slUnlit( vec3 p, inout vec3 ask ) {
+	if ( any( lessThan( p, slUnlitLo.xyz ) ) || any( greaterThan( p, slUnlitHi.xyz ) ) ) return 0.0;
+	float dark = 0.0;
+	vec3 inside = ask;
+	for ( int i = 0; i < ${UNLIT_ROOMS}; i ++ ) {
+		vec4 f = slUnlitFrame[ i ], b = slUnlitPlan[ i ];
+		vec2 d = p.xz - f.xy, q = vec2( dot( d, f.zw ), d.y * f.z - d.x * f.w );
+		vec3 r = slUnlitRise[ i ];
+		float edge = min( min( min( q.x - b.x, q.y - b.z ), b.w - q.y ), min( p.y - r.x, r.y - p.y ) );
+		float it = smoothstep( 0.0, 0.25, edge ) * smoothstep( 0.0, r.z, b.y - q.x );
+		if ( it <= dark ) continue;
+		dark = it;
+		d = ask.xz - f.xy;
+		q = vec2( dot( d, f.zw ), d.y * f.z - d.x * f.w );
+		q = vec2( min( q.x, b.y - 2.2 ), clamp( q.y, min( b.z + 2.2, 0.0 ), max( b.w - 2.2, 0.0 ) ) );
+		inside = vec3( f.xy + q.x * f.zw + q.y * vec2( - f.w, f.z ), clamp( ask.y, r.x + 1.2, max( r.x + 1.2, r.y - 1.9 ) ) ).xzy;
+	}
+	if ( dark > 0.0 ) ask = mix( ask, inside, dark );
+	return dark;
+}
 uniform vec3 slSkyDusk; // how much the listed rooms go by the sky that truly reaches them, what is left underground, lamps
 vec2 slSkyReach( vec3 view, vec3 facing, vec3 bent, vec3 eye, out vec3 thrown ) {
 	thrown = vec3( 0.0 );
@@ -550,7 +578,9 @@ vec2 slSkyReach( vec3 view, vec3 facing, vec3 bent, vec3 eye, out vec3 thrown ) 
 	if ( slSkyLo.w < 0.5 ) return was;
 	vec3 p = cameraPosition - ( vec4( view, 0.0 ) * viewMatrix ).xyz;
 	vec3 flat_ = ( vec4( facing, 0.0 ) * viewMatrix ).xyz, n = ( vec4( bent, 0.0 ) * viewMatrix ).xyz;
-	vec3 at = ( p + flat_ * 1.55 - slSkyLo.xyz ) / slSkySize.xyz;
+	vec3 ask = p + flat_ * 1.55;
+	float unlit = slUnlit( p, ask );
+	vec3 at = ( ask - slSkyLo.xyz ) / slSkySize.xyz;
 	#ifndef SL_OWN_LIGHT
 	was = vec2( mix( slSkyDusk.y, 1.0, smoothstep( - 1.6, - 0.4, p.y ) ) );
 	#endif
@@ -570,10 +600,11 @@ vec2 slSkyReach( vec3 view, vec3 facing, vec3 bent, vec3 eye, out vec3 thrown ) 
 	float mirror = clamp( ( s.x + dot( way, r ) ) / ( ( 0.5 + 0.75 * max( r.y, 0.0 ) ) * ${AS_IT_WAS.toFixed(4)} ), 0.0, 1.0 );
 	vec4 b = texture( slSky, vec3( at.x, at.z, ( h + 1.0 ) / 4.0 ) );
 	thrown = b.rgb * b.rgb * ${(BOUNCE_FULL * Math.PI).toFixed(4)} * max( 1.0 + 4.0 * ( b.a - 0.5 ) * n.y, 0.0 ) * slSkyTune.y * here;
+	thrown *= 1.0 - unlit;
 	if ( slSkyDusk.z > 0.0 ) {
 		b = texture( slSky, vec3( at.x, at.z, ( h + 3.0 ) / 4.0 ) );
 		thrown += b.rgb * b.rgb * ${(BOUNCE_FULL * Math.PI).toFixed(4)} * max( 1.0 + 4.0 * ( b.a - 0.5 ) * n.y, 0.0 ) * slSkyDusk.z * here;
 	}
-	return mix( was, vec2( mix( slSkyTune.x, 1.0, share ) * slSkyTune.w, mix( 1.0, mirror, slSkyTune.z ) ), here );
+	return mix( was, vec2( mix( mix( slSkyTune.x, slUnlitLo.w, unlit ), 1.0, share ) * slSkyTune.w, mix( 1.0, mirror, mix( slSkyTune.z, 1.0, unlit ) ) ), here );
 }
 `;

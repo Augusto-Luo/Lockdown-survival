@@ -7,6 +7,7 @@ import { createCampusPhysics } from "../src/world/campus-physics.js";
 import { decodeBallistic } from "../src/world/ballistic-data.js";
 import { attachBakedNav, addCampusOriginalSolids, createCampusFloorQuery, createCampusGroundField,
   createCampusRaidPoints } from "../src/world/campus-level.js";
+import { gloomAt } from "../src/world/station-rooms.js";
 import { createEventBus } from "../src/core/events.js";
 import { createRandom } from "../src/core/random.js";
 import { FALLBACKS } from "../src/core/fallbacks.js";
@@ -48,7 +49,7 @@ export async function campus(seed) {
   const floors = createCampusFloorQuery(map, map.bounds);
   const { playerStarts, lootPoints, gates, shafts, hall } = createCampusRaidPoints(floors);
   context.level = { enemySpawns: createCampusGroundField(floors, map.bounds), coverPoints: [],
-    supplyPoints: lootPoints, boundary: map.boundary, playerStarts, gates, shafts, hall };
+    supplyPoints: lootPoints, boundary: map.boundary, playerStarts, gates, shafts, hall, gloomAt };
   context.player.pos.copy(playerStarts[0].pos);
   context.player.eye.copy(context.player.pos).y += 1.68;
   context.camera = new PerspectiveCamera(75, 16 / 9, 0.1, 400);

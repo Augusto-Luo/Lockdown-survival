@@ -52,7 +52,7 @@ test("a room's daylight comes in through openings that lie in its own walls and 
   for (const room of INTERIOR_ROOMS) for (const o of room.daylight?.openings || []) {
     const [axis, end] = sides[o.face], [u, v] = ['x', 'y', 'z'].filter(a => a !== axis);
     count++;
-    // the station's hall is six-sided: its box reaches the corners, 2.2 m further out than the windows
+    // a box may reach out past its windows, to the corners of a room that is not square
     assert.ok(Math.abs(o.at - room[axis][end]) < 2.5, `${room.id} ${o.face}`);
     for (const [name, [a, b]] of [[u, o.u], [v, o.v]])
       assert.ok(a < b && a >= room[name][0] - 0.1 && b <= room[name][1] + 0.1, `${room.id} ${o.face} ${name}`);

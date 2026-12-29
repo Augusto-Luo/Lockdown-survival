@@ -195,10 +195,11 @@ export function createDusk(context) {
     }
   }
 
-  const held = { tune: 0, under: 0 };
+  const held = { tune: 0, under: 0, unlit: 0 };
   function putBack() {
     reach.slSkyTune.value.x = held.tune;
     reach.slSkyDusk.value.y = held.under;
+    reach.slUnlitLo.value.w = held.unlit;
   }
 
   light(0);
@@ -230,13 +231,17 @@ export function createDusk(context) {
     // The gun and the hands, for the pass that draws them: no lamp of the scene reaches those, so in the
     // dark they get a little of the sky back, and more behind a lit torch. Returns what undoes it.
     inHand() {
-      if (!level || under) return undefined;
-      const least = (context.player?.torch ? 0.3 : 0.05) * level,
-        { slSkyTune: reached, slSkyDusk: late } = reach;
+      const gloom = context.level?.visibility?.gloom || 0,
+        dark = Math.max(level, gloom);
+      if (!dark || under) return undefined;
+      const least = (context.player?.torch ? 0.3 : 0.05) * dark,
+        { slSkyTune: reached, slSkyDusk: late, slUnlitLo: unlit } = reach;
       held.tune = reached.value.x;
       held.under = late.value.y;
+      held.unlit = unlit.value.w;
       reached.value.x = Math.max(held.tune, least);
       late.value.y = Math.max(held.under, least);
+      unlit.value.w = Math.max(held.unlit, least);
       return putBack;
     },
     dispose() {

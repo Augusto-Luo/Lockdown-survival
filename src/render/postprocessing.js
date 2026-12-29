@@ -562,6 +562,11 @@ ${fe}`,
       // How late it is, set by dusk.js: the most the eye makes up for the dark (the lower of this and
       // maxExposure holds), shares of the lifted blacks and of the flare, the air's own light.
       dusk: { exposure: 1e3, lift: 1, flare: 1, air: [1, 1, 1] },
+      // 0..1: the camera is in rooms without a light (renderer.js). The eye does not get used to it, and
+      // black is black in it, as in the bunker without power (src/raid/raid.js setPower). `sealed`: none
+      // of the outside is in view, so there is no lit air to look for.
+      gloom: 0,
+      sealed: false,
     },
     x = !1;
   try {
@@ -1119,7 +1124,7 @@ ${fe}`,
       (E.uAuto.value = J.autoExposure ? 1 : 0),
       (E.uKey.value = g.key),
       (E.uMinE.value = g.minExposure),
-      (E.uMaxE.value = Math.min(g.maxExposure, g.dusk.exposure)),
+      (E.uMaxE.value = Math.min(g.maxExposure, g.dusk.exposure, 2 - 0.9 * g.gloom)),
       _ || ((N.uniforms.uAspect.value = 16 / 9), l(N, y.dirt), (_ = !0)),
       (S.uniforms.tDepth.value = Fe),
       (S.uniforms.uNear.value = fe.near),
@@ -1139,7 +1144,7 @@ ${fe}`,
       (O.uniforms.tSrc.value = y.aoB.texture),
       O.uniforms.uDir.value.set(0, We),
       l(O, y.aoA));
-    let dt = (ve.volSteps | 0) > 0;
+    let dt = (ve.volSteps | 0) > 0 && !g.sealed;
     if (dt) {
       let be = H.uniforms,
         Oe = e.level && e.level.interiorBoxes && e.level.interiorBoxes[0];
@@ -1162,7 +1167,7 @@ ${fe}`,
         (be.uFarZ.value = fe.far));
       let ut = le.intensity * g.volSunScale;
       be.uSunRad.value.set(le.color.r * ut, le.color.g * ut, le.color.b * ut);
-      let nn = g.volAmbient * (1 + ce * 1.5);
+      let nn = g.volAmbient * (1 + ce * 1.5) * (1 - g.gloom);
       (be.uAmb.value.set(
         SKY_COLORS.fog.r * nn * g.dusk.air[0],
         SKY_COLORS.fog.g * nn * g.dusk.air[1],
@@ -1238,7 +1243,8 @@ ${fe}`,
       fe.getWorldDirection(re));
     let Ie = re.dot(lighting.disc || lighting.dir) > 0.05,
       Be = Math.max(Math.abs(ne.x), Math.abs(ne.y)),
-      Xe = Ie ? 1 - Math.min(1, Math.max(0, (Be - 1) / 0.3)) : 0,
+      // (off the picture's edge nothing tells whether a wall is in the way: not taken for the sky indoors)
+      Xe = Ie ? (1 - Math.min(1, Math.max(0, (Be - 1) / 0.3))) * (Be > 1 ? 1 - g.gloom : 1) : 0,
       Me = ne.x * 0.5 + 0.5,
       we = ne.y * 0.5 + 0.5;
     {
@@ -1277,7 +1283,7 @@ ${fe}`,
         (be.uAgxMix.value = g.agxMix),
         (be.uCA.value = g.ca),
         (be.uVignette.value = g.vignette),
-        (be.uLift.value = g.lift * g.dusk.lift),
+        (be.uLift.value = g.lift * g.dusk.lift * (1 - 0.8 * g.gloom)),
         (be.uDamage.value = V(I.damage)),
         (be.uLowHealth.value = V(I.lowHealth)),
         (be.uAds.value = V(I.ads)),

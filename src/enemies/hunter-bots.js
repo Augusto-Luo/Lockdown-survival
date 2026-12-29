@@ -2,7 +2,7 @@ import { Vector3 } from "../vendor/three-r180.js";
 import { BOUNTY } from "../match/bounty-config.js";
 import { GARRISON } from "../match/teams.js";
 import { armHunter, deployHunt, deployHunter, resupplyHunter } from "./hunt-deployment.js";
-import { chooseTarget, eyesClear, needsDetail, updateVolley } from "./hunt-perception.js";
+import { chooseTarget, eyesClear, inTheDark, needsDetail, updateVolley } from "./hunt-perception.js";
 import { squadState, hunterPlan, guardPlan, leaderOf } from "./hunt-plans.js";
 import { fitShield } from "./shield.js";
 import { intruder } from "./hanging.js";
@@ -202,7 +202,7 @@ export function createHunterBots(context) {
     const hunt = enemy.hunt, now = match.rules.state.time;
     const team = teamsById.get(enemy.hunter?.team);
     hunt.leader = team ? leaderOf(enemy) : null;
-    if (enemy.hunter) enemy.torch = match.rules.state.blackout && enemy.pos.y < -8;
+    if (enemy.hunter) enemy.torch = inTheDark(match, enemy.pos);
     const early = hunt.thinkAt < (hunt.beatAt ?? 0) - 1e-6; // something pulled this think forward
     const target = chooseTarget(enemy, context, enemy.squadTarget);
     const changed = target !== hunt.target;

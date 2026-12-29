@@ -30,7 +30,7 @@ import {
   Vector4,
   WebGLRenderTarget,
 } from "../vendor/three-r180.js";
-import { SKY_REACH_GLSL, SKY_TUNE, cutAway } from "./sky-reach.js";
+import { SKY_REACH_GLSL, SKY_TUNE, UNLIT_ROOMS, cutAway } from "./sky-reach.js";
 
 const SIZE = { low: [4096, 2048], medium: [4096, 2048], high: [8192, 4096] };
 const TAPS = { low: [8, 10], medium: [10, 16], high: [14, 24] }; // looking for what is in the way, softening
@@ -67,6 +67,12 @@ export function createMapLight({ renderer, direction, quality = "high" }) {
     slSkySize: { value: new Vector4(1, 1, 1, 1) },
     slSkyTune: { value: new Vector4(...SKY_TUNE) },
     slSkyDusk: { value: new Vector3(0, 1, 0) }, // see SKY_REACH_GLSL; set by dusk.js
+    // rooms without a lamp or a window (setUnlit)
+    slUnlitFrame: { value: Array.from({ length: UNLIT_ROOMS }, () => new Vector4()) },
+    slUnlitPlan: { value: Array.from({ length: UNLIT_ROOMS }, () => new Vector4()) },
+    slUnlitRise: { value: Array.from({ length: UNLIT_ROOMS }, () => new Vector3(0, 0, 1)) },
+    slUnlitLo: { value: new Vector4(1e9, 1e9, 1e9, 0) },
+    slUnlitHi: { value: new Vector4(-1e9, -1e9, -1e9, 0) },
   };
   const camera = new OrthographicCamera();
   const matrix = new Matrix4(); // world -> picture, 0..1
@@ -322,6 +328,25 @@ export function createMapLight({ renderer, direction, quality = "high" }) {
     uniforms.slSkySize.value.set(...reach.size.toArray(), reach.layers);
   }
 
+  // Boxes that get the light of day only as far as it truly reaches them: { at, along } a turned frame
+  // on the map (x, z), x / z / y the extent in it, `open` metres over which its far x end gives way.
+  function setUnlit(rooms) {
+    if (rooms.length > UNLIT_ROOMS) throw new Error(`map light: ${rooms.length} unlit rooms, ${UNLIT_ROOMS} at most`);
+    const lo = uniforms.slUnlitLo.value.set(1e9, 1e9, 1e9, 0),
+      hi = uniforms.slUnlitHi.value.set(-1e9, -1e9, -1e9, 0);
+    for (const [i, { at, along, x, z, y, open = 0.25 }] of rooms.entries()) {
+      const n = Math.hypot(...along), ax = along[0] / n, az = along[1] / n;
+      uniforms.slUnlitFrame.value[i].set(...at, ax, az);
+      uniforms.slUnlitPlan.value[i].set(...x, ...z);
+      uniforms.slUnlitRise.value[i].set(...y, open);
+      for (const u of x) for (const v of z) {
+        const wx = at[0] + ax * u - az * v, wz = at[1] + az * u + ax * v;
+        lo.set(Math.min(lo.x, wx), Math.min(lo.y, y[0]), Math.min(lo.z, wz), 0);
+        hi.set(Math.max(hi.x, wx), Math.max(hi.y, y[1]), Math.max(hi.z, wz), 0);
+      }
+    }
+  }
+
   // The live shadow map looks the same way, so a point in it is a point in the picture, scaled and
   // shifted: materials carry one shadow coordinate for both. Told whenever the live map has moved.
   const between = new Matrix4();
@@ -399,6 +424,7 @@ float slSunPastMap( vec3 live, vec3 liveX, vec3 liveY ) {
     follow,
     watch,
     setSky,
+    setUnlit,
     get rough() {
       return rough?.texture ?? uniforms.slSunMap.value;
     },

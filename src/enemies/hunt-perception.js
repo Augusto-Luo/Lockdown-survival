@@ -36,6 +36,14 @@ function aimedAt(shot, target) {
 
 const SIGHT_RAYS = 6;
 const HALL = -8; // metres: lower than this is down in the bunker, below the gate rooms
+
+// Where a hunter does not see far without a light: the bunker once the power is gone, and the rooms the map itself
+// has no light in (level.gloomAt: the research station, src/world/station-rooms.js).
+export function inTheDark(match, { x, y, z }) {
+  if (y < HALL) return Boolean(match.rules.state.blackout);
+  return (match.level?.gloomAt?.(x, y, z) || 0) > 0.5;
+}
+
 const HEARD = 70, FELT = 110; // metres: gunfire a squad bot hears, and how far off it can still find whoever hit it
 
 export function chooseTarget(enemy, context, order) {
@@ -57,7 +65,7 @@ export function chooseTarget(enemy, context, order) {
     }
   }
   const candidates = [];
-  const dim = match.rules.state.blackout && enemy.archetype !== "boss" ? match.config.blackout?.sight : 0;
+  const dim = enemy.hunter ? match.config.blackout?.sight : 0; // the garrison is at home in the dark
   for (const other of match.roster.list) {
     const body = other.body;
     if (!body?.alive || body.absent || !canHit(match, id, other.id)) continue;
@@ -78,9 +86,9 @@ export function chooseTarget(enemy, context, order) {
     const quiet = clock - ((body === match.player ? match.shot?.time : body.hunt?.firedAt) ?? -9); // seconds since it fired
     const loud = enemy.hunter && dist < HEARD ** 2 && quiet < 1.5;
     if (dist > (felt ? Math.max(enemy.sightRange, FELT) : loud ? Math.max(enemy.sightRange, HEARD) : enemy.sightRange) ** 2) continue;
-    // In the bunker without power everybody but the Boss sees less far, unless what is out there
-    // carries a light or has just fired (config.blackout).
-    if (dim && body.pos.y < HALL && !body.torch && !felt && quiet >= match.config.blackout.loud && dist > (enemy.sightRange * dim) ** 2) continue;
+    // Whoever is in the dark is noticed less far off by a squad bot, unless they carry a light or have
+    // just fired (config.blackout).
+    if (dim && !body.torch && !felt && quiet >= match.config.blackout.loud && dist > (enemy.sightRange * dim) ** 2 && inTheDark(match, body.pos)) continue;
     const dx = body.pos.x - enemy.pos.x, dz = body.pos.z - enemy.pos.z;
     const aiming = leader && leader.body === match.player && match.shot && match.rules.state.time - match.shot.time < 3 && aimedAt(match.shot, body);
     const threatening = body.hunt?.target === (leader ? leader.body : enemy) || enemy.alarm?.by === body;

@@ -172,9 +172,9 @@ export const BOUNTY = {
   boss: { chargeSeconds: 3, shiftMin: 35, settle: 14, touch: 7, health: 0.6, speed: 1.25, reposition: [6, 9], roar: [12, 16], roarNear: 25, roarFar: 70 },
   bounty: { pickupSeconds: 1.5, range: 2.4 },
   // The bunker without power: none of its light is left, lamps and all. Whoever has no torch on makes
-  // out what is within `glow` metres of them and nothing else (src/raid/torches.js). In it everybody
-  // but the Boss is noticed at `sight` of the usual distance, unless their torch is lit or they fired
-  // in the last `loud` seconds.
+  // out what is within `glow` metres of them and nothing else (src/raid/torches.js). In it, and in the
+  // research station, which never had any, squad bots notice others at `sight` of the usual distance,
+  // unless their torch is lit or they fired in the last `loud` seconds. The garrison sees as ever.
   blackout: { fadeSeconds: 0.35, glow: 1, sight: 0.35, loud: 2 },
   // The torch (L): off until switched on, never runs out. Chances are per event, except `sprint`
   // (per second). A disturbance is one of strobe, swing (degrees off, and seconds back) or dim; it

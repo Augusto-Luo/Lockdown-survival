@@ -492,6 +492,7 @@ async function createRenderer(context) {
       // not drawn, so the map from before the descent is kept as it is.
       (!h.shadow.map ||
         (!Se() &&
+          !context.level?.visibility?.sealed && // nor in rooms with none of the outside in view
           h.intensity > 0 && // not once the sun has set
           (context.quality.name === "high" || e.shot || (T & 1) === 0))) &&
         ((n.shadowMap.needsUpdate = !0),
@@ -552,6 +553,17 @@ async function createRenderer(context) {
       context.level.updateVisibility &&
       context.level.updateVisibility(a, !h.shadow.map);
     context.dusk?.frame(ie, Se());
+    // In the research station there is no light but what is carried in (src/world/station-shell.js): the
+    // air between here and the far wall does not glow either.
+    const { gloom: dark = 0, sealed = false } = context.level?.visibility || {},
+      { tune } = N;
+    if (tune) {
+      const was = tune.gloom || 0;
+      tune.gloom = was + Math.max(-ie / 0.8, Math.min(ie / 0.8, dark - was));
+      tune.sealed = sealed;
+    }
+    const haze = r.fog?.density;
+    dark > 0 && haze && (r.fog.density = haze * (1 - dark));
     // Below high the sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
     // themselves are told which frames those are, so they can keep off them.
     let shadowFrame =
@@ -575,6 +587,7 @@ async function createRenderer(context) {
     try {
       paintPasses(ie, shadowFrame);
     } finally {
+      dark > 0 && haze && (r.fog.density = haze);
       h.intensity = sunGain;
       skyEnv && ((r.environment = skyEnv), (r.environmentIntensity = skyGain));
     }

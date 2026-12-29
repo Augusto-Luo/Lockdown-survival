@@ -13,6 +13,8 @@ import { MeshoptDecoder } from "../vendor/meshopt_decoder.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import { isGroundName } from "../campus-weather/material-kinds.js";
 import { carveGeometry } from "./map-cuts.js";
+import { gloomAt } from "./station-rooms.js";
+import { createStationView, splitStation } from "./station-shell.js";
 import { LOOT_SPOTS, standAt } from "./loot-spots.js";
 import { createLootCuts } from "./loot-cuts.js";
 import { decodeBallistic } from "./ballistic-data.js";
@@ -688,6 +690,9 @@ export async function createCampusLevel(context) {
   root.traverse((object) => {
     object.matrixWorldAutoUpdate = false;
   });
+  const stationParts = splitStation(root);
+  for (const { geometry, material } of stationParts) (geometries.add(geometry), materials.add(material));
+  stats.stationParts = stationParts.length;
   stats.materials = materials.size;
   stats.bakedTrees = bakedScenery.trees;
 
@@ -710,8 +715,9 @@ export async function createCampusLevel(context) {
       if (!object.isMesh) return;
       if (object.name.startsWith("playh")) {
         hallMeshes.push(object);
-      } else if (!object.name.startsWith("playu")) surfaceMeshes.push(object);
+      } else if (!object.name.startsWith("playu") && !object.userData.station) surfaceMeshes.push(object);
     });
+  const stationView = createStationView(stationParts, surfaceMeshes, context.scene);
   stats.hallMeshes = hallMeshes.length;
   stats.bunkerFinishes = finishBunker(root, textures, hallFrame, hallAcross);
   const cutMeshes = [];
@@ -751,7 +757,7 @@ export async function createCampusLevel(context) {
     if (context.render?.power) context.render.power.hall = level;
   }
   const FOOT_EYE = -8.4; // between the eye of a body in a gate room (-4) and at a rope's foot (-12)
-  const visibility = { inHall: false, hall: true, surface: true };
+  const visibility = Object.assign(stationView.visibility, { inHall: false, hall: true, surface: true });
   // 3v3 对抗 closes the world around an arena for a whole match (src/raid/skirmish-arena.js), with
   // every bunker gate shut. `sealed` says which side of the gates no eye can then be on:
   //   "surface"  the arena is the bunker (hall, shafts and corridors up to the gates). The frame
@@ -818,6 +824,7 @@ export async function createCampusLevel(context) {
       visibility.surface = surface === 2;
       for (const mesh of surfaceMeshes) mesh.visible = surface === 2 || (surface === 1 && shaftCover.has(mesh));
     }
+    stationView.update(camera, { all: showAll, surface: surface === 2 });
   }
 
   const choose = (x, z, maxY = 1, search = 3) =>
@@ -966,10 +973,12 @@ export async function createCampusLevel(context) {
     visibility,
     hallFloor: hallFrame ? HALL.floor : null,
     updateVisibility,
+    gloomAt, // 0..1, how much of the daylight a place has lost for want of windows
     cullArena,
     update() {},
     dispose() {
       context.scene.remove(root);
+      stationView.dispose();
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
       for (const texture of textures) texture.dispose();

@@ -4,33 +4,23 @@
 // and the transport gallery stand outside it, so without help the low sun lights their walls straight
 // through roof and facade. Each entry is a turned box: `at` its origin on the map (x, z), `along` its
 // local x axis, x / z the extent in that frame, y the height. The frames are those of
-// tools/map/west_works.py, link_works.py, ctrl_works.py and station_works.py. A box may reach into the walls and a little beyond:
+// tools/map/west_works.py, link_works.py and ctrl_works.py. A box may reach into the walls and a little beyond:
 // whatever lies in it gets the true shadow, so its edges need not be exact.
 //
 // `daylight` lights a room that has no lamps: `fill` lifts the soft light all through it, `openings` are
 // its windows, doors and skylight in the room's own frame (`face` the side it is in, `at` where that side
 // lies; u, v the extents along the other two axes in x, y, z order), `soft` fades an open-sided room out
 // toward its edges. Tuned by eye; the shader is in src/campus-weather/room-sun.js.
+//
+// The research station is not among them: it has no power and next to no windows, and gets only the
+// daylight that reaches it (station-rooms.js).
 const B09 = { at: [-42.61, 38.5], along: [0.9766, -0.2149] },
   B09B = { at: [-74, 83.2], along: [0.981, -0.197] },
   B08B = { at: [24.47, 27.82], along: [0.978, -0.2076] },
   HALL = { at: [-78.27, 37.66], along: [0.976, -0.217] },
   GALLERY = { at: [-25.77, 50.87], along: [0.9775, -0.211] },
   CTRL = { at: [30.09, -17.74], along: [0.9797, -0.2005] },
-  WING = { at: [67.956, -10.995], along: [0.4959, -0.8684] },
-  STATION = { at: [28, -73.5], along: [0.7431, -0.6691] };
-
-// The research station's arms: x runs out from the hub, the stair comes up through the root of each.
-// The arms have no windows, so they get no daylight of their own.
-const arm = (id, degrees) => {
-  const a = (degrees * Math.PI) / 180,
-    frame = { at: STATION.at, along: [Math.cos(a), Math.sin(a)] };
-  return [
-    { id: `station-${id}-stair`, ...frame, x: [7.6, 19.5], z: [-1.55, 1.55], y: [0.3, 6.65],
-      daylight: { fill: 3, openings: [{ face: "east", at: 19.4, u: [0.3, 3], v: [-1.5, 1.5], gain: 5 }] } },
-    { id: `station-${id}`, ...frame, x: [7.05, 46.4], z: [-5.75, 5.75], y: [6.4, 11.2] },
-  ];
-};
+  WING = { at: [67.956, -10.995], along: [0.4959, -0.8684] };
 
 export const INTERIOR_ROOMS = [
   { id: "hall", ...HALL, x: [0.15, 20.45], z: [0.15, 27.35], y: [0.3, 13.4] },
@@ -58,15 +48,6 @@ export const INTERIOR_ROOMS = [
     daylight: { fill: 3, openings: [
       { face: "west", at: -6, u: [8.5, 11.1], v: [-1.2, 1.2], gain: 5 },
       { face: "east", at: 12, u: [8.5, 11.1], v: [-1.2, 1.2], gain: 5 },
-    ] } },
-  ...arm("north", 258),
-  ...arm("east", 18),
-  ...arm("south-west", 138),
-  { id: "station-hall", ...STATION, x: [-8.6, 8.4], z: [-9, 9], y: [6.4, 11.2],
-    daylight: { fill: 4, openings: [
-      { face: "east", at: 8.2, u: [7.7, 10.3], v: [-2.2, 2.2], gain: 6 },
-      { face: "north", at: -7.1, u: [-6, -2.2], v: [7.7, 10.3], gain: 6 },
-      { face: "south", at: 7.1, u: [-6, -2.2], v: [7.7, 10.3], gain: 6 },
     ] } },
   { id: "b08b", ...B08B, x: [0, 7.6], z: [4, 25], y: [8.2, 13.3] },
 ];

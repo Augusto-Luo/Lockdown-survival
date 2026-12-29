@@ -1691,7 +1691,7 @@ function createRaidFlow(context, front) {
     props.update(dt, rules.state, view, { eye: context.camera.position });
     signs.update(dt);
     if (input.pressed?.("torch") && player.alive && !raid.arena) torches.toggle();
-    torches.update(dt, { roster: raid.roster, held: player.alive, dark: raid.night || 0 });
+    torches.update(dt, { roster: raid.roster, held: player.alive, dark: Math.max(raid.night || 0, context.level?.visibility?.gloom || 0) });
     updatePower(dt);
     updateThrowing(dt);
     throwables.update(dt);

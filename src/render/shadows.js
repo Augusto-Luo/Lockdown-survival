@@ -169,6 +169,10 @@ function sunPastMap() {
 		{
 			vec3 slAt = vDirectionalShadowCoord[ i ].xyz, slX = dFdx( slAt ), slY = dFdy( slAt );
 			if ( directLight.color.r <= 0.0 ) directLight.visible = false; // the sun has set (dusk.js)
+			#ifdef SL_WINDOWLESS
+			// a room without a window: the picture's grain lets a line of sun in where wall and floor meet
+			else if ( SL_WINDOWLESS ) directLight.visible = false;
+			#endif
 			else if ( receiveShadow && directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0 ) {
 				float slLit = slSunPastMap( slAt, slX, slY );
 				if ( slLit > 0.0 && slAnyMoving( slAt ) ) slLit = min( slLit, slSoftShadow( directionalShadowMap[ i ], ${size}, ${bias}, ${radius}, slAt, slX, slY ) );

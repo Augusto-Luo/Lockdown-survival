@@ -231,6 +231,45 @@ test("a flashed hunter and guard cannot fire until recovered", async () => {
   run(15); assert.ok(fired > 0);
 });
 
+test("who stands in the dark is noticed late, unless a torch or a shot gives them away; bots light theirs", async () => {
+  const { context, body, move, run, rules } = await game({ patrols: 1 });
+  for (const id of ["alpha2", "hounds1", "hounds2"]) move(id, -400);
+  context.level.gloomAt = x => (x > 20 ? 1 : 0); // the research station's part, played by everything east of x 20
+  const bot = body("alpha1"), guard = body("patrol-0"), foe = body("hounds0"), far = 30;
+  for (const unit of [bot, guard]) Object.assign(unit, { sightRange: 40, hearRadius: 5, yaw: Math.PI / 2 });
+  const sees = (from, to, y = 0, who = bot) => {
+    move("alpha1", -350); move("patrol-0", 400); move("player", -300);
+    move(who === bot ? "alpha1" : "patrol-0", from); move("hounds0", to);
+    who.pos.y = foe.pos.y = y;
+    return chooseTarget(who, context) === foe;
+  };
+  foe.torch = false;
+  assert.equal(sees(0, 15), true, "in the light as ever");
+  assert.equal(sees(0, far), false, "in the dark not from here");
+  assert.equal(sees(0, far, 0, guard), true, "the garrison does not mind the dark");
+  assert.equal(sees(far - 40 * BOUNTY.blackout.sight + 1, far), true, "but from closer up");
+  foe.torch = true;
+  assert.equal(sees(0, far), true, "a torch is seen from afar");
+  foe.torch = false;
+  foe.hunt.firedAt = rules.state.time;
+  assert.equal(sees(0, far), true, "so is a muzzle");
+  foe.hunt.firedAt = -9;
+  bot.yaw = -Math.PI / 2;
+  assert.equal(sees(45, 15), true, "out of the dark into the light one sees as well as ever");
+  bot.yaw = Math.PI / 2;
+  // down in the bunker it takes the power cut
+  assert.equal(sees(0, far, -17), true);
+  rules.state.blackout = true;
+  assert.equal(sees(0, far, -17), false);
+  assert.equal(sees(0, far, -17, guard), true);
+  rules.state.blackout = false;
+
+  move("alpha1", -350); move("patrol-0", 400); move("hounds0", far); run(1);
+  assert.equal(foe.torch, true, "a squad bot switches its torch on in there");
+  move("hounds0", -50); run(1);
+  assert.equal(foe.torch, false, "and off again outside");
+});
+
 test("a companion prioritizes threats to the player and enemies along their recent shot", async () => {
   const { context, body, move } = await game();
   move("alpha1", 0); move("player", 2);

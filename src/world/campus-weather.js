@@ -3,6 +3,7 @@ import { createWeather } from "../campus-weather/weather.js";
 import { createRoomSun } from "../campus-weather/room-sun.js";
 import { isDaylit, isGlassName } from "../campus-weather/material-kinds.js";
 import { INTERIOR_ROOMS } from "./interior-rooms.js";
+import { STATION_FLOOR, STATION_ROOMS } from "./station-rooms.js";
 import { bakeSkyReach, lampPatches } from "../render/sky-reach.js";
 
 // The folded campus (tools/map/fold.py) stands as walls west and north of the area and leans over it
@@ -37,6 +38,7 @@ function bakeMapLight(context) {
     lamps,
   });
   mapLight.setSky(reach);
+  mapLight.setUnlit(STATION_ROOMS);
   return { ...stats, patches: reach.patches, lamps: lamps.length, grid: reach.grid.join("x"), ms: Math.round(performance.now() - started) };
 }
 
@@ -82,8 +84,10 @@ export async function createCampusWeather(context) {
   const mapLightStats = bakeMapLight(context);
   const removePass = render.addPrePass((renderer, scene, camera, frame) => {
     if (disposed || !reflections) return;
-    // The mirror stands on the street, or on the bunker's polished floor while the camera is down there.
-    const hall = context.level.visibility?.inHall ? context.level.hallFloor : null;
+    // The mirror stands on the street, or on a polished floor while the camera is over it: the bunker's,
+    // the research station's.
+    const { inHall, station } = context.level.visibility || {},
+      hall = inHall ? context.level.hallFloor : station === "arm" || station === "hub" ? STATION_FLOOR : null;
     if (hall != null) weather.setReflectionPlane(hall, true);
     else weather.setReflectionPlane();
     {
