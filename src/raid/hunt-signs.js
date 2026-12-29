@@ -19,8 +19,9 @@ const BELOW = -5; // metres: under this the Boss is heard through the hall, not 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // How deep each grade shrieks, and which takes it uses, first, second and third in a chorus
-// (hunt_wake: 0 long, 1 bark + long, 2 and 3 the same, higher).
-const SHRIEK = { boss: [0.6, [0, 1, 0]], elite: [0.76, [1, 0, 3]], guard: [0.92, [0, 3, 2]], heavy: [0.8, [0, 1, 2]], raider: [1, [2, 1, 0]], scav: [1.08, [3, 2, 1]] };
+// (hunt_wake: 0 long, 1 bark + long, 2 and 3 the same, higher, and jamming at the top). What is deep never
+// jams: slowed down that far it would only limp.
+const SHRIEK = { boss: [0.6, [0, 1, 0]], elite: [0.76, [1, 0, 1]], guard: [0.92, [0, 3, 2]], heavy: [0.8, [0, 1, 0]], raider: [1, [2, 1, 0]], scav: [1.08, [3, 2, 1]] };
 const CHORUS = 1.4; // seconds: whoever joins in within this of the last one stays under it
 
 /** Seconds between two blasts of a beacon's horn with `left` seconds to go. */

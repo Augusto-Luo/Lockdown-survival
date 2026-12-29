@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { BOUNTY, HUNT_LINE } from "../src/match/bounty-config.js";
 import { createHuntSigns, hornPace, showBeats } from "../src/raid/hunt-signs.js";
 import { createTorchState } from "../src/raid/torch-state.js";
+import { HUNT_SOUNDS } from "../src/audio/hunt-sounds.js";
+import { WAKE_CUTS, WAKE_SECONDS } from "../src/audio/wake-cuts.js";
 
 test("no bell from afar: a match in which nothing happens is silent, however long it lasts", () => {
   const heard = [], at = { x: 0, y: 0, z: 0 };
@@ -95,4 +97,34 @@ test("a hunt's own screens say one thing: hunt", () => {
     for (const line of code) assert.ok(!rule.test(line), `${file}: ${line.trim()}`);
   }
   assert.match(HUNT_LINE, /猎杀/);
+});
+
+test("what wakes is up at once and long in dying down, recorded or synthesized", () => {
+  const { gen, n, sr } = HUNT_SOUNDS.hunt_wake;
+  assert.equal(WAKE_CUTS.length, n, "a recording for every take");
+  WAKE_CUTS.forEach(([from, seconds], i) => {
+    assert.ok(from >= (i ? WAKE_CUTS[i - 1][0] + WAKE_CUTS[i - 1][1] : 0) && from + seconds <= WAKE_SECONDS);
+    assert.ok(seconds > 1.8 && seconds < 2.6);
+  });
+  assert.equal(readFileSync(new URL("../public/audio/wake.ogg", import.meta.url)).toString("latin1", 0, 4), "OggS");
+  const render = (take) => {
+    let seed = 7;
+    const work = gen(sr, () => (seed = (seed * 16807) % 2147483647) / 2147483647, take);
+    let step = work.next();
+    while (!step.done) step = work.next();
+    return step.value;
+  };
+  const rms = (wave, from, to) => Math.sqrt(wave.slice(from * sr, to * sr).reduce((sum, v) => sum + v * v, 0) / ((to - from) * sr));
+  const long = render(0), loud = (from, to) => rms(long, from, to);
+  const top = loud(0.2, 0.5);
+  assert.ok(loud(0, 0.1) > top * 0.6, "no run-up");
+  assert.ok(loud(1, 1.3) > top * 0.3 && loud(1, 1.3) < top, "it drags on");
+  assert.ok(loud(1.75, 1.9) < top * 0.35, "and is not cut off");
+  // the high ones jam at the top, three times on a beat of 240 a minute; the edge of the sound, not its floor
+  const edge = render(2).map((v, i, all) => v - (all[i - 1] || 0)), start = 0.144, beat = 60 / 240;
+  for (let n = 0; n < 3; n++) {
+    const at = start + n * beat;
+    assert.ok(rms(edge, at + 0.175, at + 0.235) < rms(edge, at + 0.02, at + 0.14) * 0.4, `stuck, beat ${n + 1}`);
+  }
+  assert.ok(rms(edge, start + 3 * beat + 0.175, start + 3 * beat + 0.235) > rms(edge, start + 0.02, start + 0.14) * 0.6, "and it runs on");
 });

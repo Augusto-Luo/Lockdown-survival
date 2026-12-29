@@ -3,6 +3,7 @@ import { createHandlingClips, HANDLING_STANDS } from "./handling-clips.js";
 import { Kb, Qb, ao, em, ml } from "./synthesis.js";
 import { Go, i_, s_ } from "./library.js";
 import { GUNFIRE_CUTS, GUNFIRE_SECONDS } from "./gunfire-cuts.js";
+import { WAKE_CUTS, WAKE_SECONDS } from "./wake-cuts.js";
 import { createShotSpace, probeShotDepth, probeShotSpace } from "./shot-space.js";
 import { createEnemyAudio, machineProfile } from "./enemy-audio.js";
 import { addEntryTexture } from "./enemy-sounds.js";
@@ -1037,22 +1038,24 @@ function u_(i, e, t) {
       }
     });
   }).catch(error => console.warn("[audio] using synthesized Hound cues", error));
-  // The other eight guns: whole shots cut from live fire (scripts/build-gunfire.py). Until the file
-  // is there, and where it cannot be decoded, their synthesized reports stand in.
-  if (clips) clips.ready.then(async () => {
-    const file = await fetch(`${import.meta.env?.BASE_URL || "./"}audio/gunfire.ogg`);
-    if (!file.ok) throw new Error(`gunfire.ogg: ${file.status}`);
+  // Whole sounds cut from recordings, one mono file each. Until a file is there, and where it cannot be
+  // decoded, the synthesized ones stand in. cuts: [[sound, variant, offset, seconds], ...]
+  const useRecording = (name, length, cuts) => clips?.ready.then(async () => {
+    const file = await fetch(`${import.meta.env?.BASE_URL || "./"}audio/${name}.ogg`);
+    if (!file.ok) throw new Error(`${name}.ogg: ${file.status}`);
     const recording = await e.decodeAudioData(await file.arrayBuffer());
-    if (recording.duration < GUNFIRE_SECONDS - 0.05) throw new Error("truncated gunfire sprite");
+    if (recording.duration < length - 0.05) throw new Error(`truncated ${name} sprite`);
     const source = recording.getChannelData(0), sr = recording.sampleRate;
-    for (const [weapon, cuts] of Object.entries(GUNFIRE_CUTS)) {
-      const id = WEAPON_SOUND_BY_ID[weapon];
-      cuts.forEach(([offset, seconds], variant) => {
-        const from = Math.round(offset * sr);
-        h(id + "#" + variant, { sr, ch: [source.slice(from, from + Math.round(seconds * sr))] });
-      });
+    for (const [id, variant, offset, seconds] of cuts) {
+      const from = Math.round(offset * sr);
+      h(id + "#" + variant, { sr, ch: [source.slice(from, from + Math.round(seconds * sr))] });
     }
-  }).catch(error => console.warn("[audio] using synthesized gunshots", error));
+  }).catch(error => console.warn(`[audio] ${name}.ogg unavailable, using the synthesized sounds`, error));
+  // The eight guns that are not the Hounds' (scripts/build-gunfire.py), and what the garrison shrieks as
+  // it comes awake (scripts/build-wake.py).
+  useRecording("gunfire", GUNFIRE_SECONDS, Object.entries(GUNFIRE_CUTS).flatMap(([weapon, cuts]) =>
+    cuts.map((cut, variant) => [WEAPON_SOUND_BY_ID[weapon], variant, ...cut])));
+  useRecording("wake", WAKE_SECONDS, WAKE_CUTS.map((cut, variant) => ["hunt_wake", variant, ...cut]));
   // The hands on the gun, behind the UI preload as well.
   const handling = clips && createHandlingClips(e, H.near, {
     load: () => clips.ready.then(() => fetch(`${import.meta.env?.BASE_URL || "./"}audio/handling.ogg`)).then((file) => {

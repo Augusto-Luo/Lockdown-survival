@@ -182,71 +182,99 @@ function* roar(sr, random, take) {
   filter(out, "lp", 1500, 0.8, sr);
   return fadeOut(saturate(out, 2.6), sr, 0.2);
 }
-// One that hung asleep comes awake: a shriek torn out of a machine. One syllable, or a bark and then
-// the long one; it climbs all the way and stretches as it climbs, breaking up under its own
-// loudness (a second voice slips in and out of step below it, the wave folds over, the converter
-// drops samples) and is cut off at the top. Takes: long, bark + long, long and higher, bark + higher.
+// One that hung asleep comes awake: a machine torn loose, brakes locked and belts slipping. One syllable,
+// or a bark and hard on its heels the long one. All of the climb is in the first quarter of a second;
+// what follows is the long part, a wheel dragged to a stop: the note sags, judders slower and slower
+// and grinds out over a floor of its own weight. It breaks up under its own loudness all the way (a
+// second voice slips in and out of step below it, the wave folds over, the converter drops samples).
+// Takes: long, bark + long, long and higher, bark + higher; the higher two jam at the top like a tape,
+// the same piece three times on a beat of 240 a minute, and run on at the fourth. This is the stand-in: the takes in
+// public/audio/wake.ogg are cut from real tyres and belts along the same lines (scripts/build-wake.py).
 const SHRIEKS = [
-  { calls: [[0, 1.55, 430, 2050]] },
-  { calls: [[0, 0.17, 690, 930], [0.25, 1.5, 470, 2300]] },
-  { calls: [[0, 1.35, 540, 2650]] },
-  { calls: [[0, 0.13, 880, 1180], [0.2, 1.3, 600, 2850]] },
+  { calls: [[0, 1.9, 235, 1120]] },
+  { calls: [[0, 0.11, 330, 480], [0.14, 1.85, 250, 1240]] },
+  { calls: [[0, 1.4, 290, 1400]], jam: 3 },
+  { calls: [[0, 0.09, 420, 600], [0.115, 1.35, 310, 1520]], jam: 3 },
 ];
+const CLIMB = 0.24, BEAT = 60 / 240; // seconds
+// `x` stuck for `beats`: what follows `start` again and again, each time cut off hard with `gap` of it left
+// until the next; then all of it, from there.
+function jammed(x, sr, start, beats, gap) {
+  const a = Math.floor(start * sr), n = Math.floor(BEAT * sr), stop = 0.62 * n, edge = 0.0015 * sr;
+  const out = new Float32Array(x.length + beats * n);
+  out.set(x.subarray(0, a));
+  for (let beat = 0; beat < beats; beat++) {
+    for (let i = 0; i < n; i++) out[a + beat * n + i] = x[a + i] * (gap + (1 - gap) * Math.max(0, Math.min(1, i / edge, (stop - i) / edge)));
+  }
+  out.set(x.subarray(a), a + beats * n);
+  return out;
+}
 function* shriek(sr, random, take) {
-  const { calls } = SHRIEKS[take], end = calls.at(-1)[0] + calls.at(-1)[1];
-  const out = buffer(sr, end + 0.5);
+  const { calls, jam = 0 } = SHRIEKS[take], end = calls.at(-1)[0] + calls.at(-1)[1] + jam * BEAT;
+  const out = buffer(sr, end + 0.35);
   for (const [at, length, low, high] of calls) {
-    const long = length > 0.5, wave = buffer(sr, length), breath = noiseBed(sr, length, random);
-    const pitch = (k) => low * Math.pow(high / low, long ? 0.1 * k + 0.9 * Math.pow(k, 1.55) : k);
-    let phase = 0, under = 0, slip = 0.5, slipLeft = 0, drift = 0, held = 0, hold = 0;
+    const long = length > 0.5, climb = long ? CLIMB / length : 1;
+    let wave = buffer(sr, length), floor = buffer(sr, length);
+    const breath = noiseBed(sr, length, random);
+    const pitch = (k) => (k < climb ? low * Math.pow(high / low, Math.pow(k / climb, 0.8)) : high * (1 - 0.42 * Math.pow((k - climb) / (1 - climb), 1.3)));
+    let phase = 0, under = 0, slip = 0.5, slipLeft = 0, drift = 0, held = 0, hold = 0, judder = 0;
     for (let i = 0; i < wave.length; i++) {
-      const t = i / sr, k = t / length;
-      // the throat is not steady: a slow wander, and a shake that quickens on the way up
-      drift += (random() * 2 - 1 - drift) * 0.004;
-      const f = pitch(k) * (1 + 0.5 * drift + (0.012 + 0.03 * k) * Math.sin(TAU * (15 + 16 * k) * t));
+      const t = i / sr, k = t / length, drag = k < climb ? 0 : (k - climb) / (1 - climb);
+      // rubber does not slide, it lets go and catches: quick at first, slower as it is dragged to a stop
+      drift += (random() * 2 - 1 - drift) * 0.006;
+      judder += (long ? 46 - 31 * drag : 46) / sr;
+      const grab = judder % 1, f = pitch(k) * (1 + 0.7 * drift + (0.03 + 0.05 * drag) * (0.5 - grab));
       phase += (TAU * f) / sr;
       if (--slipLeft < 0) {
-        slip = [0.5, 0.5, 1 / 3, 0.667][Math.floor(random() * 4)];
+        slip = [0.5, 0.25, 1 / 3, 0.667][Math.floor(random() * 4)];
         slipLeft = Math.floor((0.03 + 0.09 * random()) * sr);
       }
       under += (TAU * f * slip) / sr;
       const voiceNow = Math.sin(phase + 1.5 * Math.sin(phase * 1.414 + 0.6 * Math.sin(under))) +
-        0.55 * Math.sin(2 * phase + 0.9 * Math.sin(under)) + 0.4 * Math.sin(3.01 * phase);
-      const rough = 0.62 + 0.38 * Math.sin(under);
+        0.55 * Math.sin(2 * phase + 0.9 * Math.sin(under)) + 0.6 * Math.sin(under);
+      const rough = 0.55 + 0.45 * Math.sin(under);
       // folded, not clipped: the louder it gets the more edges it grows
-      let x = Math.sin((1.1 + 1.5 * k) * voiceNow * rough);
+      let x = Math.sin((1.7 + 1.3 * Math.min(1, k / climb)) * voiceNow * rough);
       // dropped samples, in patches
       if (hold > 0) { hold--; x = held; }
-      else if (random() < 0.05 + 0.2 * k) { held = x; hold = 1 + Math.floor(random() * 4); }
-      const rise = Math.min(1, t / 0.004), body = long ? 0.62 + 0.38 * k : 1 - 0.4 * k;
-      const torn = long && k > 0.8 ? 1 - 0.5 * ((k - 0.8) / 0.2) * (Math.sin(TAU * 37 * t) > 0 ? 1 : 0) : 1;
-      wave[i] = x * rise * body * torn * Math.min(1, (length - t) / 0.03);
+      else if (random() < 0.12 + 0.12 * drag) { held = x; hold = 1 + Math.floor(random() * 5); }
+      const body = (long ? Math.min(1, 0.7 + k / climb) * Math.pow(1 - drag, 0.9) : 1 - 0.4 * k) * (1 - (0.25 + 0.45 * drag) * grab);
+      const edge = Math.min(1, t / 0.003, (length - t) / 0.03);
+      wave[i] = x * body * edge;
+      floor[i] = Math.tanh(3 * (Math.sin(under * 0.25) + 0.7 * Math.sin(TAU * (58 - 14 * drag) * t) + 0.8 * breath[i])) * body * edge;
       if (i % 9000 === 8999) yield; // rendered between frames
     }
     yield;
-    // air driven through the same throat, and the two hollows of it moving up with the note
-    movingFilter(breath, "bp", (k) => Math.min(pitch(k) * 2.4, 7600), 1.6, sr);
+    // air driven through the same throat, and the two hollows of it moving with the note
+    movingFilter(breath, "bp", (k) => Math.min(pitch(k) * 2.2, 5200), 1.3, sr);
     yield;
     const mouth = wave.slice(), nose = wave.slice();
-    movingFilter(mouth, "bp", (k) => 1150 + 1500 * k, 1.8, sr);
+    movingFilter(mouth, "bp", (k) => 420 + 0.55 * pitch(k), 1.5, sr);
     yield;
-    movingFilter(nose, "bp", (k) => 2900 + 1700 * k, 2.4, sr);
+    movingFilter(nose, "bp", (k) => 900 + 1.2 * pitch(k), 2.2, sr);
     yield;
+    filter(floor, "lp", 210, 0.8, sr);
     for (let i = 0; i < wave.length; i++) {
       const k = i / wave.length;
-      wave[i] = wave[i] * 0.34 + mouth[i] * 1.15 + nose[i] * 0.9 + breath[i] * (0.5 + 0.8 * k) * Math.min(1, (wave.length - i) / (0.03 * sr));
+      wave[i] = wave[i] * 0.4 + mouth[i] * 1.3 + nose[i] * 0.8 + breath[i] * 0.9 * (1 - k);
     }
-    saturate(wave, 2.4);
+    saturate(wave, 4.5);
+    filter(wave, "lp", 5200, 0.7, sr);
+    if (long && jam) {
+      wave = jammed(wave, sr, CLIMB * 0.6, jam, 0);
+      floor = jammed(floor, sr, CLIMB * 0.6, jam, 0.3);
+    }
+    mix(wave, floor, 0, 0.95, sr);
     mix(out, wave, at, 0.8, sr);
     // it comes back off whatever is around
-    for (const [late, much] of [[0.071, 0.2], [0.133, 0.14], [0.241, 0.08]]) mix(out, wave, at + late, much, sr);
+    for (const [late, much] of [[0.083, 0.2], [0.161, 0.13], [0.29, 0.08]]) mix(out, wave, at + late, jam ? much / 2 : much, sr);
     yield;
   }
-  filter(out, "hp", 240, 0.8, sr);
+  filter(out, "hp", 42, 0.7, sr);
   // the start of it hits like something giving way
-  mix(out, noise(sr, random, 0.05, 0.009, { hp: 1500 }), 0, 0.75, sr);
-  mix(out, sweep(sr, 0.4, 210, 58, 0.03, 0.1, 0.002), 0, 0.8, sr);
-  return fadeOut(saturate(out, 1.25), sr, 0.25);
+  mix(out, noise(sr, random, 0.09, 0.016, { hp: 700, lp: 5000 }), 0, 0.8, sr);
+  mix(out, sweep(sr, 0.6, 170, 41, 0.035, 0.2, 0.002), 0, 1.25, sr);
+  return fadeOut(saturate(out, 2), sr, 0.25);
 }
 // ...and its weight comes down.
 function drop(sr, random, take) {
@@ -296,7 +324,7 @@ export const HUNT_SOUNDS = {
   hunt_dark: { gen: dark, n: 1, sr: SR, peak: 0.85, bus: "near", max: 1, pri: 10 },
   hunt_roar: { gen: roar, n: 2, sr: SR, peak: 0.95, bus: "world", max: 1, pri: 9, ref: 16, roll: 0.7 },
   // the one thing here that has to cut through a firefight: `over` goes round the compressor (audio.js)
-  hunt_wake: { gen: shriek, n: 4, sr: SR, peak: 0.95, bus: "world", max: 4, pri: 10, ref: 24, roll: 0.7, over: 0.55 },
+  hunt_wake: { gen: shriek, n: 4, sr: SR, peak: 0.95, bus: "world", max: 4, pri: 10, ref: 24, roll: 0.7, over: 0.7 },
   hunt_drop: { gen: drop, n: 3, sr: SR, peak: 0.85, bus: "world", max: 4, pri: 6, ref: 8, roll: 1 },
   hunt_lamp: { gen: lamp, n: 1, sr: SR, peak: 0.5, bus: "world", max: 3, pri: 4, ref: 6, roll: 0.8 },
   hunt_take: { gen: take, n: 1, sr: SR, peak: 0.5, bus: "world", max: 2, pri: 6, ref: 4, roll: 1 },
