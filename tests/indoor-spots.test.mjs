@@ -9,7 +9,7 @@ import { createRandom } from "../src/core/random.js";
 import { isSafeGroundPoint, spreadSquad } from "../src/raid/spawning.js";
 import { bodyOf, onPost } from "../src/raid/echo-models.js";
 import { reachOf } from "../src/raid/reach.js";
-import { ECHO_SPOTS, INDOOR_ROOMS } from "../src/world/indoor-spots.js";
+import { ECHO_BUILDINGS, ECHO_SPOTS, INDOOR_ROOMS } from "../src/world/indoor-spots.js";
 import { LOOT_SPOTS } from "../src/world/loot-spots.js";
 import { zoneAt } from "../src/world/region-query.js";
 
@@ -26,6 +26,22 @@ function sky(pos) {
   return open / 64;
 }
 
+// Share of level and slightly raised looks, all round, that get out of doors: to nothing at all or to
+// a place on the way with no roof over it. A room has next to none; under a building on columns, along
+// an outer wall or on a crane it is a quarter and up.
+function outlook(pos) {
+  const eye = pos.clone().add(v(0, 1.6, 0)), up = v(0, 1, 0);
+  let open = 0;
+  for (let i = 0; i < 72; i++) for (const rise of [0, 0.12, 0.25]) {
+    const a = (i * Math.PI) / 36, dir = v(Math.cos(a) * Math.cos(rise), Math.sin(rise), Math.sin(a) * Math.cos(rise));
+    const hit = physics.raycast(eye, dir, 90);
+    let out = !hit;
+    for (let s = 1.5; !out && s < hit.dist - 0.3; s += 1.5) out = !physics.raycast(eye.clone().addScaledVector(dir, s), up, 40);
+    if (out) open++;
+  }
+  return open / 216;
+}
+
 test("every room and every post is indoors, in the zone it says and on the way from an insertion", () => {
   for (const { zone, pos, name: place = "room" } of [...INDOOR_ROOMS, ...ECHO_SPOTS]) {
     const name = `${place} ${zone} ${pos.toArray().map((n) => n.toFixed(1))}`;
@@ -33,8 +49,16 @@ test("every room and every post is indoors, in the zone it says and on the way f
     assert.ok(isSafeGroundPoint(physics, pos), `${name}: ground to stand on`);
     assert.ok(physics.nav.canReach(start, pos), `${name}: a way there`);
     assert.ok(physics.raycast(pos.clone().add(v(0, 1.6, 0)), v(0, 1, 0), 30), `${name}: a roof`);
-    // a crane has its girders and walks over it and is open all round
-    assert.ok(sky(pos) <= (place.includes("吊机") ? 0.36 : 0.28), `${name}: ${sky(pos).toFixed(2)} of it is sky`);
+    assert.ok(sky(pos) <= 0.2, `${name}: ${sky(pos).toFixed(2)} of it is sky`);
+  }
+});
+
+test("no post is out of doors", (t) => {
+  for (const { building, name, pos } of ECHO_SPOTS) {
+    // the parking decks have a roof and columns and are open at the edges: well in is all there is
+    const above = sky(pos), out = outlook(pos), most = building === "parking" ? 0.4 : 0.1;
+    t.diagnostic(`${name}: sky ${above.toFixed(2)}, out ${out.toFixed(2)}`);
+    assert.ok(above <= 0.05 && out <= most, `${name}: ${above.toFixed(2)} of it is sky, ${out.toFixed(2)} of the looks round it get out`);
   }
 });
 
@@ -51,14 +75,19 @@ test("a squad hangs well apart in every room, on its own floor and within sight 
   }
 });
 
-test("there are posts of all three kinds all over the site, each with a name of its own", () => {
+test("every building has two or three posts, well apart, and there are all three kinds of them", () => {
   const count = (key) => ECHO_SPOTS.reduce((sum, spot) => sum.set(spot[key], (sum.get(spot[key]) || 0) + 1), new Map());
-  const bodies = count("body"), zones = count("zone");
-  assert.ok(bodies.get("desk") + bodies.get("panel") >= 12 && bodies.get("wall") >= 12, JSON.stringify([...bodies]));
-  assert.deepEqual([...zones.keys()].sort(), ["C1", "E1", "E2", "E3", "N1", "S1", "W1"]);
-  for (const [zone, n] of zones) assert.ok(n <= ECHO_SPOTS.length * 0.3, `${zone} has ${n}`); // or it is dealt every time
-  assert.equal(count("name").size, ECHO_SPOTS.length);
-  assert.ok(ECHO_SPOTS.some(({ zone, name }) => zone === "W1" && name.includes("吊机")));
+  assert.ok(ECHO_SPOTS.length >= 16 && ECHO_SPOTS.length <= 18, `${ECHO_SPOTS.length} posts`);
+  assert.equal(count("name").size, ECHO_SPOTS.length, "each has a name of its own");
+  assert.deepEqual([...count("building").keys()].sort(), ECHO_BUILDINGS.map(({ id }) => id).sort());
+  assert.equal(new Set(ECHO_BUILDINGS.map(({ name }) => name)).size, ECHO_BUILDINGS.length);
+  for (const { id, name } of ECHO_BUILDINGS) {
+    const own = ECHO_SPOTS.filter((spot) => spot.building === id);
+    assert.ok(own.length >= 2 && own.length <= 3, `${name} has ${own.length}`);
+    own.forEach((a, i) => own.slice(i + 1).forEach((b) => assert.ok(a.pos.distanceTo(b.pos) >= 15, `${a.name} and ${b.name}: ${a.pos.distanceTo(b.pos).toFixed(1)} m`)));
+  }
+  const bodies = count("body");
+  for (const [body, least] of [["wall", 5], ["desk", 3], ["panel", 5]]) assert.ok(bodies.get(body) >= least, `${body}: ${bodies.get(body)}`);
 });
 
 // Half the width and height of each kind, and how far the thing behind it may be out of true.

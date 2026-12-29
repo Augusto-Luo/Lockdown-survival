@@ -15,10 +15,23 @@ export function isSafeGroundPoint(physics, pos) {
 // it and at least the least from each other, on the same floor, in plain sight of the middle and
 // joined to it on foot. Drawn by `rng`; each one after the first goes where the squad is thinnest.
 // Where the place is too tight they move closer, half the distance at the least; [] if that fails too.
-export function spreadSquad(center, count, rng, physics, { apart: [least, most], level = 1.2 }) {
+// others: who is there already; nobody is put within `ELBOW` metres of them (`besides` finds a
+// center that is not).
+const ELBOW = 2.2;
+const roomy = (others, node) => others.every((pos) => Math.hypot(pos.x - node.x, pos.z - node.z) >= ELBOW || Math.abs(pos.y - node.y) > 2);
+export function besides(center, others, physics) {
+  if (roomy(others, center)) return center;
+  const nav = physics?.nav, far = (node) => Math.hypot(node.x - center.x, node.z - center.z);
+  for (const node of (nav?.nodes || []).filter((node) => Math.abs(node.y - center.y) <= 1.2 && far(node) < 9 && roomy(others, node)).sort((a, b) => far(a) - far(b))) {
+    const pos = new Vector3(node.x, node.y, node.z);
+    if (isSafeGroundPoint(physics, pos) && (!nav.canReach || nav.canReach(center, pos))) return pos;
+  }
+  return center;
+}
+export function spreadSquad(center, count, rng, physics, { apart: [least, most], level = 1.2, others = [] }) {
   const nav = physics?.nav, eye = new Vector3(center.x, center.y + 1.6, center.z), spot = new Vector3();
   const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const around = (nav?.nodes || []).filter((node) => Math.abs(node.y - center.y) <= level && flat(node, center) <= most && flat(node, center) >= least * 0.5);
+  const around = (nav?.nodes || []).filter((node) => Math.abs(node.y - center.y) <= level && flat(node, center) <= most && flat(node, center) >= least * 0.5 && roomy(others, node));
   const fit = new Map();
   const stands = (node) => {
     if (!fit.has(node)) {
@@ -46,6 +59,19 @@ export function spreadSquad(center, count, rng, physics, { apart: [least, most],
     if (squad.length === count) return squad;
   }
   return [];
+}
+
+// Whether any of `bodies` has a clear line to somebody turning up at `pos`, standing there or hanging
+// over it, or to a few metres around: which way they happen to look does not matter.
+const TURN_UP = [[0, 1.2, 0], [0, 3.4, 0], [3, 1.6, 0], [-3, 1.6, 0], [0, 1.6, 3], [0, 1.6, -3]];
+export function inSight(physics, bodies, pos) {
+  const from = new Vector3(), to = new Vector3();
+  return bodies.some((body) => {
+    const eye = body.eye || body.headPos;
+    if (eye) from.copy(eye);
+    else from.copy(body.pos).y += 1.6;
+    return TURN_UP.some(([x, y, z]) => physics.lineOfSight(from, to.set(pos.x + x, pos.y + y, pos.z + z)));
+  });
 }
 
 export function chooseSpawnPoint(points, rng, physics) {

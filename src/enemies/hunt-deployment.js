@@ -1,5 +1,5 @@
 import { Vector3 } from "../vendor/three-r180.js";
-import { placeSquad, spreadSquad, isSafeGroundPoint } from "../raid/spawning.js";
+import { besides, placeSquad, spreadSquad, isSafeGroundPoint } from "../raid/spawning.js";
 import { kitDef } from "../raid/kits.js";
 import { itemDef } from "../raid/items.js";
 import { ARSENAL } from "../weapons/arsenal.js";
@@ -175,13 +175,16 @@ export function deployHunt(context, match, teams, register) {
   }
 
   // `apart`: the squad hangs that far (least, most) from its leader where the place allows. dice: a
-  // squad that comes later brings its own, the same on every page.
-  function deploySquad(id, profiles, center, { apart = null, dice = rng } = {}) {
+  // squad that comes later brings its own, the same on every page. led: the first of them is in charge.
+  function deploySquad(id, profiles, center, { apart = null, dice = rng, led = true } = {}) {
     if (!profiles.length) return;
-    const wide = apart ? spreadSquad(center, profiles.length, dice, physics, { apart }) : [];
-    const formation = wide.length ? wide : huddle(id, profiles, center, dice);
+    // Somebody may hang there already: the last Mini-Boss does not mind strays in its room.
+    const others = roster.members(GARRISON).filter(({ body }) => body.alive && horizontal(body.pos, center) < 20).map(({ body }) => body.pos);
+    const middle = besides(center, others, physics);
+    const wide = apart ? spreadSquad(middle, profiles.length, dice, physics, { apart, others }) : [];
+    const formation = wide.length ? wide : huddle(id, profiles, middle, dice);
     profiles.forEach((profile, i) => garrison(`${id}-${i}`, profile, formation[i], {
-      squadId: id, squadRole: i ? "guard" : "leader", squadSlot: [0, -1, 1, 2][i],
+      squadId: id, squadRole: !led ? null : i ? "guard" : "leader", squadSlot: [0, -1, 1, 2][i],
     }, center, 30));
   }
   // Shoulder to shoulder, bent round whatever stands there.
@@ -237,8 +240,18 @@ export function deployHunt(context, match, teams, register) {
     });
   }
 
+  // Strays (BOUNTY.strays): nobody leads them, and they carry nothing (src/raid/raid.js).
+  function deployStrays({ id, squad, pos }) {
+    const { squads, spread } = config.strays;
+    try {
+      deploySquad(id, squads[squad], new Vector3().copy(pos), { apart: spread, dice: createRandom(9000 + 131 * Number(id.split("-")[1])), led: false });
+    } catch (error) {
+      console.warn("[hunt] a squad of strays is short:", error.message);
+    }
+  }
+
   // A squad the rules have but the ground has not: the Mini-Bosses there from the start, the one that
-  // comes later (src/match/bounty-rules.js `reinforce`), and what comes down on a beacon.
+  // comes later (src/match/bounty-rules.js `reinforce`), what comes down on a beacon, and the strays.
   match.muster = () => {
     for (const site of rules.state.elites) {
       if (roster.get(`${site.id}-0`)) continue;
@@ -246,12 +259,17 @@ export function deployHunt(context, match, teams, register) {
       deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos), { apart: config.garrison.eliteApart, dice });
     }
     for (const drop of rules.state.drops) {
-      if (match.dropped.has(drop.id)) continue;
-      match.dropped.add(drop.id);
+      if (mustered.has(drop.id)) continue;
+      mustered.add(drop.id);
       deployDrop(drop);
     }
+    for (const squad of rules.state.strays) {
+      if (squad.gone || mustered.has(squad.id)) continue; // (gone before this page came to the match)
+      mustered.add(squad.id);
+      deployStrays(squad);
+    }
   };
-  match.dropped = new Set();
+  const mustered = new Set();
   deploySquad("lair", config.garrison.bossSquad, lair);
   match.muster();
   const stations = field.filter(p => p.y > -2 && zoneAt(p.x, p.z, p.y)?.code !== "UG" &&

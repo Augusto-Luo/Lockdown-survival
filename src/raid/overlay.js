@@ -61,7 +61,7 @@ export function createRaidOverlay(context, {
     <div class="r-consumables" aria-label="技能">
       <div class="r-slot r-skill-slot"><span class="r-slot-key">X</span><svg viewBox="0 0 32 32"><path d="M16 4v24M4 16h24M8 8l16 16M24 8L8 24"/></svg><div class="r-slot-copy"><b class="r-skill-name"></b><small class="r-skill-state"></small></div><div class="r-slot-meter"><i></i></div></div>
     </div>
-    <div class="r-center"><div class="r-prompt"></div><div class="r-progress"><i></i></div></div>
+    <div class="r-center"><div class="r-prompt"><kbd></kbd><span></span></div><div class="r-progress"><i></i></div></div>
     <div class="r-toast"></div>
     <div class="r-bag inv-panel" hidden>
       <div class="inv-panel-head"><div><span>OPERATOR // FIELD LOADOUT</span><h3>战备与背包</h3></div>
@@ -106,7 +106,7 @@ export function createRaidOverlay(context, {
   const skillMeter = q(".r-slot-meter i");
   const packEl = q(".r-pack-text");
   const loadChip = q(".r-load");
-  const promptEl = q(".r-prompt");
+  const promptEl = q(".r-prompt span"), promptKey = q(".r-prompt kbd");
   const progress = q(".r-progress");
   const progressBar = q(".r-progress i");
   const toastEl = q(".r-toast");
@@ -732,6 +732,8 @@ export function createRaidOverlay(context, {
       skillMeter.style.width = `${Math.max(0, Math.min(1, view.skillRatio ?? (view.skillReady ? 1 : 0))) * 100}%`;
       packEl.textContent = view.packText;
       promptEl.textContent = view.prompt || "";
+      promptKey.textContent = view.promptKey || "";
+      promptKey.classList.toggle("hold", Boolean(view.promptHold));
       const center = q(".r-center");
       center.classList.toggle("active", Boolean(view.prompt));
       center.classList.toggle("use-medical", view.useKind === "medical");

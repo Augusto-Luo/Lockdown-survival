@@ -62,7 +62,8 @@ export function chooseTarget(enemy, context, order) {
     const body = other.body;
     if (!body?.alive || body.absent || !canHit(match, id, other.id)) continue;
     // A human's squadmates leave what hangs asleep alone: whether to wake it is the human's call.
-    if (leader && body.hang?.asleep) continue;
+    // A squad of bots does not go for sleeping strays: they have nothing it needs, and are there for the humans.
+    if (body.hang?.asleep && (leader || body.squadId?.startsWith("stray-"))) continue;
     if (enemy.squadId === "lair" && body.pos.y > enemy.hunt.anchor.y + 1) continue;
     // The scout does not open on the Boss squad; it joins in once a squadmate is in that fight.
     if (enemy.hunter?.archetype === "vulture" && body.squadId === "lair" && body.hunt.target !== enemy &&
@@ -217,7 +218,7 @@ export function updateVolley(enemy, context, now) {
   // With the Boss keeping them under fire, automatic gunners commit to
   // longer bursts, capped by the issued weapon's cyclic rate.
   const pinning = pve?.bossRounds && !hunt.distant && target.archetype === "boss" && enemy.issuedWeapon?.auto;
-  const spread = target.shield ? 0.24 : target.squadId ? 0.44 : 0.87;
+  const spread = target.shield ? 0.24 : target.squadRole ? 0.44 : 0.87;
   // Distant patrol engagements account for partial hits in one packet.
   let damage = context.enemies.TUNE.hound.shotDamage;
   if (enemy.hunter) {

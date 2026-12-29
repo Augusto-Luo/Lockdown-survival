@@ -72,24 +72,46 @@ test("two Mini-Bosses, far apart, at most one of them out in a street; the third
   assert.ok(rooms.size >= INDOOR_ROOMS.length * 0.6, `${rooms.size} of ${INDOOR_ROOMS.length} rooms used`);
 });
 
-test("four to six echo posts indoors, on walls, desks and panels, spread over the map and away from the squads", () => {
-  const used = new Set(), counts = new Set(), bodies = new Set();
+test("one echo post in every building, on walls, desks and panels, no two of them side by side", () => {
+  const used = new Set(), bodies = new Set(), buildings = [...new Set(ECHO_SPOTS.map((spot) => spot.building))].sort();
+  let near = 0, posts = 0;
   for (let seed = 1; seed <= 60; seed++) {
-    const sites = pick(seed), { count: [least, most], apart, clearOfElites } = BOUNTY.echo;
-    assert.ok(sites.echoes.length >= least && sites.echoes.length <= most, `seed ${seed}: ${sites.echoes.length}`);
-    counts.add(sites.echoes.length);
+    const sites = pick(seed), { apart, clearOfElites } = BOUNTY.echo;
+    const spots = sites.echoes.map((post) => ECHO_SPOTS.find((entry) => entry.pos.equals(post.pos)));
+    assert.deepEqual(spots.map((spot) => spot.building).sort(), buildings, `seed ${seed}`);
     for (const [index, post] of sites.echoes.entries()) {
-      const spot = ECHO_SPOTS.find((entry) => entry.pos.equals(post.pos));
-      assert.ok(spot, `seed ${seed}: ${post.id}`);
-      bodies.add(spot.body);
-      for (const other of sites.echoes.slice(index + 1)) assert.ok(flat(other.pos, post.pos) >= apart * 0.8, `seed ${seed}: ${post.id} and ${other.id}`);
-      for (const elite of sites.elites) assert.ok(flat(elite.pos, post.pos) >= clearOfElites * 0.8, `seed ${seed}: ${post.id} by ${elite.zone}`);
+      bodies.add(spots[index].body);
+      for (const other of sites.echoes.slice(index + 1)) assert.ok(flat(other.pos, post.pos) >= apart * 0.6, `seed ${seed}: ${post.id} and ${other.id}, ${flat(other.pos, post.pos)}`);
+      posts++;
+      if (sites.elites.some((elite) => flat(elite.pos, post.pos) < clearOfElites * 0.6)) near++;
       used.add(post.pos);
     }
   }
-  assert.ok(counts.size > 1, "not the same number every time");
+  assert.ok(near < posts * 0.05, `${near} of ${posts} posts next to a Mini-Boss`);
   assert.deepEqual([...bodies].sort(), ["desk", "panel", "wall"]);
-  assert.ok(used.size >= ECHO_SPOTS.length * 0.6, `nobody learns them by heart: ${used.size} of ${ECHO_SPOTS.length} spots`);
+  assert.equal(used.size, ECHO_SPOTS.length, "every spot gets its turn");
+});
+
+test("five squads of strays in rooms without a Mini-Boss, off both insertions and each other, the same for the same seed", () => {
+  const { opening, apart, clearOfStart, clearOfElites, squads } = BOUNTY.strays, used = new Set();
+  let full = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const { strays, teams, elites } = pick(seed);
+    assert.deepEqual(pick(seed).strays.opening, strays.opening);
+    assert.ok(strays.opening.length >= 1 && strays.opening.length <= opening, `seed ${seed}: ${strays.opening.length}`);
+    if (strays.opening.length === opening) full++;
+    for (const { pos } of strays.spots) {
+      assert.ok(INDOOR_ROOMS.some((room) => room.pos.equals(pos)) && elites.every((elite) => flat(elite.pos, pos) >= clearOfElites));
+    }
+    for (const [n, { index, squad }] of strays.opening.entries()) {
+      const { pos } = strays.spots[index];
+      assert.ok(squads[squad] && teams.every((team) => flat(team.start.pos, pos) >= clearOfStart), `seed ${seed}`);
+      for (const other of strays.opening.slice(n + 1)) assert.ok(flat(strays.spots[other.index].pos, pos) >= apart, `seed ${seed}`);
+      used.add(pos);
+    }
+  }
+  assert.ok(full >= 40, `all five there from the start in ${full} matches of 60`);
+  assert.ok(used.size >= INDOOR_ROOMS.length * 0.8, `${used.size} of ${INDOOR_ROOMS.length} rooms`);
 });
 
 test("the Boss is in a bunker room that can hold it; every team's way out is on the surface, clear of all four bunker doors, the strongholds and each other", () => {

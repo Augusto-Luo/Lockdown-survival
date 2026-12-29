@@ -651,6 +651,22 @@
   letter-spacing: 0.02em;
   text-shadow: none;
 }
+/* the key, inked; one to keep down has a bar under it */
+#raid-hud .r-prompt kbd {
+  display: inline-block;
+  position: relative;
+  min-width: 24px;
+  margin: -2px 10px -2px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ax-ink);
+  color: var(--ax-paper);
+  font: 900 14px/24px var(--ax-display);
+  text-align: center;
+}
+#raid-hud .r-prompt kbd.hold { line-height: 19px; padding-bottom: 5px; }
+#raid-hud .r-prompt kbd.hold::after { content: ""; position: absolute; right: 5px; bottom: 4px; left: 5px; height: 2px; background: currentColor; }
 #raid-hud .r-center .r-progress { position: relative; width: 260px; height: 12px; margin: 2px auto 0; overflow: hidden; border: solid #131415; border-width: 2px; background: #3a3d40; }
 #raid-hud .r-center:not(.active) .r-progress { opacity: 0; }
 #raid-hud .r-center .r-progress i,

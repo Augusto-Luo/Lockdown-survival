@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { createRoster, GARRISON } from "../src/match/teams.js";
-import { createBountyRules } from "../src/match/bounty-rules.js";
+import { PROMPT, createBountyRules } from "../src/match/bounty-rules.js";
 
 const P = (x = 0, z = 0) => ({ x, y: 0, z });
 function match(overrides = {}, opens = new Set(), { late = null, elites = 3, rng = () => 0.5, bonus = 0 } = {}) {
@@ -82,12 +82,12 @@ test("one clock for everybody: only a core held into a post adds to it, three ti
   for (const [n, [site, x]] of [["elite-N1", 0], ["elite-W1", 60], ["elite-E2", 120]].entries()) {
     fell(site, "h1");
     move("player", x, 100);
-    assert.equal(rules.prompt("player").label, "拾取");
+    assert.equal(rules.prompt("player").label, PROMPT.use);
     hold("player", BOUNTY.pickup.seconds);
     assert.equal(rules.coreOf("player")?.id, "core-" + site);
     assert.equal(rules.state.deadline, startSeconds + injectSeconds * n, "picking it up buys nothing");
     move("player", -40, 200);
-    assert.equal(rules.prompt("player").label, "操作");
+    assert.equal(rules.prompt("player").label, PROMPT.use);
     hold("player", BOUNTY.timeCore.injectSeconds);
     assert.equal(rules.coreOf("player"), null);
     assert.equal(rules.state.deadline, startSeconds + injectSeconds * (n + 1), "whoever did it, everyone has it");
@@ -174,7 +174,7 @@ test("a post shows one exact place, once to a squad: Mini-Bosses it has not been
   assert.deepEqual(of("echo:read")[0].target, { kind: "elite", id: "elite-N1", title: "matin", pos: P(0, 100) });
   assert.equal(rules.prompt("player"), null, "read already");
   move("h1", -40, 200);
-  assert.equal(rules.prompt("h1").label, "读取", "the other squad has not");
+  assert.equal(rules.prompt("h1").label, PROMPT.use, "the other squad has not");
   hold("h1", BOUNTY.echo.readSeconds);
   assert.equal(of("echo:read")[1].target.id, "elite-N1", "and is told what is news to it");
   read("mate", 2);
@@ -233,7 +233,7 @@ test("the terminals are dead until all three time cores have been found, by whom
   assert.equal(rules.state.injected, 1, "nobody has to give them up for it");
   assert.deepEqual(of("core:picked").map((event) => [event.first, event.count]), [[true, 1], [true, 2], [false, 2], [true, 3]]);
   assert.equal(rules.view("alpha").gate.locked, false);
-  assert.equal(rules.prompt("h2").label, "操作");
+  assert.equal(rules.prompt("h2").label, PROMPT.use);
   hold("h2", BOUNTY.gate.operateSeconds);
   assert.equal(rules.state.gate.state, "opening");
   move("h2", 500, 500);
@@ -376,7 +376,7 @@ test("a squad knows its way out once it has had a core in its hands, for good, a
   assert.equal(rules.view("alpha").extraction.id, "exit-alpha", "whatever becomes of the core");
   move("player", 1, -100);
   assert.equal(rules.prompt("player").kind, "beacon");
-  assert.equal(rules.prompt("player").label, "操作");
+  assert.equal(rules.prompt("player").label, PROMPT.use);
   move("h1", 1, -100);
   assert.equal(rules.prompt("h1"), null, "whoever has earned nothing finds a dead thing");
 });
@@ -570,6 +570,7 @@ test("a downed hunter is revived once by a mate and dies the second time", () =>
   assert.equal(rules.statusOf("player"), "downed");
   assert.equal(rules.lethal("player"), "downed", "the grace period ignores the burst that dropped them");
   assert.equal(rules.prompt("mate").kind, "revive");
+  assert.equal(rules.prompt("mate").label, PROMPT.help);
   const bleed = rules.bleedLeft("player");
   run(BOUNTY.downed.reviveSeconds - 0.5, { mate: { interact: true } });
   assert.ok(Math.abs(rules.bleedLeft("player") - bleed) < 0.3, "the bleed-out pauses during a revive");

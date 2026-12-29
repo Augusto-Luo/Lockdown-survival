@@ -14,7 +14,7 @@ import { createArmorState, equipVest, absorbDamage, repairArmor } from "./armor.
 import { characterDef } from "./characters.js";
 import { kitDef, kitReserve } from "./kits.js";
 import { moveRaidItem } from "./equipment.js";
-import { formationFits, isSafeGroundPoint } from "./spawning.js";
+import { formationFits, inSight, isSafeGroundPoint } from "./spawning.js";
 import { RISK_NAMES, zoneRisk, enemyLoot, containerLoot } from "./risk.js";
 import { createUseAction } from "./use-action.js";
 import { createItemWheel, WHEEL_ITEMS } from "./item-wheel.js";
@@ -30,7 +30,7 @@ import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { matchConfig, distinctNames, squadmates, rescueLine, deathLine, leaveReport, taskLine, LEAVE_LINE } from "../match/squad-view.js";
 import { creditAfter } from "../match/carryover.js";
 import { createRoster } from "../match/teams.js";
-import { createBountyRules } from "../match/bounty-rules.js";
+import { PROMPT, createBountyRules } from "../match/bounty-rules.js";
 import { chooseMatchSites, clearDisc } from "../match/sites.js";
 import { createHunterBots } from "../enemies/hunter-bots.js";
 import { createThrowables } from "../weapons/throwables.js";
@@ -273,6 +273,7 @@ function createRaidFlow(context, front) {
           extractions: rules.state.extractions.map((point) => ({ id: point.id, team: point.team, pos: round(point.pos) })),
           beacons: [...rules.state.beacons].map(([team, beacon]) => ({ team, point: beacon.point, left: +beacon.left.toFixed(1) })),
           drops: rules.state.drops.map((drop) => ({ id: drop.id, team: drop.team, pos: round(drop.pos) })),
+          strays: (rules.state.strays || []).map((squad) => ({ id: squad.id, pos: round(squad.pos), gone: squad.gone })),
           wiped: [...rules.state.wiped],
           player: { status: rules.statusOf(PLAYER), carrying: rules.carrying(PLAYER), cores: rules.coresOf(PLAYER).map((core) => core.id), bleed: +rules.bleedLeft(PLAYER).toFixed(1), revivesLeft: rules.revivesLeft(PLAYER) },
           teams: raid.teams.map((team) => ({ id: team.id, start: round(team.start.pos), members: team.members.map((member) => ({ ...member, status: rules.statusOf(member.id) })) })),
@@ -554,13 +555,14 @@ function createRaidFlow(context, front) {
     });
     const sites = skirmish ? skirmishSites(raid.arena, { gates: level.gates || [], shafts: level.shafts || [] })
       : { lair: picked.lair, elites: picked.elites, late: picked.late, gates: picked.gates, shafts: picked.shafts, extractions: picked.extractions,
-        echoes: picked.echoes };
+        echoes: picked.echoes, strays: picked.strays };
     // One page referees a networked match; the others mirror what it decides.
     const mirror = Boolean(net && !net.host);
     const rules = skirmish
       ? createSkirmishRules({ roster, sites, config, emit: onRulesEvent, mirror })
       : createBountyRules({ roster, sites, config, emit: onRulesEvent, mirror, rng: Math.random, bonus: setup.bonus || 0,
-        opensBoxes: (id) => id === PLAYER || Boolean(roster.get(id)?.human) });
+        opensBoxes: (id) => id === PLAYER || Boolean(roster.get(id)?.human),
+        watched: (pos) => inSight(context.physics, roster.hunters.filter(({ id }) => rules.isIn(id)).map(({ body }) => body), pos) });
     Object.assign(raid, { rules, roster, sites, teams, config, grab: null });
     openLedger(net);
     bots.begin({ roster, rules, teams, sites, rng, config, net });
@@ -1371,12 +1373,12 @@ function createRaidFlow(context, front) {
       mark: { x: rope.rope[0], y: rope[end][1] + 1.25, z: rope.rope[1] }, live: () => true });
     return list;
   }
-  const spaced = (label) => (/^[\x21-\x7e]/.test(label) ? ` ${label}` : label);
   const above = (pos, y) => ({ x: pos.x, y: pos.y + y, z: pos.z });
 
   // The search key and the hold key are the same F: it is for what is being looked at. A hold the
   // rules offer (a mate to revive, a post or a terminal to work) and a box side by side are told
-  // apart that way too. A hunt names the action and nothing else.
+  // apart that way too. The screen shows the key and one of three words (PROMPT), never what for;
+  // `hold` marks the key as one to keep down.
   function interaction(dt, hold) {
     if (throwAction.active) return { prompt: "", progress: null }; // the arm says it: no bar for a throw
     const using = useActions.current;
@@ -1403,7 +1405,7 @@ function createRaidFlow(context, front) {
         return { prompt: "", progress: 0 };
       } else {
         rings.feed(targets, { eye, focus: target, progress, visible }); // the ring is the bar
-        return { prompt: "搜刮中…", progress: null };
+        return { prompt: PROMPT.search, key: "F", progress: null };
       }
     }
     // At hand and looked at. What the rules hold is theirs to say: theirs is only ever `hold`.
@@ -1413,7 +1415,9 @@ function createRaidFlow(context, front) {
     if (hold && (!focus || hold.progress > 0 || !holdTarget || aimScore(holdTarget, eye, lookDir) <= aimScore(focus, eye, lookDir))) {
       rings.feed(targets, { eye, focus: holdTarget, progress: hold.progress, visible });
       return {
-        prompt: hold.progress > 0 ? `${hold.label} · ${((1 - hold.progress) * hold.seconds).toFixed(1)}s` : `按住 F ${hold.label}`,
+        prompt: hold.label,
+        key: "F",
+        hold: true,
         progress: holdTarget ? null : hold.progress,
         intent: down,
       };
@@ -1421,18 +1425,18 @@ function createRaidFlow(context, front) {
     const rope = focus?.spot === "rope" ? ropeAt(player.pos) : null;
     if (focus?.spot === "rope" && !rope) focus = null;
     rings.feed(targets, { eye, focus, visible });
-    if (!focus) return { prompt: "", progress: null };
+    // A ladder at hand is the player's own affair (src/player/ladder.js): it only has no word yet.
+    if (!focus) return player.ladderHint && !player.climbing ? { prompt: PROMPT.use, key: "F", progress: null } : { prompt: "", progress: null };
     if (rope) {
       if (pressed) raid.rope = { ...rope, t: 0, moved: false };
-      return { prompt: rope.end === "top" ? "按 F 沿绳索下到地下掩体" : "按 F 沿绳索上到闸门", progress: null };
+      return { prompt: PROMPT.use, key: "F", progress: null };
     }
     if (focus.spot === "loose") {
       if (pressed && !raid.grab && !equipmentMove && !useActions.current) {
         raid.grab = { thing: focus, t: 0 };
         updateGrab(0);
       }
-      const { qty } = focus.loot[0] || {};
-      return { prompt: `按 F 拾取${spaced(focus.label)}${qty > 1 ? ` ×${qty}` : ""}`, progress: null };
+      return { prompt: PROMPT.use, key: "F", progress: null };
     }
     if (pressed) {
       // What has been gone through once opens at once; over a relay as soon as the host says so.
@@ -1443,7 +1447,7 @@ function createRaidFlow(context, front) {
         if (!focus.loot) context.audio.play?.("reload_magout", { pos: focus.mark, pitch: 0.55, gain: 0.8 });
       }
     }
-    return { prompt: `按 F 搜索${spaced(focus.label)}`, progress: null };
+    return { prompt: PROMPT.search, key: "F", progress: null };
   }
 
   // Out by a beacon (src/effects/ascent.js). The rules have let go of this player: hands empty, nothing
@@ -1789,6 +1793,8 @@ function createRaidFlow(context, front) {
       wheel: wheel.open ? { hover: wheel.hover, pointer: wheel.pointer, counts: supplies } : null,
       packText: `${String(inventory.backpack.items.length).padStart(2, "0")} / ${inventory.backpack.slots}`,
       prompt: action.prompt,
+      promptKey: action.key || "",
+      promptHold: Boolean(action.hold),
       progress: action.progress,
       useId: using?.id || throwAction.current?.kind || null,
       useKind: using ? itemDef(using.id)?.kind : null,
@@ -1807,7 +1813,8 @@ function createRaidFlow(context, front) {
     // a hunter's fall is announced by the rules (onRulesEvent); the garrison's only here
     if (cause === "player" && !enemy.hunter) events.emit("player:takedown", { kind: "kill", enemy, headshot, major: enemy.archetype === "elite" || enemy.archetype === "boss" });
     // A hunter drops what its profile carries; the garrison drops by role.
-    if (raid.arena) return; // 3v3 对抗 is kits only: nothing drops
+    // Nothing at all in 3v3 对抗, which is kits only, nor from strays.
+    if (raid.arena || enemy.squadId?.startsWith("stray-")) return;
     const table = enemy.hunter ? archetypeOf(enemy.hunter.archetype).profile : enemy.archetype || "scav";
     field.killed({ enemy, pos: enemy.pos, table, seedKey: enemy.hunt ? `drop:${enemy.hunt.id}` : null });
   });

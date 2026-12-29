@@ -485,7 +485,7 @@ export function createHunterBots(context) {
         if (body !== victim?.body && (team === victim?.team || body.hunt?.target === victim?.body)) wake(body, now, BOT_PACE.hear);
       }
     }
-    if (event.type === "elite:arrived" || event.type === "beacon:started") muster();
+    if (["elite:arrived", "beacon:started", "strays:arrived"].includes(event.type)) muster();
     // Out by its squad's beacon. (This page's own player: raid.js.)
     if (event.type === "hunter:left" && unit?.hunter) {
       const { lift, radius } = match.config.extraction;
@@ -503,6 +503,7 @@ export function createHunterBots(context) {
         event.cause === "bleed" ? null : unit.hunt.attacker);
     } else if (event.type === "match:over") {
       for (const { body } of units) {
+        if (!body.hunt) continue; // long dead, its body somebody else's by now (hunt-deployment.js)
         body.dropTarget();
         body.hunt.target = body.hunt.destination = null;
         body.loop?.setGain(0);
@@ -577,7 +578,7 @@ export function createHunterBots(context) {
   function status() {
     return units.filter(u => u.kind !== GARRISON).map(({ id, team, archetype, name, body }) => ({
       id, team, archetype, name, pos: body.pos.clone(), health: body.hp, maxHealth: body.maxHp,
-      state: match.rules.statusOf(id), plan: body.hunt.plan,
+      state: match.rules.statusOf(id), plan: body.hunt?.plan ?? null,
     }));
   }
   return { begin, update, status, reset, respawn, arm, muster };

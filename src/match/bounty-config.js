@@ -115,6 +115,19 @@ export const BOUNTY = {
     watch: 0.65,
     reply: { time: 10, hold: 30, margin: 8, duck: 1.8, rest: 6, spread: 1.5 },
   },
+  // Strays: something to shoot at on the way. Small squads of the lowest grades hang in rooms a
+  // Mini-Boss could have had and has not, and leave nothing behind when they fall. `opening` squads
+  // are there from the start, `clearOfStart` metres from both insertions; `again` seconds (least,
+  // most) after the last of a squad fell another turns up in a room none has been in yet, as long as
+  // the Boss lives. Never on anybody: `clear` metres or more from every hunter of either squad, and
+  // where none of them could see it come. `squads`: what they are made of, one as likely as the next.
+  // `spread`: metres they hang apart (least, most). Metres: `apart` from each other, `clearOfElites`
+  // (those there by then: the last one may turn up in a room they already have).
+  strays: {
+    opening: 5, again: [40, 70],
+    squads: [["scav", "scav"], ["scav", "scav", "scav"], ["scav", "scav", "raider"]],
+    spread: [3, 6], apart: 35, clearOfStart: 50, clear: 60, clearOfElites: 30,
+  },
   // A time core lies where its Mini-Boss fell, in the box that is left of it: a player takes it out
   // of there (`reach`: how much further off than `range` the core may be from who opens the box), a
   // bot holds for `seconds`. It takes up a cell of a player's pack like anything else, and whoever
@@ -122,17 +135,18 @@ export const BOUNTY = {
   // it has to be held into an echo post.
   pickup: { seconds: 1, range: 2.4, reach: 2.2 },
   timeCore: { injectSeconds: 4 },
-  // Echo posts: `count` of them (least, most) inside the buildings, on walls, consoles and control
-  // panels, dealt by the seed as evenly over the site as they come, on no map. Each does two things.
+  // Echo posts: one in every building (src/world/indoor-spots.js), on a wall, a console or a control
+  // panel in there, dealt by the seed, on no map. Each does two things.
   // Read (a hold, once per squad and post) it throws up a hologram for `showSeconds`: the site in
   // miniature and one exact place on it, the nearest Mini-Boss this squad has not been shown yet, or
   // with none left the Boss. Then it takes time cores. With less than `rush` seconds on the clock it
   // takes the core first. All that gives a post away is a glint, `glint.lasts` seconds long, every
   // `glint.every` (least, most), seen from `glint.range` metres.
-  // Metres: `apart` from each other, `clearOfStart`, `clearOfElites`, `clearOfExits`.
-  echo: { count: [4, 6], readSeconds: 2.5, range: 2.4, showSeconds: 7, rush: 14,
+  // Metres, as far as the building has a place for it: `apart` from each other, `clearOfStart`,
+  // `clearOfElites`, `clearOfExits`.
+  echo: { readSeconds: 2.5, range: 2.4, showSeconds: 7, rush: 14,
     glint: { every: [4.5, 8], lasts: 0.55, range: 34 },
-    apart: 50, clearOfStart: 24, clearOfElites: 30, clearOfExits: 24 },
+    apart: 40, clearOfStart: 24, clearOfElites: 30, clearOfExits: 24 },
   // The terminals at the bunker doors are dead until `needs` time cores have been found: taken off the
   // ground by somebody, whoever it was and whatever became of them since. Then anyone can work any of
   // them; every door opens `openSeconds` later, for everyone and for good. It cannot be stopped.

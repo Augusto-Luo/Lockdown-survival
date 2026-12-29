@@ -30,8 +30,10 @@ const UP = "up", DOWNED = "downed", DEAD = "dead", GONE = "gone";
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const near = (a, b, range, height = 2.6) => flat(a, b) <= range && Math.abs((a.y || 0) - (b.y || 0)) <= height;
 const copy = (pos) => ({ x: pos.x, y: pos.y || 0, z: pos.z });
-// What a hold is called on screen: what the hand does, never what comes of it.
-const HOLD_LABEL = { revive: "救起", pickup: "拾取", take: "拾取", inject: "操作", gate: "操作", echo: "读取", beacon: "操作" };
+// What the interact key is called on screen, whatever it does: these three words and no others. A
+// hold is a mate to help up or anything else; boxes are searched (src/raid/raid.js).
+export const PROMPT = { use: "互动", search: "搜索", help: "施救" };
+const holdLabel = (kind) => (kind === "revive" ? PROMPT.help : PROMPT.use);
 
 // sites: {
 //   lair: { pos, label, spots },
@@ -40,19 +42,23 @@ const HOLD_LABEL = { revive: "救起", pickup: "拾取", take: "拾取", inject:
 //   gates: [{ id, label, pos }],                        the terminals, one per bunker door
 //   echoes: [{ id, pos }],                              where whoever works the post stands
 //   extractions: [{ id, team, pos, radius }],           one per team, its beacon in the middle
+//   strays: { spots: [{ pos }], opening: [{ index, squad }] },   rooms for them; who is there at first
 // }
 // emit(type, payload): every change something reacts to. What names a `team` and nothing else says
 // so is for that team's eyes and ears only (`private: true`).
-// rng: draws where the last squad turns up and when the Boss moves and roars (the referee's page
-// draws; mirrors are told).
+// rng: draws where the last squad and the later strays turn up and when the Boss moves and roars (the
+// referee's page draws; mirrors are told).
+// watched(pos): whether a hunter could see somebody turn up there (src/raid/spawning.js `inSight`).
 // bonus: seconds on top of the opening clock, from hunts left early (BOUNTY.carryover).
 // opensBoxes(id): this hunter takes a time core out of the box it lies in, by hand (`takeCore`); for
 // everybody else it is a hold like any other.
-export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {}, mirror = false, rng = Math.random, bonus = 0, opensBoxes = () => false }) {
+export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {}, mirror = false, rng = Math.random, bonus = 0, opensBoxes = () => false, watched = () => false }) {
   const status = new Map(); // combatant id -> { state, bleed, grace, revived, hold }
   const seen = new Map(); // team id -> Map<core id, pos>: time cores this team has walked up to
   const stronghold = (site) => ({ id: site.id, zone: site.zone, pos: copy(site.pos), label: site.label, title: site.title, alive: true });
   const heldCore = (site) => ({ id: `core-${site.id}`, title: site.title, site: site.id, state: "held", pos: copy(site.pos), carrier: null, team: null, got: false });
+  const rooms = sites.strays?.spots || [];
+  const stray = ({ index, squad }, n) => ({ id: `stray-${n + 1}`, index, squad, pos: copy(rooms[index].pos), gone: false });
   const extra = Math.max(0, Math.min(config.carryover?.max ?? 0, Number(bonus) || 0));
   const state = {
     time: 0,
@@ -81,10 +87,15 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     extractions: sites.extractions.map((point) => ({ ...point, pos: copy(point.pos), radius: point.radius ?? config.extraction.radius })),
     beacons: new Map(), // team id -> { point, pos, left, seconds }: the ones running
     drops: [], // { id, team, pos }: the squads that came down on a beacon, in order
+    // { id, index, squad, pos, gone }: the strays so far, in order. index: which of sites.strays.spots;
+    // squad: which of config.strays.squads; gone: none of them is left.
+    strays: (sites.strays?.opening || []).map(stray),
     left: new Map(), // team id -> { full, cores, who: [hunter id] }: who got out, and with what
     wiped: new Set(), // squads with nobody left in the match, dead or gone
   };
-  let moveAt = 0, roarAt = 0;
+  let moveAt = 0, roarAt = 0, countAt = 0;
+  // When the next squads of strays are to turn up. Those the deal found no room for come first.
+  const due = rooms.length ? Array.from({ length: config.strays.opening - state.strays.length }, (_, n) => config.strays.again[0] + n * 10) : [];
   const spent = () => state.injected + state.taken;
   // The terminals do nothing before enough time cores have been found.
   const locked = () => state.found < (config.gate.needs || 0);
@@ -189,7 +200,8 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   }
 
   // Enough cores are spent: it turns up in a room far from every human, wherever their bot mates are,
-  // and never within sight of anybody. With no humans in the match, far from everybody.
+  // and never within sight of anybody. With no humans in the match, far from everybody. Of the rooms
+  // that will do it takes one without strays; with none like that left (one time in nine) it joins them.
   function reinforce() {
     const { after, clear, unseen } = config.elites.later || {};
     if (!sites.late || state.late != null || !(spent() >= after)) return;
@@ -197,11 +209,52 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     const humans = people.filter((entry) => entry.kind === "player" || entry.human);
     const from = (list, pos) => list.reduce((least, entry) => Math.min(least, flat(posOf(entry), pos)), 999);
     const all = sites.late.spots.map((site, index) => ({ index, far: from(humans.length ? humans : people, site.pos), near: from(people, site.pos) }));
-    const quiet = all.filter((entry) => entry.near >= unseen), open = quiet.length ? quiet : all;
+    const quiet = all.filter((entry) => entry.near >= unseen && !watched(sites.late.spots[entry.index].pos)), open = quiet.length ? quiet : all;
     const far = open.filter((entry) => entry.far >= clear);
-    const { index } = far.length ? far[Math.min(far.length - 1, Math.floor(rng() * far.length))] : open.reduce((best, entry) => (entry.far > best.far ? entry : best));
+    const alone = far.filter(({ index }) => state.strays.every((squad) => squad.gone || flat(squad.pos, sites.late.spots[index].pos) >= config.strays.clearOfElites));
+    const { index } = far.length ? draw(alone.length ? alone : far) : open.reduce((best, entry) => (entry.far > best.far ? entry : best));
     const site = arrive(index);
     emit("elite:arrived", { site: site.id, title: site.title, pos: copy(site.pos) });
+  }
+
+  // ---------------------------------------------------------------- strays
+
+  const draw = (list) => list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
+
+  // A room no squad of them has been in, far from every hunter and out of their sight; -1 if there is
+  // none. The last Mini-Boss may still turn up in the same one: then there are more of them there.
+  function vacancy() {
+    const { clear, apart, clearOfElites } = config.strays;
+    const people = roster.hunters.filter((entry) => active(entry.id)).map(posOf), taken = new Set(state.strays.map((squad) => squad.index));
+    const open = rooms.map(({ pos }, index) => ({ pos, index })).filter(({ pos, index }) => !taken.has(index) &&
+      state.strays.every((squad) => squad.gone || flat(squad.pos, pos) >= apart) &&
+      people.every((other) => flat(other, pos) >= clear) && state.elites.every((elite) => flat(elite.pos, pos) >= clearOfElites));
+    while (open.length) {
+      const room = draw(open);
+      if (!watched(room.pos)) return room.index;
+      open.splice(open.indexOf(room), 1);
+    }
+    return -1;
+  }
+
+  // Once a second: a squad with nobody left on their feet is gone, and some time later there is another
+  // somewhere else. When no room will do, it waits for one.
+  function updateStrays() {
+    if (!rooms.length || state.time < countAt) return;
+    countAt = state.time + 1;
+    for (const squad of state.strays) {
+      if (squad.gone || roster.list.some((entry) => entry.body.alive && entry.id.startsWith(`${squad.id}-`))) continue;
+      squad.gone = true;
+      due.push(state.time + between(config.strays.again));
+      due.sort((a, b) => a - b);
+    }
+    if (!state.boss.alive || !(due[0] <= state.time)) return;
+    const index = vacancy();
+    if (index < 0) return;
+    due.shift();
+    const squad = stray({ index, squad: Math.floor(rng() * config.strays.squads.length) }, state.strays.length);
+    state.strays.push(squad);
+    emit("strays:arrived", { squad: squad.id, pos: copy(squad.pos) });
   }
 
   // ---------------------------------------------------------------- holds
@@ -212,7 +265,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   function action(combatant) {
     const pos = posOf(combatant);
     const { downed, bounty: pick, pickup, timeCore, echo, extraction } = config;
-    const hold = (kind, target, seconds) => ({ kind, target, seconds, label: HOLD_LABEL[kind] });
+    const hold = (kind, target, seconds) => ({ kind, target, seconds, label: holdLabel(kind) });
     for (const mate of roster.mates(combatant.id)) {
       if (of(mate.id).state === DOWNED && near(pos, posOf(mate), downed.reviveRange)) return hold("revive", mate.id, downed.reviveSeconds);
     }
@@ -634,6 +687,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       updateBoss(dt);
       updateIntel();
       updateBeacons(dt);
+      if (!state.over) updateStrays();
       // Out of time. A beacon that is running runs on, and everybody else has until then.
       if (!state.over && state.time >= state.deadline && !state.beacons.size) finish("timeout");
     },
@@ -678,6 +732,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
         intel: [...state.intel].map(([team, intel]) => [team, intel.earned ? 1 : 0, intel.prize ? 1 : 0, [...intel.read], [...intel.shown]]),
         beacons: [...state.beacons].map(([team, beacon]) => [team, beacon.point, spot(beacon.pos), short(beacon.left), beacon.seconds]),
         drops: state.drops.map((drop) => [drop.id, drop.team, spot(drop.pos)]),
+        strays: state.strays.map((squad) => [squad.index, squad.squad, squad.gone ? 1 : 0]),
         left: [...state.left].map(([team, left]) => [team, left.full ? 1 : 0, left.cores, left.who]),
         wiped: [...state.wiped],
         status: [...status].map(([id, entry]) => [id, entry.state, short(entry.bleed), short(entry.grace), entry.revived,
@@ -711,6 +766,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       state.beacons.clear();
       for (const [team, point, at, left, seconds] of snap.beacons) state.beacons.set(team, { point, pos: unspot(at), left, seconds });
       state.drops = snap.drops.map(([id, team, at]) => ({ id, team, pos: unspot(at) }));
+      state.strays = snap.strays.map(([index, squad, gone], n) => ({ ...stray({ index, squad }, n), gone: Boolean(gone) }));
       state.left.clear();
       for (const [team, full, cores, who] of snap.left) state.left.set(team, { full: Boolean(full), cores, who });
       state.wiped.clear();
@@ -718,7 +774,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       status.clear();
       for (const [id, entryState, bleed, grace, revived, hold] of snap.status) {
         status.set(id, { state: entryState, bleed, grace, revived,
-          hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: HOLD_LABEL[hold[0]] } : null });
+          hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: holdLabel(hold[0]) } : null });
       }
       seen.clear();
       for (const [team, list] of snap.seen) seen.set(team, new Map(list.map(([id, at]) => [id, unspot(at)])));

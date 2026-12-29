@@ -21,21 +21,24 @@ export const LOOT_SPOTS = [
   { id: "hall-top-crate", label: "21 号货箱", tier: "military", stash: "lid", at: [-63.818, 9.5, 36.288], out: [0.216, 0.976], size: [0.84, 0.17, 0.62], indoor: true, paint: "acid" },
   // S1, the workshop
   { id: "shop-loft-crate", label: "45 号货箱", tier: "ammo", stash: "lid", at: [-68.84, 5.5, 86.548], out: [0.199, 0.98], size: [0.84, 0.17, 0.62], indoor: true, paint: "acid" },
-  { id: "shop-top-crate", label: "47 号货箱", tier: "military", stash: "lid", at: [-58.184, 9.4, 78.678], out: [0.199, 0.98], size: [0.76, 0.17, 0.56], indoor: true, paint: "bone" },
   { id: "shop-line", label: "流水线周转箱", tier: "salvage", stash: "drawer", at: [-46.709, 1.56, 83.946], out: [0.197, 0.98], size: [0.7, 0.3, 0.36], indoor: true, paint: "acid" },
-  // S1, the hub's upper floor and the undercroft below it
-  { id: "hub-cabinet", label: "急救柜", tier: "medical", stash: "door", at: [-33.75, 9.7, 71.087], out: [0.977, -0.215], size: [0.62, 0.8, 0.24], indoor: true, paint: "steel" },
+  // S1, the undercroft below the hub
   { id: "under-shelf", label: "底层货架箱", tier: "supply", stash: "tote", at: [-29.966, 0.91, 58.639], out: [0.977, -0.215], size: [0.62, 0.66, 0.7], indoor: true, paint: "acid" },
   // C1 and E2, the gallery and the dispatch hall at its end
   { id: "gallery-crate", label: "17 号货箱", tier: "ammo", stash: "lid", at: [-0.002, 9.3, 53.631], out: [-0.208, -0.978], size: [0.76, 0.17, 0.56], indoor: true, paint: "acid" },
   { id: "dispatch-line", label: "调度线货箱", tier: "medical", stash: "drawer", at: [22.03, 9.63, 43.78], out: [0.211, 0.977], size: [0.86, 0.34, 0.36], indoor: true, paint: "acid" },
   { id: "dispatch-case", label: "41 号货箱", tier: "military", stash: "lid", at: [29.541, 9.5, 32.468], out: [0.208, 0.978], size: [0.84, 0.17, 0.62], indoor: true, paint: "bone" },
-  { id: "dispatch-crate", label: "43 号货箱", tier: "supply", stash: "lid", at: [29.749, 9.6, 46.432], out: [-0.208, -0.978], size: [0.9, 0.17, 0.66], indoor: true, paint: "acid" },
   // E1, the control hall
   { id: "ctrl-rack-west", label: "7 号机柜", tier: "military", stash: "door", at: [38.79, 6.42, -28.911], out: [0.2, 0.98], size: [0.66, 0.8, 0.24], indoor: true, paint: "black" },
-  { id: "ctrl-rack-east", label: "12 号机柜", tier: "salvage", stash: "door", at: [45.709, 6.42, -30.327], out: [0.201, 0.98], size: [0.66, 0.8, 0.24], indoor: true, paint: "black" },
   { id: "ctrl-desk-front", label: "前排操作台", tier: "medical", stash: "drawer", at: [36.886, 6.2, -2.513], out: [-0.2, -0.98], size: [0.72, 0.22, 0.36], indoor: true, paint: "black" },
   { id: "ctrl-gallery-rack", label: "廊道机柜", tier: "military", stash: "door", at: [31.33, 10.7, -17.177], out: [0.2, 0.98], size: [0.66, 0.8, 0.24], indoor: true, paint: "black" },
+  // N2, the research station: two in each arm, one either side of the wall between its rooms
+  { id: "station-optics-case", label: "光学仪器柜", tier: "salvage", stash: "lid", at: [28.281, 7.45, -96.562], out: [-0.978, 0.208], size: [0.84, 0.17, 0.5], indoor: true, paint: "frost" },
+  { id: "station-optics-bench", label: "光学工作台", tier: "supply", stash: "drawer", at: [23.153, 7.27, -116.737], out: [-0.978, 0.208], size: [0.62, 0.3, 0.36], indoor: true, paint: "frost" },
+  { id: "station-locker", label: "实验室更衣柜", tier: "medical", stash: "door", at: [35.042, 8.05, -65.629], out: [0.309, -0.951], size: [0.55, 0.84, 0.24], indoor: true, paint: "indigo" },
+  { id: "station-cold-rack", label: "样本冷柜", tier: "medical", stash: "door", at: [64.339, 7.75, -66.674], out: [-0.309, 0.951], size: [0.66, 0.8, 0.24], indoor: true, paint: "frost" },
+  { id: "station-node-rack", label: "31 号机柜", tier: "military", stash: "door", at: [11.911, 7.85, -60.09], out: [-0.669, -0.743], size: [0.66, 0.8, 0.24], indoor: true, paint: "frost" },
+  { id: "station-watch-desk", label: "值班台", tier: "salvage", stash: "drawer", at: [1.074, 7.08, -52.593], out: [0.669, 0.743], size: [0.72, 0.22, 0.36], indoor: true, paint: "frost" },
   // E3, the parking decks: service doors in the columns, on both levels
   { id: "deck-column-n", label: "立柱消防柜", tier: "medical", stash: "door", at: [88.641, 1.99, -27.03], out: [0.966, -0.259], size: [0.4, 0.62, 0.2], indoor: true, paint: "concrete" },
   { id: "deck-column-up", label: "上层立柱柜", tier: "ammo", stash: "door", at: [107.176, 5.38, -40.249], out: [-0.966, 0.259], size: [0.4, 0.62, 0.2], indoor: true, paint: "concrete" },
@@ -45,8 +48,6 @@ export const LOOT_SPOTS = [
   // hatches in the open ground where nothing does (W3, E4, S2)
   { id: "north-crate", label: "76 号货箱", tier: "supply", stash: "lid", at: [44.852, 1.76, -129.918], out: [-0.342, -0.94], size: [1, 0.17, 0.7], indoor: false, paint: "acid" },
   { id: "north-container", label: "货场货柜", tier: "military", stash: "door", at: [17.621, 1.7, -147.414], out: [-0.342, -0.94], size: [0.8, 1, 0.24], indoor: false, paint: "bone" },
-  { id: "court-switch", label: "球场配电柜", tier: "salvage", stash: "door", at: [58.311, 1.35, -87.296], out: [-0.978, 0.208], size: [0.62, 0.8, 0.24], indoor: false, paint: "ink" },
-  { id: "court-plant", label: "设备柜", tier: "medical", stash: "door", at: [6.923, 1.1, -83.445], out: [0.208, 0.978], size: [0.62, 0.76, 0.24], indoor: false, paint: "white" },
   { id: "spine-module", label: "步道设备箱", tier: "supply", stash: "lid", at: [-40.138, 1.49, -95.715], out: [0.978, -0.208], size: [0.9, 0.17, 0.48], indoor: false, paint: "white" },
   { id: "scrap-crate", label: "99 号货箱", tier: "salvage", stash: "lid", at: [-66.255, 1.66, -69.534], out: [0.233, 0.972], size: [1, 0.17, 0.72], indoor: false, paint: "lime" },
   { id: "grove-hatch", label: "检修井", tier: "supply", stash: "lid", at: [-62, 0.46, -112], out: [1, 0], size: [0.86, 0.17, 0.62], indoor: false, paint: "iron" },

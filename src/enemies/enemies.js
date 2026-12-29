@@ -55,7 +55,7 @@ var ENEMY_TUNING = {
   exposureUp: 0.1,
   exposureDown: 0.45,
   poolGulls: 10,
-  poolHounds: 30, // both squads, the garrison with its last Mini-Boss, and two squads down on beacons
+  poolHounds: 45, // both squads, the garrison with its last Mini-Boss, the strays, and the squads down on beacons
   maxWrecks: DISSOLVE.bodies, // the dead that are still coming apart; one more and the oldest is cut short
   maxBolts: 32,
 };

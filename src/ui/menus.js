@@ -59,8 +59,8 @@ var KEYBOARD_CONTROLS_HTML = `
     <div><dt>换弹</dt><dd><kbd>R</kbd></dd></div>
     <div><dt>切换武器</dt><dd><kbd>1</kbd><kbd>2</kbd> 或鼠标滚轮</dd></div>
     <div><dt>左右探头</dt><dd>按住 <kbd>Q</kbd> / <kbd>E</kbd></dd></div>
-    <div><dt>搜刮 / 拾取</dt><dd>靠近容器或掉落物，按 <kbd>F</kbd></dd></div>
-    <div><dt>互动 / 救人</dt><dd>靠近后按住 <kbd>F</kbd></dd></div>
+    <div><dt>互动 / 搜索</dt><dd>靠近后按 <kbd>F</kbd>，键帽下有横线的要按住</dd></div>
+    <div><dt>施救</dt><dd>靠近倒地的队友，按住 <kbd>F</kbd></dd></div>
     <div><dt>手电</dt><dd><kbd>L</kbd>（仅赏金撤离）</dd></div>
     <div><dt>投掷物</dt><dd><kbd>G</kbd> 投出，<kbd>Z</kbd> 切换闪光弹 / 破片手雷</dd></div>
     <div><dt>地图</dt><dd><kbd>M</kbd></dd></div>
@@ -124,7 +124,7 @@ function createMenus(context, e) {
           <button class="mx-login-link" type="button" data-act="settings">设置</button>
         </form>
       </div>
-      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 搜刮 / 互动 / 救人</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><button class="mx-film-watch" type="button" aria-pressed="false" title="从头观看 24 秒片头">第七回声  ↗</button><button class="mx-film-toggle" type="button" title="切换背景播放">暂停</button><span class="mx-barcode" aria-hidden="true"></span></footer>
+      <footer class="mx-foot"><span><kbd>WASD</kbd> 移动</span><span><kbd>左键</kbd> 射击</span><span><kbd>右键</kbd> 瞄准</span><span><kbd>F</kbd> 互动 / 搜索 / 施救</span><span><kbd>G</kbd> 投掷</span><span><kbd>M</kbd> 地图</span><span><kbd>ESC</kbd> 暂停</span><button class="mx-film-watch" type="button" aria-pressed="false" title="从头观看 24 秒片头">第七回声  ↗</button><button class="mx-film-toggle" type="button" title="切换背景播放">暂停</button><span class="mx-barcode" aria-hidden="true"></span></footer>
     </section>
     <section class="m-screen mx-pause" data-s="paused" aria-label="已暂停">
       <div class="mx-pause-card">

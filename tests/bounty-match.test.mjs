@@ -5,8 +5,8 @@ import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
 // The hunt from insertion to the end, played by bots over eight seeded raids: time cores go into the
 // posts, the bunker opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
-// Rates, since any one raid may end in a double wipe (over 24 seeds: 11 extractions, 7 double wipes,
-// 6 out of time; tests/bounty-pace.mjs prints a raid).
+// Rates, since any one raid may end in a double wipe (over 48 seeds: 14 extractions, 21 double
+// wipes, 4 out of time, 9 in which somebody left without the Boss's core; tests/bounty-pace.mjs prints a raid).
 test("eight seeded hunts run the whole chain and end inside the shared clock", async t => {
   const results = [];
   for (let seed = 1; seed <= 8; seed++) {
@@ -26,7 +26,7 @@ test("eight seeded hunts run the whole chain and end inside the shared clock", a
   assert.ok(results.filter(r => r.reason === "extract").length >= 3, "extractions");
 });
 
-test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 budget", async t => {
+test("player camera and five hunters plus nineteen garrison and the strays meet the 4.5 ms P95 budget", async t => {
   const ctx = await campus(3), setup = campusSetup(ctx);
   const alpha = setup.teams[0];
   alpha.members[0] = { id: "player", slot: "player", name: "你" };
@@ -36,7 +36,9 @@ test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 
   ctx.camera.lookAt(setup.sites.lair.pos);
   ctx.camera.updateMatrixWorld();
   const match = startMatch(ctx, setup);
-  assert.deepEqual(match.counts, { hunters: 5, garrison: 16 });
+  const strays = match.rules.state.strays.reduce((sum, { squad }) => sum + BOUNTY.strays.squads[squad].length, 0);
+  assert.ok(strays >= 8);
+  assert.deepEqual(match.counts, { hunters: 5, garrison: 16 + strays });
   // two cores in: the last Mini-Boss squad comes on top of all that
   const { state } = match.rules, bot = match.roster.members("alpha").find(entry => entry.id !== "player");
   const stood = bot.body.pos.clone();
@@ -46,7 +48,7 @@ test("player camera and five hunters plus nineteen garrison meet the 4.5 ms P95 
     for (let i = 0; i < 70; i++) match.rules.update(0.1, { [bot.id]: { interact: true } });
   }
   bot.body.pos.copy(stood);
-  assert.equal(match.roster.members("garrison").length, 19);
+  assert.equal(match.roster.members("garrison").length, 19 + strays);
   for (const [label, pos] of [["insertion", ctx.player.pos], ["lair", setup.sites.lair.pos]]) {
     ctx.player.pos.copy(pos);
     ctx.player.eye.copy(ctx.player.pos).y += 1.68;

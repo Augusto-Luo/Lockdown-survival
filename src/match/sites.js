@@ -1,5 +1,5 @@
-// Where one match happens: an insertion point per team, the Mini-Boss strongholds and the echo posts
-// inside the buildings, the Boss lair in the hall and each team's own way out, back up on the
+// Where one match happens: an insertion point per team, the Mini-Boss strongholds, the strays and the
+// echo posts inside the buildings, the Boss lair in the hall and each team's own way out, back up on the
 // surface. Pure selection over positions handed in, so the same
 // picker serves the game, the headless arena and the tests.
 import { ECHO_SPOTS, INDOOR_ROOMS } from "../world/indoor-spots.js";
@@ -87,7 +87,7 @@ function drawApart(pool, count, apart, rng) {
 
 // starts: [{ id, label, pos, ... }]. candidates: surface positions a squad can stand on ({ pos } or
 // a bare vector). rooms, spots: what the insides of the buildings offer a Mini-Boss squad and an echo
-// post ([{ pos }], a post's with `body`, `at` and `out`: src/world/indoor-spots.js). hall: positions on the bunker floor ({ pos, room } or
+// post ([{ pos }], a post's with `building`, `body`, `at` and `out`: src/world/indoor-spots.js). hall: positions on the bunker floor ({ pos, room } or
 // a bare vector). gates: [{ id, label, pos }] and shafts: [{ id, door, inside }] (every way out of the
 // bunker), passed through.
 // zoneOf(pos) -> zone code, labelOf(pos) -> place name. squadFits(pos) -> room for an elite squad,
@@ -170,27 +170,27 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
     return { id: `exit-${team.id}`, team: team.id, pos: exits[index].pos };
   });
 
-  // The echo posts: inside, off the insertions, the strongholds and the ways out. Of a few draws, all
-  // of them `apart`, the one that leaves the site's ground least far from a post is kept: spread
-  // evenly, and still somewhere else every time. What cannot be had is relaxed a step at a time.
-  const { count: [least, most], apart: posted, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
-  const count = least + Math.min(most - least, Math.floor(rng() * (most - least + 1)));
-  const sample = open.filter((_, index) => index % 3 === 0);
-  const reach = (set) => sample.reduce((sum, pos) => sum + Math.min(...set.map((post) => flat(post.pos, pos))), 0);
-  let posts = [];
-  for (let scale = 1; posts.length < count && scale > 0.2; scale *= 0.85) {
-    const free = spots.filter(({ pos }) => clearOf(chosen, pos, offStart * scale) && clearOf(elites, pos, offElites * scale) &&
-      clearOf(extractions, pos, offExits * scale));
-    let nearest = Infinity;
-    for (let draw = 0; draw < 5; draw++) {
-      const set = drawApart(free, count, posted * scale, rng);
-      if (set.length < count) continue;
-      const cost = reach(set);
-      if (cost < nearest) { posts = set; nearest = cost; }
+  // The echo posts: one in every building, whatever else is in it, on one of its places off the
+  // insertions, the strongholds and the ways out if it has one (the furthest off them otherwise). Of a
+  // few draws the first with all of them `apart` is kept, or the one that comes closest to it.
+  const { apart: posted, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
+  const buildings = new Map();
+  for (const spot of spots) buildings.set(spot.building, [...(buildings.get(spot.building) || []), spot]);
+  const pools = [...buildings.values()].map((all) => {
+    let free = [];
+    for (let scale = 1; !free.length && scale > 0.1; scale *= 0.85) {
+      free = all.filter(({ pos }) => clearOf(chosen, pos, offStart * scale) && clearOf(elites, pos, offElites * scale) &&
+        clearOf(extractions, pos, offExits * scale));
     }
+    return free.length ? free : all;
+  });
+  let posts = [], widest = -1;
+  for (let draw = 0; draw < 24 && widest < posted; draw++) {
+    const set = pools.map((pool) => pick(pool, rng));
+    const gap = Math.min(...set.flatMap((post, index) => set.slice(index + 1).map((other) => flat(post.pos, other.pos))));
+    if (gap > widest) { posts = set; widest = gap; }
   }
-  if (posts.length < least) throw new Error("sites: too few places for the echo posts");
-  const echoes = posts.map(({ zone, ...spot }, index) => ({ id: `echo-${index + 1}`, ...spot }));
+  const echoes = posts.map(({ zone, building, ...spot }, index) => ({ id: `echo-${index + 1}`, ...spot }));
 
   // Where the last Mini-Boss may turn up later: every room clear of the posts, the ways out, the run
   // home and the strongholds held from the start. The rules pick one when it is time.
@@ -202,6 +202,22 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
     if (spots.length >= 6) late = { id: `elite-${opening + 1}`, title: titles[opening].id, spots };
   }
 
+  // The strays: every room off the strongholds held from the start is a place for them. The squads
+  // there from the start are `apart` from each other and well off both insertions. The last
+  // Mini-Boss may turn up where one of them is.
+  const { opening: squads, squads: kinds, apart: strewn, clearOfStart: offInsertion, clearOfElites: offHeld } = config.strays;
+  const vacant = rooms.filter(({ pos }) => clearOf(elites, pos, offHeld)).map(({ pos }, index) => ({ index, pos }));
+  const free = vacant.filter(({ pos }) => clearOf(chosen, pos, offInsertion));
+  let first = [];
+  for (let attempt = 0; attempt < 12 && first.length < squads; attempt++) {
+    const set = drawApart(free, squads, strewn, rng);
+    if (set.length > first.length) first = set;
+  }
+  const strays = {
+    spots: vacant.map(({ pos }) => ({ pos })),
+    opening: first.map(({ index }) => ({ index, squad: Math.floor(rng() * kinds.length) })),
+  };
+
   return { teams, elites, late, lair, gates: gates.map((gate) => ({ ...gate })), shafts: shafts.map((shaft) => ({ ...shaft })), extractions,
-    echoes };
+    echoes, strays };
 }

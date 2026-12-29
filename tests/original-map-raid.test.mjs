@@ -16,6 +16,7 @@ import { createRandom } from "../src/core/random.js";
 import { LOOT } from "../src/raid/items.js";
 import { behindGates } from "../src/match/gates.js";
 import { BUNKER_ROOMS, bunkerRoomAt } from "../src/world/bunker-rooms.js";
+import { ECHO_SPOTS } from "../src/world/indoor-spots.js";
 
 const asset = (name) => JSON.parse(readFileSync(new URL(`../public/campus/${name}`, import.meta.url), "utf8"));
 const map = asset("map.json");
@@ -128,9 +129,9 @@ test("every original raid point is safe and reachable from every spawn", async (
     });
     assert.equal(sites.elites.length, BOUNTY.elites.opening);
     assert.equal(new Set([...sites.elites, sites.late].map((site) => site.title)).size, BOUNTY.elites.titles.length);
-    assert.ok(sites.echoes.length >= BOUNTY.echo.count[0] && sites.echoes.length <= BOUNTY.echo.count[1]);
+    assert.equal(sites.echoes.length, new Set(ECHO_SPOTS.map((spot) => spot.building)).size);
     assert.equal(sites.lair.zone, BOUNTY.lairZone);
-    const goals = [...sites.elites, ...sites.late.spots, ...sites.gates, sites.lair, ...sites.extractions, ...sites.echoes];
+    const goals = [...sites.elites, ...sites.late.spots, ...sites.strays.spots, ...sites.gates, sites.lair, ...sites.extractions, ...sites.echoes];
     for (const team of sites.teams) {
       assert.ok(team.start.pos.y > -1, `seed ${seed}: ${team.id} starts on the surface`);
       for (const goal of goals) assert.ok(physics.nav.canReach(team.start.pos, goal.pos), `seed ${seed}: ${team.start.label} -> ${goal.id || goal.zone}`);
