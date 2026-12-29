@@ -46,7 +46,7 @@ export const LOOT_SPOTS = [
   { id: "north-crate", label: "76 号货箱", tier: "supply", stash: "lid", at: [44.852, 1.76, -129.918], out: [-0.342, -0.94], size: [1, 0.17, 0.7], indoor: false, paint: "acid" },
   { id: "north-container", label: "货场货柜", tier: "military", stash: "door", at: [17.621, 1.7, -147.414], out: [-0.342, -0.94], size: [0.8, 1, 0.24], indoor: false, paint: "bone" },
   { id: "court-switch", label: "球场配电柜", tier: "salvage", stash: "door", at: [58.311, 1.35, -87.296], out: [-0.978, 0.208], size: [0.62, 0.8, 0.24], indoor: false, paint: "ink" },
-  { id: "court-plant", label: "设备柜", tier: "medical", stash: "door", at: [3.323, 1.1, -66.345], out: [0.208, 0.978], size: [0.62, 0.76, 0.24], indoor: false, paint: "white" },
+  { id: "court-plant", label: "设备柜", tier: "medical", stash: "door", at: [8.823, 1.1, -82.845], out: [0.208, 0.978], size: [0.62, 0.76, 0.24], indoor: false, paint: "white" },
   { id: "spine-module", label: "步道设备箱", tier: "supply", stash: "lid", at: [-40.138, 1.49, -95.715], out: [0.978, -0.208], size: [0.9, 0.17, 0.48], indoor: false, paint: "white" },
   { id: "scrap-crate", label: "99 号货箱", tier: "salvage", stash: "lid", at: [-66.255, 1.66, -69.534], out: [0.233, 0.972], size: [1, 0.17, 0.72], indoor: false, paint: "lime" },
   { id: "grove-hatch", label: "检修井", tier: "supply", stash: "lid", at: [-62, 0.46, -112], out: [1, 0], size: [0.86, 0.17, 0.62], indoor: false, paint: "iron" },

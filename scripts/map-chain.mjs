@@ -26,7 +26,7 @@ const REGIONS = {
   tower: [-6, -40, 124, 112], // E2 relay works: the 3v3 arena's fence and about 20 m of street round it
   west: [-110, -40, 24, 112], // B09, B11 and the array yard's south half
   yard: [-126, -100, -14, 34], // the loading yard, its four bunker entrances and the hall below
-  station: [-20, -120, 80, -30], // the research station and the north yard
+  station: [-20, -130, 86, -30], // the research station and the north yard
   walls: [-140, -222, 5, 120], // the folded campus (fold_works.py on the last lockdown-fold.blend) and the ground before it
 };
 const BLENDER = process.env.BLENDER || "/Applications/Blender.app/Contents/MacOS/Blender";

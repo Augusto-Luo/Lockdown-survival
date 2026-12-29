@@ -1319,6 +1319,12 @@ import shaft_works as SW  # noqa: E402
 bpy.context.view_layer.update()
 REGISTRY["shaftWorks"] = {"ropes": SW.run()["ropes"]}
 
+# ------------------------------------------------------------------ 19. station works: N2's research station rebuilt low and heavy, with rooms and stairs through its piers
+import station_works as STW  # noqa: E402
+bpy.context.view_layer.update()
+_station = STW.build()
+REGISTRY["stationWorks"] = {k: _station[k] for k in ("triangles", "hidden", "moved")}
+
 # ------------------------------------------------------------------ save
 for o in bpy.context.scene.objects:
     if any(w in o.name for w in HELPER_WORDS):

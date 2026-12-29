@@ -1,24 +1,24 @@
 {
   "source": {
-    "sha256": "4adbb37e98b228890b8cec6065e335df090d4d4eb3bed3765631d5fe47e4dada",
-    "bytes": 60129680,
-    "triangles": 1016224,
-    "vertices": 1356493,
-    "primitives": 1021,
-    "materials": 357,
-    "imageBytes": 7184025
+    "sha256": "1a9a4fc140b941f0854faa7795225d02d4d89d72e6fd0abcde9a8ba0aa8a5953",
+    "bytes": 69301604,
+    "triangles": 1181897,
+    "vertices": 1592166,
+    "primitives": 1036,
+    "materials": 360,
+    "imageBytes": 6840053
   },
   "output": {
-    "sha256": "11ce6173fe836b6a122c9a6cc329ce8244f647f9508a2963f894a8b8211a8c99",
-    "bytes": 21476476,
-    "triangles": 1016224,
-    "vertices": 1323523,
-    "primitives": 517,
-    "staticBatches": 481,
+    "sha256": "a2e942f5ac7af63cf54464b6e66738d88a84091488939167e088cfd7488cb2c7",
+    "bytes": 24377028,
+    "triangles": 1181897,
+    "vertices": 1559196,
+    "primitives": 520,
+    "staticBatches": 484,
     "treeParts": 22,
     "treeCopiesDropped": 14,
-    "materials": 105,
-    "imageBytes": 4559500
+    "materials": 106,
+    "imageBytes": 4394664
   },
   "sunReach": {
     "cast": {
@@ -49,16 +49,16 @@
   "positionStepMillimetres": 0.1221,
   "normalBits": 16,
   "worstNormalDegrees": 0.00473,
-  "zeroNormalsInSource": 229,
+  "zeroNormalsInSource": 200,
   "streamBytes": {
-    "position": 7858931,
-    "normal": 2890164,
-    "colour": 197253,
-    "pbr": 100011,
-    "index": 1066849,
-    "uv": 3741086,
+    "position": 9282340,
+    "normal": 3441447,
+    "colour": 227392,
+    "pbr": 115047,
+    "index": 1238920,
+    "uv": 4606289,
     "instances": 1120,
-    "images": 4559500
+    "images": 4394664
   },
   "mergedMaterials": [
     {
@@ -111,7 +111,7 @@
       ]
     },
     {
-      "name": "DRY_MIX88_MX_白色面板",
+      "name": "DRY_MIX87_MX_白色面板",
       "members": [
         "DRY_MX_白色面板",
         "DRY_MX_黑色结构",
@@ -165,7 +165,6 @@
         "DRY_W13_机房内腔暗面",
         "DRY_MX_品红设备",
         "DRY_W13_深炭灰瓷砖",
-        "DRY_HERO_cable_RS",
         "DRY_MX_UG_端板红",
         "DRY_MX_UG_涂装_red",
         "DRY_V06_stone",
@@ -353,18 +352,21 @@
       ]
     },
     {
-      "name": "DRY_MIX16_RW_dark",
+      "name": "DRY_MIX19_CW_night",
       "members": [
-        "DRY_RW_dark",
         "DRY_CW_night",
+        "DRY_RW_dark",
         "DRY_CW_dark",
-        "DRY_RW_green",
         "DRY_CW_acid",
+        "DRY_RW_green",
+        "DRY_RS_hull",
         "DRY_RW_acid",
+        "DRY_RS_blue",
         "DRY_RW_blue",
         "DRY_RW_bone",
         "DRY_CW_wine",
         "DRY_CW_red",
+        "DRY_RS_deep",
         "DRY_SW_figure",
         "DRY_CW_slate",
         "DRY_SW_rope",
@@ -426,16 +428,6 @@
       ]
     },
     {
-      "name": "DRY_MIX5_HERO_steel_dark_RS",
-      "members": [
-        "DRY_HERO_steel_dark_RS",
-        "DRY_HERO_uesc_blue",
-        "DRY_HERO_pod_black",
-        "DRY_HERO_hazard_yellow_RS",
-        "DRY_HERO_panel_white_RS"
-      ]
-    },
-    {
       "name": "WET_MIX4_RCP_骨白涂装",
       "members": [
         "WET_RCP_骨白涂装",
@@ -475,6 +467,22 @@
       "members": [
         "WET_CW_bone",
         "WET_CW_grey"
+      ]
+    },
+    {
+      "name": "DRY_MIX4_RS_white",
+      "members": [
+        "DRY_RS_white",
+        "DRY_RS_indigo",
+        "DRY_RS_pale",
+        "DRY_RS_floor"
+      ]
+    },
+    {
+      "name": "WET_MIX2_RS_indigo",
+      "members": [
+        "WET_RS_indigo",
+        "WET_RS_white"
       ]
     },
     {
