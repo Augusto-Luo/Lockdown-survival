@@ -99,10 +99,10 @@ test("one clock for everybody: only a core held into a post adds to it, three ti
 });
 
 test("what the last hunts were worth is on the clock from the start, and on its limit", () => {
-  const { rules, run, inject } = match({}, new Set(), { bonus: 180 });
-  assert.equal(rules.timeLeft(), BOUNTY.clock.startSeconds + 180);
+  const { rules, run, inject } = match({}, new Set(), { bonus: BOUNTY.carryover.max });
+  assert.equal(rules.timeLeft(), BOUNTY.clock.startSeconds + BOUNTY.carryover.max);
   inject(3);
-  assert.equal(rules.state.deadline, BOUNTY.clock.maxSeconds + 180);
+  assert.equal(rules.state.deadline, BOUNTY.clock.maxSeconds + BOUNTY.carryover.max);
   run(1);
   assert.equal(rules.state.over, null);
 });

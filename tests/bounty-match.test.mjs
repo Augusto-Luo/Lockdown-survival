@@ -5,8 +5,8 @@ import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
 // The hunt from insertion to the end, played by bots over eight seeded raids: time cores go into the
 // posts, the bunker opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
-// Rates, since any one raid may end in a double wipe (over 48 seeds: 14 extractions, 21 double
-// wipes, 4 out of time, 9 in which somebody left without the Boss's core; tests/bounty-pace.mjs prints a raid).
+// Rates, since any one raid may end in a double wipe (over 48 seeds: 19 extractions, 23 double
+// wipes, 1 out of time, 5 in which somebody left without the Boss's core; tests/bounty-pace.mjs prints a raid).
 test("eight seeded hunts run the whole chain and end inside the shared clock", async t => {
   const results = [];
   for (let seed = 1; seed <= 8; seed++) {

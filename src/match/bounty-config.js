@@ -8,12 +8,12 @@ export const BOUNTY = {
   // everybody `injectSeconds` more, whoever did it. There are three cores a match (elites.titles), so
   // it cannot run past `maxSeconds` (and what `carryover` put on it). Out of time, whoever is still
   // there and has no beacon running loses.
-  clock: { startSeconds: 270, injectSeconds: 170, maxSeconds: 780 },
+  clock: { startSeconds: 320, injectSeconds: 185, maxSeconds: 875 },
   // A squad that leaves without the Boss's core takes its time cores along into the next hunt:
   // `perCore` seconds each, added up over hunts left that way in a row, `max` at most. A hunt lost or
   // won outright empties it. The room keeps it (src/net/room.js); the better of the two squads'
   // goes onto the shared clock of the next hunt.
-  carryover: { perCore: 90, max: 210 },
+  carryover: { perCore: 60, max: 150 },
   // The weather of a hunt: as it is now up to `from` seconds in, blue hour from `to` on.
   dusk: { from: 75, to: 450 },
   protectSeconds: 6, // no damage right after insertion
