@@ -11,7 +11,7 @@ import {
   defineModuleExports,
 } from "../vendor/three-r180.js";
 import { vf, zc } from "../core/config.js";
-import { clamp, damp, lerp } from "../core/math.js";
+import { clamp, damp, lerp, smoothstep } from "../core/math.js";
 import { ARSENAL, buildWeaponModel } from "./arsenal.js";
 import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linearms.js";
 import { createAimReticle } from "./reticle.js";
@@ -826,9 +826,14 @@ async function createWeapon(context) {
         rc * def.recoilYaw * climb;
     const pulse = def.recoilPulse;
     const pitch = pulse ? pulse.pitch * bt : 0.0068 * pn * bt * rc * def.recoilPitch * climb * (0.85 + ae() * 0.3);
-    Me.addRecoil?.(pitch, Ti, pulse);
-    if (!pulse) {
-      Me.addShake?.(0.12 * bt * Math.min(2.2, rc) * def.recoilPitch);
+    const yaw = pulse?.yaw ? Ti + (Ti < 0 ? -1 : 1) * pulse.yaw * bt : Ti;
+    Me.addRecoil?.(pitch, yaw, pulse);
+    // Hound animates its own muzzle stroke. The bolt rifle keeps its
+    // mechanical springs in addition to the slower camera recovery.
+    if (!def.hound) {
+      const shake = pulse?.shake ?? (0.12 * bt * Math.min(2.2, rc) * def.recoilPitch);
+      const calm = pulse?.shake && globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      Me.addShake?.(calm ? shake * 0.4 : shake);
       k.kZ.v += 1.5 * lerp(1, 0.6, k.adsE) * rc * def.recoilKick;
       k.kP.v += 1.5 * bt * rc * def.recoilPitch * climb;
       k.kY.v += (ae() - 0.5) * 1 * bt * rc * def.recoilYaw * climb;
@@ -1032,9 +1037,8 @@ async function createWeapon(context) {
 
     // ---- trigger ----
     // Keep fractional frames at the cyclic limit, never bank time spent idle.
-    if (def.hound && k.cooldown <= 0) k.cooldown = 0;
-    else k.cooldown -= Me;
-    if (def.hound && Math.abs(k.cooldown) < 1e-7) k.cooldown = 0;
+    k.cooldown = k.cooldown > 0 ? k.cooldown - Me : 0;
+    if (Math.abs(k.cooldown) < 1e-7) k.cooldown = 0;
     let bt = be.gameplay !== false && !k.reload && !k.switch && !k.useActive && !we.climbing && e.visible && !ce.noFire && k.sprintT < 0.45;
     if (!bt) k.burstQueue = 0;
     if (def.hound) {
@@ -1089,8 +1093,7 @@ async function createWeapon(context) {
           context.events.emit("weapon:dry", { weapon: def.id }),
           (k.bump.v -= 0.08),
           reserveOf(s) > 0 && (k.autoReload = 0.32));
-    (k.cooldown < 0 && (k.cooldown = Math.max(k.cooldown, -0.001)),
-      k.t - k.lastShot > 0.24 &&
+    (k.t - k.lastShot > 0.24 &&
         (k.burst > 0 && (k.recPhase = ae() * 6.28), (k.burst = 0)),
       (k.bloom = Math.max(0, k.bloom - Me * 1.5)),
       k.t - k.lastShot > 0.11 &&
@@ -1349,7 +1352,12 @@ async function createWeapon(context) {
         reticle.place(holoAt.set(0, s.model.sightAboveGrip, def.holoZ).applyEuler(holoTurn).add(holoRest.set(0, adsY, back)));
       }
     }
-    if (!def.holoZ) reticle.place();
+    const pulse = def.recoilPulse;
+    if (pulse?.sight && k.boltT < pulse.end) {
+      // Let the etched cross rise inside the scope during the bolt cycle.
+      const rise = smoothstep(0, .04, k.boltT) * (1 - smoothstep(pulse.hold, pulse.end, k.boltT));
+      reticle.place(holoAt.set(0, pulse.sight * rise, -1));
+    } else if (!def.holoZ) reticle.place();
     ((gt -= k.useT * 0.3),
       (Ot += k.useT * 0.08),
       (xn -= k.useT * 0.5),

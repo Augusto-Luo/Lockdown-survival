@@ -46,19 +46,33 @@ test("only another human gets the PvP profile, applied once per ray after fallof
 test("opening kits allow time to react, burst guns cannot erase light plates in one trigger", () => {
   for (const id of ["m77", "bully", "magnum", "b33", "twin_tap"]) {
     const gun = guns[id], body = duel(gun);
-    assert.ok(body.seconds >= 0.6 && body.seconds <= 0.9, id);
+    assert.ok(body.seconds >= 1 && body.seconds <= 1.35, id);
     assert.ok(body.seconds > duel(gun, { original: true }).seconds);
     assert.ok(duel(gun, { part: "weak" }).shots > (gun.burst || 1));
     assert.ok(duel(gun, { part: "weak" }).seconds < body.seconds);
   }
   for (const id of ["longshot", "zeus", "wstr"]) {
     assert.equal(duel(guns[id]).shots, 2);
-    assert.equal(duel(guns[id], { part: "weak" }).shots, 1);
+    assert.equal(duel(guns[id], { part: "weak" }).shots, 2);
   }
   for (const gun of ARSENAL) {
     const times = [null, "vest_1", "vest_2", "vest_3"].map(vest => duel(gun, { vest }).seconds);
     assert.deepEqual(times, [...times].sort((a, b) => a - b));
     assert.ok(duel(gun, { hp: 118 }).seconds >= duel(gun).seconds);
+  }
+});
+
+test("full heavy armour leaves time to react and a carried load can still finish the duel", () => {
+  for (const gun of ARSENAL) {
+    for (const part of ["weak", "body"]) {
+      const close = duel(gun, { distance: 12, vest: "vest_3", part });
+      assert.ok(close.seconds >= (gun.pellets ? .5 : .9), gun.id);
+    }
+    for (const distance of [12, 30, 60]) {
+      if (distance > gun.range) continue;
+      const result = duel(gun, { distance, hp: 118, vest: "vest_3" });
+      assert.ok(Number.isFinite(result.seconds), gun.id + " at " + distance + " m");
+    }
   }
 });
 

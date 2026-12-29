@@ -452,7 +452,7 @@ test("PvP wire preserves the shooter's scaled hit, vest state and finishing head
   net.pump();
   assert.equal(g.hurts.length, 1);
   const [amount, by, , headshot] = g.hurts[0];
-  assert.equal(amount, 35.78);
+  assert.equal(amount, 26.5);
   assert.equal(by, "alpha-1");
   assert.equal(headshot, true);
   // A headshot that only downs the victim cannot turn a later body finish into a headshot.

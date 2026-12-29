@@ -14,6 +14,7 @@ import { CHARACTERS } from "../raid/characters.js";
 import { KITS, HOUND_SUPPLIES, kitDef, kitReserve } from "../raid/kits.js";
 import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
+import { pvpDamage } from "../weapons/damage.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
 import { ROOM, canEditBot, canMoveTo, createRoom, humans, isAdmin, seatOf } from "../net/room.js";
 import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.js";
@@ -46,7 +47,7 @@ const RUNNER_NOTES = {
 };
 // Which body a bot seat shows.
 
-const STAT_MAX = { damage: 152, rpm: 1080, range: 80, mag: 32, handling: 0.4 };
+const STAT_MAX = { damage: 96, rpm: 1080, range: 80, mag: 32, handling: 0.4 };
 const ARCHETYPE_IDS = Object.keys(BOUNTY.archetypes);
 const KIT_IDS = KITS.map((kit) => kit.id);
 const mmss = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
@@ -60,8 +61,9 @@ function weaponStats(id, reserve) {
   const def = ARSENAL.find((entry) => entry.id === id);
   if (!def) return [];
   const pellets = def.pellets || 1;
+  const human = pvpDamage(def, 0, "body") * pellets;
   return [
-    { name: "伤害", value: pellets > 1 ? `${def.damage}×${pellets}` : String(def.damage), ratio: (def.damage * pellets) / STAT_MAX.damage },
+    { name: "对人/守军", value: `${human} / ${def.damage * pellets}`, ratio: human / STAT_MAX.damage },
     { name: "射速", value: `${def.rpm} RPM`, ratio: def.rpm / STAT_MAX.rpm },
     { name: "有效射程", value: `${def.falloff.start} m`, ratio: def.falloff.start / STAT_MAX.range },
     { name: "弹匣 + 备弹", value: `${def.magSize} + ${reserve} 发`, ratio: def.magSize / STAT_MAX.mag },

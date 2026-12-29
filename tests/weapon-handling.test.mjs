@@ -682,3 +682,56 @@ test("Running with the revolver lifts the muzzle instead of laying the gun over"
   assert.ok(pitch > 0.7, `muzzle up: ${pitch}`);
   assert.ok(Math.abs(roll) < 0.2, `upright: ${roll}`);
 });
+
+test("LONGSHOT shakes, lifts the cross and recovers without undoing mouse aim", async () => {
+  const { context } = await setupPlayer();
+  const { camera, input, player, weapon } = context;
+  const cross = camera.getObjectByName("aim-reticle");
+  await weapon.setPrimary("longshot");
+  for (const fps of [30, 60, 144]) {
+    const step = () => { player.update(1 / fps); weapon.update(1 / fps); };
+    player.reset();
+    weapon.reset();
+    input.ads = true;
+    for (let i = 0; i < fps; i++) step();
+    const scale = player.lookScale;
+    input.fire = true;
+    step();
+    input.fire = false;
+    let roll = 0, lift = 0, pitch = 0;
+    for (let i = 0; i < fps; i++) {
+      input.look.dy = i === 3 ? .014 : 0;
+      input.look.dx = i === 3 ? .021 : 0;
+      step();
+      roll = Math.max(roll, Math.abs(camera.rotation.z));
+      if (cross.visible) lift = Math.max(lift, cross.position.y);
+      pitch = Math.max(pitch, Math.asin(player.forward.y) - player.pitch);
+      if (i === Math.floor(fps / 2)) {
+        assert.ok(camera.rotation.x - player.pitch > .012, "still recovering after half a second");
+        assert.ok(cross.position.y > 0);
+      }
+    }
+    assert.ok(roll > .005 && lift > .003 && pitch > .045, [fps, roll, lift, pitch].join(", "));
+    assert.equal(cross.position.y, 0);
+    assert.ok(Math.abs(camera.rotation.x + .014 * scale) < 1e-6);
+    assert.ok(Math.abs(camera.rotation.y + .021 * scale) < 1e-6);
+  }
+});
+
+test("M77 fires at 360 RPM from rest through a full magazine at 30/60/144 Hz", async () => {
+  const { context, shots } = setup();
+  const weapon = await createWeapon(context);
+  await weapon.setPrimary("m77");
+  assert.equal(weapon.rpm, 360);
+  for (const fps of [30, 60, 144]) {
+    weapon.reset();
+    shots.length = 0;
+    context.input.fire = false;
+    for (let i = 0; i < fps; i++) weapon.update(1 / fps);
+    context.input.fire = true;
+    for (let i = 0; i < 5 * fps; i++) {
+      weapon.update(1 / fps);
+      assert.equal(shots.length, 1 + Math.floor(i * 6 / fps), fps + " Hz, frame " + i);
+    }
+  }
+});

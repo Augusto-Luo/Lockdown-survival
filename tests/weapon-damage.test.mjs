@@ -17,7 +17,7 @@ test("SMG damage falls to 45 percent by 48 metres and never drops further", () =
   near(damageAtRange(smg, 48), 8.1);
   near(damageAtRange(smg, 90), 8.1);
   const rifle = ARSENAL.find((def) => def.id === "m77");
-  near(damageAtRange(rifle, 100), 26 * 0.52); // tier 2 M77: 26 damage, floor 52%
+  near(damageAtRange(rifle, 100), 44 * 0.52); // tier 2 M77: 44 damage, floor 52%
 });
 
 test("only the shotgun, Longshot and a full ZEUS charge drop an unarmoured scav with one close body volley", () => {

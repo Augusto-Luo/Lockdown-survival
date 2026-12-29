@@ -41,15 +41,33 @@ function eliteHits(gun, facing, alreadyUp) {
 }
 
 test("bounty weak points against heavy vests and the elite's real frontal shield", () => {
-  const counts = {lever:2,revolver:3,m77:8,bully:13,magnum:5,twin_tap:4,b33:6,wstr:2,longshot:1,zeus:2};
+  const counts = {lever:3,revolver:4,m77:8,bully:19,magnum:5,twin_tap:6,b33:10,wstr:2,longshot:2,zeus:2};
   for (const def of ARSENAL) {
     const gun = bountyWeapon(def);
     const target = {vest:"vest_3",part:"weak"};
     assert.equal(duel(gun, target).shots, counts[gun.id],gun.id);
     if (!gun.hound) continue;
     assert.equal(duel(gun, {...target,hp:118}).shots, counts[gun.id]);
-    assert.equal(eliteHits(gun,true,true), counts[gun.id]+1);
-    assert.equal(eliteHits(gun,false,true), counts[gun.id]);
+    const unshielded = gun.id === "lever" ? 2 : 3;
+    assert.equal(eliteHits(gun,true,true), unshielded + 1);
+    assert.equal(eliteHits(gun,false,true), unshielded);
     assert.equal(eliteHits(gun,true,false), gun.id === "lever" ? 2 : 4);
+  }
+});
+
+test("12 m full-vest headshot breakpoints hold for both health pools in both PvP profiles", () => {
+  for (const hp of [100, 118]) {
+    for (const [id, vest, shots, seconds] of [
+      ["revolver", "vest_2", 3, 120 / 140],
+      ["revolver", "vest_3", 4, 180 / 140],
+      ["lever", "vest_3", 3, 1],
+    ]) {
+      const def = ARSENAL.find(gun => gun.id === id);
+      for (const gun of [def, bountyWeapon(def)]) {
+        const result = duel(gun, { distance: 12, hp, vest, part: "weak" });
+        assert.equal(result.shots, shots, id);
+        assert.ok(Math.abs(result.seconds - seconds) < 1e-6, id);
+      }
+    }
   }
 });
