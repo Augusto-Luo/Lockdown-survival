@@ -22,15 +22,27 @@ float fbm5(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a 
 float fbm3(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++){ s += a * n2(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.3; a *= 0.5; } return s / 0.875; }
 `;
 
+// The blue hour: overhead, half way down, along the horizon, and what the sun has left where it went.
+const DUSK_SKY = {
+  zenith: [0.014, 0.032, 0.085],
+  middle: [0.036, 0.077, 0.165],
+  horizon: [0.082, 0.132, 0.215],
+  band: [0.36, 0.2, 0.15],
+  below: [0.014, 0.022, 0.036],
+};
+const glslColor = (c) => `vec3( ${c.map((v) => v.toFixed(4)).join(", ")} )`;
+
 var SKY_COLOR_GLSL = `
+const vec3 DUSK_HORIZON = ${glslColor(DUSK_SKY.horizon)}, DUSK_BAND = ${glslColor(DUSK_SKY.band)};
 uniform vec3 uSunDir, uZen, uHor, uHorAway, uSunCol;
+uniform float uDusk; // 0 as the match begins, 1 the blue hour (dusk.js)
 float skyToSun(vec3 d){ return clamp(dot(normalize(d.xz + vec2(1e-5)), normalize(uSunDir.xz)) * 0.5 + 0.5, 0.0, 1.0); }
 vec3 horizonColor(vec3 d){
   float ts = skyToSun(d);
   vec3 c = mix(uHorAway, uHorAway * 1.25 + vec3(0.05, 0.03, 0.02), smoothstep(0.2, 0.75, ts));
   c = mix(c, uHor * vec3(1.9, 1.55, 1.2), pow(ts, 6.0));
   c = mix(c, vec3(1.0, 0.60, 0.24) * 3.4, pow(ts, 34.0));
-  return c;
+  return mix(c, mix(DUSK_HORIZON, DUSK_BAND, pow(ts, 7.0)), uDusk);
 }
 `;
 
@@ -146,6 +158,19 @@ void main(){
     low += uHor * 0.55 * pow(ts, 6.0) * exp(d.y * 7.0);
     col = mix(hc + uSunCol * pow(s, 48.0) * 1.5, low, smoothstep(0.0, 1.0, t));
   }
+  // the blue hour, through the same clouds
+  if (uDusk > 0.0) {
+    vec3 open_ = mix(${glslColor(DUSK_SKY.middle)}, ${glslColor(DUSK_SKY.zenith)}, smoothstep(0.10, 0.80, h));
+    open_ = mix(hc, open_, smoothstep(0.0, 0.26, h));
+    // the deck is a shade darker than the sky behind it, thin edges let some of it through
+    vec3 cloud = mix(${glslColor(DUSK_SKY.middle)} * 0.95, ${glslColor(DUSK_SKY.zenith)} * 0.80, thick) * (0.62 + 0.76 * relief);
+    // the last light on its underside, low over where the sun went
+    cloud += DUSK_BAND * pow(ts, 6.0) * exp(-h * 6.5) * (0.12 + 0.75 * relief * relief);
+    cloud = mix(cloud, hc, exp(-h * 12.0));
+    vec3 dusk = mix(open_, cloud, cov * 0.9);
+    if (d.y < 0.0) dusk = mix(hc, ${glslColor(DUSK_SKY.below)}, smoothstep(0.0, 1.0, clamp(-d.y * 5.0, 0.0, 1.0)));
+    col = mix(col, dusk, uDusk);
+  }
   // keep the PMREM free of fireflies
   col = mix(col, min(col, vec3(6.0)), uEnv);
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
@@ -186,6 +211,9 @@ function W6(i) {
     },
     uSunCol: {
       value: SUN_LIGHT.color.clone(),
+    },
+    uDusk: {
+      value: 0,
     },
   };
 }
@@ -231,4 +259,4 @@ function Vy(i, e) {
   return (n.dispose(), t.dispose(), r);
 }
 
-export { createNoiseTexture, Hy, Vy, SKY_NOISE_GLSL, SKY_COLOR_GLSL };
+export { createNoiseTexture, DUSK_SKY, Hy, Vy, SKY_NOISE_GLSL, SKY_COLOR_GLSL };

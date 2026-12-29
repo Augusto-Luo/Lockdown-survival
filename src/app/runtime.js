@@ -7,6 +7,7 @@ import { resolveRunSeed } from "../core/run-seed.js";
 import { FALLBACKS } from "../core/fallbacks.js";
 import { createMesh } from "../core/geometry.js";
 import { createRenderer } from "../render/renderer.js";
+import { createDusk } from "../render/dusk.js";
 import { createMaterials } from "../render/materials/materials.js";
 import { createPhysics } from "../world/physics.js";
 import { createProps } from "../world/props/props.js";
@@ -152,7 +153,7 @@ async function startGame() {
           },
         );
         context.scene.add(h);
-      }
+      } else context.dusk = createDusk(context);
       context.physics.build();
     }
     await report("装填曳光与烟雾", 0.76);

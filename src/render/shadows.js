@@ -168,7 +168,8 @@ function sunPastMap() {
 		#ifdef SL_MAP_LIGHT
 		{
 			vec3 slAt = vDirectionalShadowCoord[ i ].xyz, slX = dFdx( slAt ), slY = dFdy( slAt );
-			if ( receiveShadow && directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0 ) {
+			if ( directLight.color.r <= 0.0 ) directLight.visible = false; // the sun has set (dusk.js)
+			else if ( receiveShadow && directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0 ) {
 				float slLit = slSunPastMap( slAt, slX, slY );
 				if ( slLit > 0.0 && slAnyMoving( slAt ) ) slLit = min( slLit, slSoftShadow( directionalShadowMap[ i ], ${size}, ${bias}, ${radius}, slAt, slX, slY ) );
 				directLight.color *= slLit;

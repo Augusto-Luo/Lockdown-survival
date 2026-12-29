@@ -52,6 +52,7 @@ export function createRoomSun({ THREE, rooms }) {
     cwDayHalf: { value: openings.map((o) => o.half) },
     cwDayWay: { value: openings.map((o) => o.way) },
     cwDayTint: { value: new THREE.Vector3(...DAYLIGHT) },
+    cwDayDusk: { value: new THREE.Vector2(0, 1) }, // how far each room's `fill` gives way to one for all (src/render/dusk.js)
     cwRoomLo: { value: bounds.min },
     cwRoomHi: { value: bounds.max },
     cwRoomFrame: {
@@ -67,7 +68,7 @@ export function createRoomSun({ THREE, rooms }) {
   const glsl = `
     uniform vec3 cwRoomLo,cwRoomHi;
     uniform vec4 cwRoomFrame[${rooms.length}],cwRoomPlan[${rooms.length}];uniform vec2 cwRoomRise[${rooms.length}];
-    uniform vec4 cwDaySpan[${rooms.length}],cwDayAt[${openings.length}];uniform vec3 cwDayHalf[${openings.length}],cwDayWay[${openings.length}],cwDayTint;
+    uniform vec4 cwDaySpan[${rooms.length}],cwDayAt[${openings.length}];uniform vec3 cwDayHalf[${openings.length}],cwDayWay[${openings.length}],cwDayTint;uniform vec2 cwDayDusk;
     float cwDayFill=1.,cwIndoors=0.;vec3 cwDay=vec3(0.); // set by cwRoom
     int cwRoomOf(vec3 p){
       if(any(lessThan(p,cwRoomLo))||any(greaterThan(p,cwRoomHi)))return -1;
@@ -90,7 +91,7 @@ export function createRoomSun({ THREE, rooms }) {
         float area=k.x*k.y+k.y*k.z+k.z*k.x;
         sum+=cwDayAt[i].w*max(dot(m,l)*.65+.35,0.)*max(-dot(l,cwDayWay[i]),0.)*area/(area+3.1416*r2);
       }
-      cwDayFill=mix(1.,span.z,w);
+      cwDayFill=mix(1.,mix(span.z,cwDayDusk.y,cwDayDusk.x),w);
       cwDay=cwDayTint*sum*w;
     }
     void cwRoom(vec3 p,vec3 n){

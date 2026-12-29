@@ -154,6 +154,10 @@ async function createRenderer(context) {
       zenith: u.material.uniforms.uZen.value,
       horizon: u.material.uniforms.uHor.value,
       horizonAway: u.material.uniforms.uHorAway.value,
+      // these two change as a match grows late (dusk.js): where the sun is seen (its shadows stay
+      // where they are and go), and how far the sky has gone toward the blue hour
+      disc: u.material.uniforms.uSunDir.value,
+      dusk: u.material.uniforms.uDusk,
     };
   ((h.name = "sun"), (h.castShadow = !0));
   // Campus: the map's own shadows are worked out once (map-light.js); the live map holds what moves,
@@ -488,6 +492,7 @@ async function createRenderer(context) {
       // not drawn, so the map from before the descent is kept as it is.
       (!h.shadow.map ||
         (!Se() &&
+          h.intensity > 0 && // not once the sun has set
           (context.quality.name === "high" || e.shot || (T & 1) === 0))) &&
         ((n.shadowMap.needsUpdate = !0),
         mapLight &&
@@ -516,10 +521,11 @@ async function createRenderer(context) {
     (re && (r.environment = N.interiorEnv),
       (r.environmentIntensity =
         F * (re ? Ky / Jy / (X === N.interiorEnv ? HALL_GAIN : 1) : 1) * (N.viewFill || 1.35) * (Se() ? N.power.view / N.power.hall : 1)));
+    const inHand = context.dusk?.inHand();
     try {
       n.render(viewScene, l);
     } finally {
-      (s.depthRange(0, 1), (r.environmentIntensity = F), (r.environment = X));
+      (s.depthRange(0, 1), (r.environmentIntensity = F), (r.environment = X), inHand?.());
     }
     if (
       (A.run({
@@ -545,6 +551,7 @@ async function createRenderer(context) {
     context.level &&
       context.level.updateVisibility &&
       context.level.updateVisibility(a, !h.shadow.map);
+    context.dusk?.frame(ie, Se());
     // Below high the sun's shadow map is redrawn every other frame (see j); pre-passes that are occasional
     // themselves are told which frames those are, so they can keep off them.
     let shadowFrame =

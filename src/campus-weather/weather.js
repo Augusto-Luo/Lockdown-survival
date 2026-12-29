@@ -140,6 +140,8 @@ export function createWeather({
   const previousFog = scene.fog;
   const fog = new THREE.FogExp2(0x5c707a, 0.0041);
   scene.fog = fog;
+  // Sun and air by day. src/render/dusk.js takes them on from here as a match grows late.
+  const day = { sun: sun?.intensity ?? 0, density: fog.density, color: fog.color.clone(), changed: 0 };
   const rainUniforms = {
     ...common,
     uViewer: { value: new THREE.Vector3() },
@@ -550,7 +552,7 @@ export function createWeather({
         ${isGround ? "roughnessFactor=mix(roughnessFactor,.065,cwPool);" : ""}`,
       );
       if (hall)
-        shader.fragmentShader = shader.fragmentShader.replace(
+        shader.fragmentShader = "#define SL_OWN_LIGHT\n" + shader.fragmentShader.replace(
           "#include <lights_fragment_maps>",
           `#include <lights_fragment_maps>
         #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
@@ -717,6 +719,10 @@ export function createWeather({
     fog.density = rainy ? 0.0041 : 0.0021;
     fog.color.setHex(rainy ? 0x5c707a : 0x8a9ba4);
     if (sun) sun.intensity = rainy ? 4.8 : 5.7;
+    day.sun = sun?.intensity ?? 0;
+    day.density = fog.density;
+    day.color.copy(fog.color);
+    day.changed++;
     renderer.shadowMap.needsUpdate = true;
   }
   function setQuality(value) {
@@ -802,6 +808,8 @@ export function createWeather({
     },
     sun,
     sky,
+    fog,
+    day,
     field,
   };
 }

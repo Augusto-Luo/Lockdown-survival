@@ -1628,6 +1628,7 @@ async function createEffects(context) {
     (r.begin(), r.end(), a.begin(), a.end());
   }
   return {
+    light: { sun: n, high: s, low: o }, // what lit smoke is lit by (src/render/dusk.js dims it)
     update: ue,
     clear: me,
     muzzleFlash: j,

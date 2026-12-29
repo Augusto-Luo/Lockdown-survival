@@ -66,6 +66,7 @@ export function createMapLight({ renderer, direction, quality = "high" }) {
     slSkyLo: { value: new Vector4(0, 0, 0, 0) },
     slSkySize: { value: new Vector4(1, 1, 1, 1) },
     slSkyTune: { value: new Vector4(...SKY_TUNE) },
+    slSkyDusk: { value: new Vector3(0, 1, 0) }, // see SKY_REACH_GLSL; set by dusk.js
   };
   const camera = new OrthographicCamera();
   const matrix = new Matrix4(); // world -> picture, 0..1

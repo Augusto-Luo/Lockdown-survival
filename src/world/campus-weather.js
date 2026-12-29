@@ -1,9 +1,9 @@
 import * as THREE from "../vendor/three-r180.js";
 import { createWeather } from "../campus-weather/weather.js";
 import { createRoomSun } from "../campus-weather/room-sun.js";
-import { isGlassName } from "../campus-weather/material-kinds.js";
+import { isDaylit, isGlassName } from "../campus-weather/material-kinds.js";
 import { INTERIOR_ROOMS } from "./interior-rooms.js";
-import { bakeSkyReach } from "../render/sky-reach.js";
+import { bakeSkyReach, lampPatches } from "../render/sky-reach.js";
 
 // The folded campus (tools/map/fold.py) stands as walls west and north of the area and leans over it
 // from 22 m up. Taken at its word it would keep the low sun off the whole map, so it throws no shadow.
@@ -22,6 +22,10 @@ function bakeMapLight(context) {
   const stats = mapLight.bake(root, { points, keeps: NOT_FOLDED, blocks });
   const xs = points.map((p) => p.x),
     zs = points.map((p) => p.z);
+  // The lamps above ground: strips, panels, signals, screens. Panes that glow because the day is behind them are none.
+  const lamps = lampPatches(root, (m, mesh) =>
+    !mesh.name.startsWith("playh") && m.emissive && (m.emissiveIntensity > 1.5 || /屏幕/.test(m.name)) && !isDaylit(m.name || "")
+      ? m.emissive.toArray().map((c) => c * m.emissiveIntensity) : null);
   const reach = bakeSkyReach({
     renderer, root, blocks,
     keeps: (x, y, z) => x > -123 && z > -198 && (y < 21 || (x > -80 && z > -165)),
@@ -30,9 +34,10 @@ function bakeMapLight(context) {
     sun: context.campusLighting.dir,
     sunColor: sun.color.toArray().map((c) => c * sun.intensity),
     isOpen: insideRoom,
+    lamps,
   });
   mapLight.setSky(reach);
-  return { ...stats, patches: reach.patches, grid: reach.grid.join("x"), ms: Math.round(performance.now() - started) };
+  return { ...stats, patches: reach.patches, lamps: lamps.length, grid: reach.grid.join("x"), ms: Math.round(performance.now() - started) };
 }
 
 // The listed rooms were lit by eye under the whole sky: they keep it.

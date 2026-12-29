@@ -518,17 +518,18 @@ ${fe}`,
         value: lighting.dir.clone(),
       },
       uZen: {
-        value: lighting.zenith.clone(),
+        value: lighting.zenith,
       },
       uHor: {
-        value: lighting.horizon.clone(),
+        value: lighting.horizon,
       },
       uHorAway: {
-        value: lighting.horizonAway.clone(),
+        value: lighting.horizonAway,
       },
       uSunCol: {
         value: lighting.color.clone(),
       },
+      uDusk: lighting.dusk || { value: 0 }, // the sky's own (sky.js)
     }),
     g = {
       volSunScale: 0.6,
@@ -558,6 +559,9 @@ ${fe}`,
       sharpen: 0.3,
       lookPower: 1.18,
       lookSat: 1.22,
+      // How late it is, set by dusk.js: the most the eye makes up for the dark (the lower of this and
+      // maxExposure holds), shares of the lifted blacks and of the flare, the air's own light.
+      dusk: { exposure: 1e3, lift: 1, flare: 1, air: [1, 1, 1] },
     },
     x = !1;
   try {
@@ -1115,7 +1119,7 @@ ${fe}`,
       (E.uAuto.value = J.autoExposure ? 1 : 0),
       (E.uKey.value = g.key),
       (E.uMinE.value = g.minExposure),
-      (E.uMaxE.value = g.maxExposure),
+      (E.uMaxE.value = Math.min(g.maxExposure, g.dusk.exposure)),
       _ || ((N.uniforms.uAspect.value = 16 / 9), l(N, y.dirt), (_ = !0)),
       (S.uniforms.tDepth.value = Fe),
       (S.uniforms.uNear.value = fe.near),
@@ -1160,9 +1164,9 @@ ${fe}`,
       be.uSunRad.value.set(le.color.r * ut, le.color.g * ut, le.color.b * ut);
       let nn = g.volAmbient * (1 + ce * 1.5);
       (be.uAmb.value.set(
-        SKY_COLORS.fog.r * nn,
-        SKY_COLORS.fog.g * nn,
-        SKY_COLORS.fog.b * nn,
+        SKY_COLORS.fog.r * nn * g.dusk.air[0],
+        SKY_COLORS.fog.g * nn * g.dusk.air[1],
+        SKY_COLORS.fog.b * nn * g.dusk.air[2],
       ),
         l(H, y.volA),
         (q.uniforms.tSrc.value = y.volA.texture),
@@ -1227,12 +1231,12 @@ ${fe}`,
         l(G, y.streakB));
     }
     (ne
-      .copy(lighting.dir)
+      .copy(lighting.disc || lighting.dir)
       .multiplyScalar(500)
       .add(re.setFromMatrixPosition(fe.matrixWorld))
       .project(fe),
       fe.getWorldDirection(re));
-    let Ie = re.dot(lighting.dir) > 0.05,
+    let Ie = re.dot(lighting.disc || lighting.dir) > 0.05,
       Be = Math.max(Math.abs(ne.x), Math.abs(ne.y)),
       Xe = Ie ? 1 - Math.min(1, Math.max(0, (Be - 1) / 0.3)) : 0,
       Me = ne.x * 0.5 + 0.5,
@@ -1269,11 +1273,11 @@ ${fe}`,
         (be.uBloom.value = ve.bloom ? g.bloom : 0),
         (be.uDirt.value = ve.bloom ? g.dirt : 0),
         (be.uStreak.value = ve.bloom ? g.streak : 0),
-        (be.uFlare.value = g.flare),
+        (be.uFlare.value = g.flare * g.dusk.flare),
         (be.uAgxMix.value = g.agxMix),
         (be.uCA.value = g.ca),
         (be.uVignette.value = g.vignette),
-        (be.uLift.value = g.lift),
+        (be.uLift.value = g.lift * g.dusk.lift),
         (be.uDamage.value = V(I.damage)),
         (be.uLowHealth.value = V(I.lowHealth)),
         (be.uAds.value = V(I.ads)),
@@ -1321,7 +1325,7 @@ ${fe}`,
       i.readRenderTargetPixels(y.adapt[m], 0, 0, 1, 1, L);
       let oe = DataUtils.fromHalfFloat(L[0]),
         fe = Math.min(
-          g.maxExposure,
+          Math.min(g.maxExposure, g.dusk.exposure),
           Math.max(g.minExposure, Math.pow(g.key / Math.max(oe, 1e-4), 0.85)),
         );
       return {

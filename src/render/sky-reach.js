@@ -7,7 +7,9 @@
 //  - the sky: the map is drawn from `DIRECTIONS` directions of the upper half, and each cell counts the
 //    ones it can see out to, and which way they lie;
 //  - the bounce: the sunlit surfaces are read from a small picture taken from the sun, with their
-//    colours, and each patch of them lights the cells in front of it.
+//    colours, and each patch of them lights the cells in front of it. The map's lamps do the same from
+//    where they hang, past walls and floors: by day it is not shown, at dusk (dusk.js) it is what
+//    there is to see by under a deck.
 // A surface looks the grid up a step off itself, the way it faces (map-light.js has the switch).
 import {
   AddEquation,
@@ -46,6 +48,8 @@ const LOW = -1.75; // the lowest cells' centre; the bunker below has its own lig
 const LAYERS = 20;
 const TILES = 5; // layers side by side in the counting picture
 const BOUNCE_REACH = 11; // metres
+const LAMP_REACH = 14;
+const SCARCELY = 0.0005; // light of one lamp in one cell that is not worth looking after
 const BOUNCE_FULL = 1; // how bright the bounce texture's white is (irradiance over pi)
 // What is left of the sky in the darkest corner, and how much stronger than the scene's own sky the
 // outdoors has it, so that open ground in shade stays readable while the corners go down.
@@ -142,7 +146,7 @@ function look(camera, way, points) {
 const SCREEN = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }";
 
 // `keeps(x, y, z)` and `keepsGLSL` (of vec3 vAt): the parts of the map that count.
-export function bakeSkyReach({ renderer, root, blocks, keeps, keepsGLSL, area, sun, sunColor, isOpen = () => false }) {
+export function bakeSkyReach({ renderer, root, blocks, keeps, keepsGLSL, area, sun, sunColor, isOpen = () => false, lamps = [] }) {
   const { minX, maxX, minZ, maxZ } = area;
   const nx = Math.ceil((maxX - minX) / CELL[0]),
     nz = Math.ceil((maxZ - minZ) / CELL[2]),
@@ -240,39 +244,51 @@ export function bakeSkyReach({ renderer, root, blocks, keeps, keepsGLSL, area, s
   renderer.shadowMap.needsUpdate = saved.shadows;
   renderer.setRenderTarget(saved.target);
   depth.depthTexture.dispose();
+  const air = lamps.length ? thickAir(blockers, { minX, maxX, minZ, maxZ, minY: LOW - CELL[1], maxY: LOW + ny * CELL[1] }) : null;
   for (const thing of [depth, counted, count, flat, blockers, quad.geometry]) thing.dispose();
 
   const cells = nx * ny * nz,
     sky = new Float32Array(cells * 4), // how much, and which way
-    bounce = new Float32Array(cells * 4); // r, g, b, and how far from above (of its brightness)
+    truth = new Float32Array(cells * 4), // the same with the open rooms as dark as they are, for dusk
+    bounce = new Float32Array(cells * 4), // r, g, b, and how far from above (of its brightness)
+    lamplight = new Float32Array(cells * 4);
   for (let j = 0; j < ny; j++)
     for (let k = 0; k < nz; k++)
       for (let i = 0; i < nx; i++) {
         const from = ((Math.floor(j / TILES) * nz + k) * wide + (j % TILES) * nx + i) * 4,
           to = ((j * nz + k) * nx + i) * 4;
+        truth[to] = DataUtils.fromHalfFloat(raw[from]) / (2 * ways.length);
+        for (let c = 1; c < 4; c++) truth[to + c] = (DataUtils.fromHalfFloat(raw[from + c]) * 3) / (2 * ways.length);
         const [x, y, z] = cellAt(i, j, k);
         if (isOpen(x, y, z)) {
           sky[to] = 0.5 * AS_IT_WAS;
           sky[to + 2] = 0.75 * AS_IT_WAS;
           continue;
         }
-        sky[to] = DataUtils.fromHalfFloat(raw[from]) / (2 * ways.length);
-        for (let c = 1; c < 4; c++) sky[to + c] = (DataUtils.fromHalfFloat(raw[from + c]) * 3) / (2 * ways.length);
+        for (let c = 0; c < 4; c++) sky[to + c] = truth[to + c];
       }
-  scatter(lit, bounce, { nx, ny, nz, minX, minZ, sunColor });
+  const grid = { nx, ny, nz, minX, minZ };
+  scatter(lit, bounce, { ...grid, sunColor });
+  scatter(lamps, lamplight, { ...grid, sunColor: [Math.PI, Math.PI, Math.PI], reach: LAMP_REACH, clear: air });
 
-  // two storeys of one texture: sky, bounce with whether it comes from above or below
-  const data = new Uint8Array(cells * 4 * 2),
+  // four storeys of one texture: sky, bounce with whether it comes from above or below, sky at dusk, lamps
+  const data = new Uint8Array(cells * 4 * 4),
     byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
   for (let c = 0; c < cells; c++) {
     data[c * 4] = byte(sky[c * 4]);
-    for (let a = 1; a < 4; a++) data[c * 4 + a] = byte(sky[c * 4 + a] / 1.5 + 0.5);
-    const b = (cells + c) * 4,
-      light = bounce[c * 4] * 0.2126 + bounce[c * 4 + 1] * 0.7152 + bounce[c * 4 + 2] * 0.0722;
-    for (let a = 0; a < 3; a++) data[b + a] = byte(Math.sqrt(bounce[c * 4 + a] / BOUNCE_FULL));
-    data[b + 3] = byte((light > 1e-5 ? bounce[c * 4 + 3] / (light * 3) : 0) / 2 + 0.5);
+    data[(cells * 2 + c) * 4] = byte(truth[c * 4]);
+    for (let a = 1; a < 4; a++) {
+      data[c * 4 + a] = byte(sky[c * 4 + a] / 1.5 + 0.5);
+      data[(cells * 2 + c) * 4 + a] = byte(truth[c * 4 + a] / 1.5 + 0.5);
+    }
+    for (const [thrown, storey] of [[bounce, 1], [lamplight, 3]]) {
+      const b = (cells * storey + c) * 4,
+        light = thrown[c * 4] * 0.2126 + thrown[c * 4 + 1] * 0.7152 + thrown[c * 4 + 2] * 0.0722;
+      for (let a = 0; a < 3; a++) data[b + a] = byte(Math.sqrt(thrown[c * 4 + a] / BOUNCE_FULL));
+      data[b + 3] = byte((light > 1e-5 ? thrown[c * 4 + 3] / (light * 3) : 0) / 2 + 0.5);
+    }
   }
-  const texture = new Data3DTexture(data, nx, nz, ny * 2);
+  const texture = new Data3DTexture(data, nx, nz, ny * 4);
   texture.format = RGBAFormat;
   texture.type = UnsignedByteType;
   texture.minFilter = texture.magFilter = LinearFilter;
@@ -373,17 +389,124 @@ function sunlitPatches({ renderer, root, blocks, keepsGLSL, camera, corners, sun
   return patches;
 }
 
-function scatter(patches, bounce, { nx, ny, nz, minX, minZ, sunColor }) {
+// The map's own lamps as patches of the same kind: what shines by itself, cut up and gathered into
+// pieces of about `piece` metres that face one way. `shines(material)`: its light [r, g, b], or null.
+export function lampPatches(root, shines, piece = 2) {
+  const found = new Map(),
+    a = new Vector3(), b = new Vector3(), c = new Vector3(), way = new Vector3();
+  const add = (p, q, r, light, name) => {
+    const pq = p.distanceTo(q), qr = q.distanceTo(r), rp = r.distanceTo(p),
+      most = Math.max(pq, qr, rp);
+    if (most > piece) {
+      const [s, t, u] = most === pq ? [p, q, r] : most === qr ? [q, r, p] : [r, p, q],
+        half = s.clone().add(t).multiplyScalar(0.5);
+      add(s, half, u, light, name);
+      add(half, t, u, light, name);
+      return;
+    }
+    way.copy(q).sub(p).cross(new Vector3().copy(r).sub(p));
+    const size = way.length() / 2;
+    if (size < 1e-5) return;
+    way.normalize();
+    const at = new Vector3().add(p).add(q).add(r).divideScalar(3),
+      key = [name, ...at.toArray().map((v) => Math.floor(v / piece)), ...way.toArray().map(Math.round)].join();
+    const one = found.get(key) || { at: new Vector3(), way: new Vector3(), colour: light, size: 0 };
+    one.at.addScaledVector(at, size);
+    one.way.addScaledVector(way, size);
+    one.size += size;
+    found.set(key, one);
+  };
+  root.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.isInstancedMesh) return;
+    const materials = [mesh.material].flat(),
+      { index, groups, attributes: { position } } = mesh.geometry,
+      count = index?.count ?? position.count,
+      corner = (i, to) => to.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+    for (const { start, count: n, materialIndex } of groups.length ? groups : [{ start: 0, count, materialIndex: 0 }]) {
+      const material = materials[materialIndex || 0],
+        light = material && shines(material, mesh);
+      if (!light) continue;
+      for (let i = start; i + 2 < Math.min(count, start + n); i += 3) add(corner(i, a).clone(), corner(i + 1, b).clone(), corner(i + 2, c).clone(), light, material.name);
+    }
+  });
+  return [...found.values()].filter((one) => one.way.lengthSq() > 1e-12).map((one) => ({ ...one, at: one.at.divideScalar(one.size), way: one.way.normalize() }));
+}
+
+// The map as blocks of air, each as thick as the surfaces in it would fill its face. Answers how much
+// of a light at one place comes through to another (0..1): walls and floors stop it, a railing hardly
+// does. Coarse, and quick enough to be asked millions of times.
+export function thickAir(geometry, { minX, maxX, minY, maxY, minZ, maxZ }, block = 0.65) {
+  const nx = Math.ceil((maxX - minX) / block),
+    ny = Math.ceil((maxY - minY) / block),
+    nz = Math.ceil((maxZ - minZ) / block),
+    thick = new Float32Array(nx * ny * nz),
+    face = block * block,
+    position = geometry.attributes.position.array,
+    index = geometry.index.array;
+  // each triangle by a net of points closer than a block, sharing out its area
+  const close = block * 0.55;
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3,
+      ax = position[a], ay = position[a + 1], az = position[a + 2],
+      ux = position[b] - ax, uy = position[b + 1] - ay, uz = position[b + 2] - az,
+      vx = position[c] - ax, vy = position[c + 1] - ay, vz = position[c + 2] - az;
+    if (ay + Math.max(0, uy, vy) < minY || ay + Math.min(0, uy, vy) > maxY) continue;
+    const size = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    if (size < 0.004) continue; // too small to stop anything
+    const m = Math.ceil(Math.sqrt(ux * ux + uy * uy + uz * uz) / close),
+      n = Math.ceil(Math.sqrt(vx * vx + vy * vy + vz * vz) / close),
+      part = (2 * size) / (m * n * face);
+    for (let p = 0; p < m; p++)
+      for (let q = 0; q < n; q++) {
+        let s = (p + 0.5) / m, r = (q + 0.5) / n;
+        // a parallelogram's worth of points, folded back onto the triangle
+        if (s + r > 1) ((s = 1 - s), (r = 1 - r));
+        const i = ((ax + ux * s + vx * r - minX) / block) | 0,
+          j = ((ay + uy * s + vy * r - minY) / block) | 0,
+          k = ((az + uz * s + vz * r - minZ) / block) | 0;
+        if (i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz) thick[(j * nz + k) * nx + i] += part / 2;
+      }
+  }
+  const step = block * 0.8;
+  // the first and the last block's worth of the way is left out: a lamp is let into something, and what
+  // is lit is a surface itself
+  return (x, y, z, tx, ty, tz) => {
+    const dx = tx - x, dy = ty - y, dz = tz - z,
+      far = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    let through = 1, last = -1;
+    for (let d = block * 1.2; d < far - block * 0.9; d += step) {
+      const s = d / far,
+        i = ((x + dx * s - minX) / block) | 0,
+        j = ((y + dy * s - minY) / block) | 0,
+        k = ((z + dz * s - minZ) / block) | 0;
+      if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue;
+      const at = (j * nz + k) * nx + i;
+      if (at === last) continue;
+      last = at;
+      const solid = thick[at];
+      if (solid >= 0.85) return 0;
+      through *= 1 - solid;
+      if (through < 0.05) return 0;
+    }
+    return through;
+  };
+}
+
+// `clear(from, to)`: how much of the light gets there past what stands in between (thickAir); without
+// it all of it does.
+function scatter(patches, bounce, { nx, ny, nz, minX, minZ, sunColor, reach: most = BOUNCE_REACH, clear = null }) {
   const [cx, cy, cz] = CELL,
-    reach2 = BOUNCE_REACH ** 2;
+    reach2 = most ** 2;
   for (const { at, way, colour, size } of patches) {
     // light thrown back per square metre at a metre, straight ahead
     const power = colour.map((c, i) => (c * sunColor[i] * size) / Math.PI);
     const bright = power[0] * 0.2126 + power[1] * 0.7152 + power[2] * 0.0722;
     if (bright < 0.004) continue;
-    const i0 = Math.max(0, Math.floor((at.x - BOUNCE_REACH - minX) / cx)), i1 = Math.min(nx - 1, Math.floor((at.x + BOUNCE_REACH - minX) / cx)),
-      j0 = Math.max(0, Math.ceil((at.y - BOUNCE_REACH - LOW) / cy)), j1 = Math.min(ny - 1, Math.floor((at.y + BOUNCE_REACH - LOW) / cy)),
-      k0 = Math.max(0, Math.floor((at.z - BOUNCE_REACH - minZ) / cz)), k1 = Math.min(nz - 1, Math.floor((at.z + BOUNCE_REACH - minZ) / cz));
+    // no farther than a lamp is worth following
+    const reach = clear ? Math.min(most, Math.sqrt((bright * 0.0796) / SCARCELY)) : most;
+    const i0 = Math.max(0, Math.floor((at.x - reach - minX) / cx)), i1 = Math.min(nx - 1, Math.floor((at.x + reach - minX) / cx)),
+      j0 = Math.max(0, Math.ceil((at.y - reach - LOW) / cy)), j1 = Math.min(ny - 1, Math.floor((at.y + reach - LOW) / cy)),
+      k0 = Math.max(0, Math.floor((at.z - reach - minZ) / cz)), k1 = Math.min(nz - 1, Math.floor((at.z + reach - minZ) / cz));
     for (let j = j0; j <= j1; j++) {
       const dy = LOW + j * cy - at.y;
       for (let k = k0; k <= k1; k++) {
@@ -394,9 +517,14 @@ function scatter(patches, bounce, { nx, ny, nz, minX, minZ, sunColor }) {
             ahead = dx * way.x + dy * way.y + dz * way.z;
           if (ahead <= 0 || d2 > reach2) continue;
           const d = Math.sqrt(d2),
-            fade = 1 - d2 / reach2,
-            f = (ahead / d / (d2 + size)) * fade * fade * 0.0795775, // over 4 pi
-            c = ((j * nz + k) * nx + i) * 4;
+            fade = clear ? 1 - (d2 / reach2) ** 2 : 1 - d2 / reach2;
+          let f = (ahead / d / (d2 + size)) * fade * fade * 0.0795775; // over 4 pi
+          const c = ((j * nz + k) * nx + i) * 4;
+          if (clear) {
+            if (bright * f < SCARCELY) continue;
+            f *= clear(at.x, at.y, at.z, at.x + dx, at.y + dy, at.z + dz);
+            if (!f) continue;
+          }
           bounce[c] += power[0] * f;
           bounce[c + 1] += power[1] * f;
           bounce[c + 2] += power[2] * f;
@@ -415,18 +543,24 @@ uniform mediump sampler3D slSky;
 uniform vec4 slSkyLo; // w: is there one
 uniform vec4 slSkySize; // w: layers
 uniform vec4 slSkyTune; // darkest corner, bounce, how much the mirror obeys, how much sky outdoors
+uniform vec3 slSkyDusk; // how much the listed rooms go by the sky that truly reaches them, what is left underground, lamps
 vec2 slSkyReach( vec3 view, vec3 facing, vec3 bent, vec3 eye, out vec3 thrown ) {
 	thrown = vec3( 0.0 );
-	if ( slSkyLo.w < 0.5 ) return vec2( 1.0 );
+	vec2 was = vec2( 1.0 );
+	if ( slSkyLo.w < 0.5 ) return was;
 	vec3 p = cameraPosition - ( vec4( view, 0.0 ) * viewMatrix ).xyz;
 	vec3 flat_ = ( vec4( facing, 0.0 ) * viewMatrix ).xyz, n = ( vec4( bent, 0.0 ) * viewMatrix ).xyz;
 	vec3 at = ( p + flat_ * 1.55 - slSkyLo.xyz ) / slSkySize.xyz;
+	#ifndef SL_OWN_LIGHT
+	was = vec2( mix( slSkyDusk.y, 1.0, smoothstep( - 1.6, - 0.4, p.y ) ) );
+	#endif
 	// outside the grid, and down in the bunker, the light is as it was
 	vec3 rim = min( at, 1.0 - at );
 	float here = smoothstep( 0.0, 0.02, min( rim.x, rim.z ) ) * smoothstep( - 1.6, - 0.4, p.y );
-	if ( here <= 0.0 ) return vec2( 1.0 );
+	if ( here <= 0.0 ) return was;
 	float half_ = 0.5 / slSkySize.w, h = clamp( at.y, half_, 1.0 - half_ );
-	vec4 s = texture( slSky, vec3( at.x, at.z, h / 2.0 ) );
+	vec4 s = texture( slSky, vec3( at.x, at.z, h / 4.0 ) );
+	if ( slSkyDusk.x > 0.0 ) s = mix( s, texture( slSky, vec3( at.x, at.z, ( h + 2.0 ) / 4.0 ) ), slSkyDusk.x );
 	vec3 way = ( s.yzw - 0.5 ) * 1.5;
 	// against an open sky, both with a little light from the ground: it is dark where the sky does not reach it
 	float down = 0.5 - 0.5 * n.y, ground = 0.3 * down;
@@ -434,8 +568,12 @@ vec2 slSkyReach( vec3 view, vec3 facing, vec3 bent, vec3 eye, out vec3 thrown ) 
 	float share = min( seen / ( 1.0 - down + ground ), 1.15 );
 	vec3 r = ( vec4( reflect( - eye, bent ), 0.0 ) * viewMatrix ).xyz;
 	float mirror = clamp( ( s.x + dot( way, r ) ) / ( ( 0.5 + 0.75 * max( r.y, 0.0 ) ) * ${AS_IT_WAS.toFixed(4)} ), 0.0, 1.0 );
-	vec4 b = texture( slSky, vec3( at.x, at.z, ( h + 1.0 ) / 2.0 ) );
+	vec4 b = texture( slSky, vec3( at.x, at.z, ( h + 1.0 ) / 4.0 ) );
 	thrown = b.rgb * b.rgb * ${(BOUNCE_FULL * Math.PI).toFixed(4)} * max( 1.0 + 4.0 * ( b.a - 0.5 ) * n.y, 0.0 ) * slSkyTune.y * here;
-	return mix( vec2( 1.0 ), vec2( mix( slSkyTune.x, 1.0, share ) * slSkyTune.w, mix( 1.0, mirror, slSkyTune.z ) ), here );
+	if ( slSkyDusk.z > 0.0 ) {
+		b = texture( slSky, vec3( at.x, at.z, ( h + 3.0 ) / 4.0 ) );
+		thrown += b.rgb * b.rgb * ${(BOUNCE_FULL * Math.PI).toFixed(4)} * max( 1.0 + 4.0 * ( b.a - 0.5 ) * n.y, 0.0 ) * slSkyDusk.z * here;
+	}
+	return mix( was, vec2( mix( slSkyTune.x, 1.0, share ) * slSkyTune.w, mix( 1.0, mirror, slSkyTune.z ) ), here );
 }
 `;

@@ -20,3 +20,9 @@ export const materialKind = (name) =>
     isPaintedFacadeName(name),
     castsNoShadowName(name),
   ].join();
+
+// Surfaces that shine only to stand for daylight behind or on them (skylights, the lining behind a
+// curtain wall, the red halls' walls): they go down with the day (src/render/dusk.js), lamps do not.
+export function isDaylit(name = "") {
+  return /天窗|幕墙内衬|CW_redlit|CW_redroom/.test(name);
+}
