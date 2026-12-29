@@ -13,7 +13,7 @@ import { WAKE_CUTS, WAKE_SECONDS } from "../src/audio/wake-cuts.js";
 
 test("no bell from afar: a match in which nothing happens is silent, however long it lasts", () => {
   const heard = [], at = { x: 0, y: 0, z: 0 };
-  const props = { show() {}, wave: () => heard.push("wave"), answer() {}, draw() {} };
+  const props = { show() {}, wave: () => heard.push("wave"), wake() {}, draw() {} };
   const context = { audio: { play: (name) => heard.push(name) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
   const signs = createHuntSigns(context, props), state = { time: 0, over: null, gate: { state: "sealed", left: 0 }, elites: [{ id: "elite-1", alive: true, pos: { x: 60, y: 0, z: 0 }, title: "matin" }], boss: { stage: "whole", alive: true }, beacons: new Map() };
   signs.begin({ team: "alpha", sites: { gates: [] }, rules: { state } });
@@ -33,7 +33,7 @@ test("a running beacon's horn is heard by both squads from where it stands, quic
   const paces = [40, 20, 9, 5, 3, 1].map(hornPace);
   assert.ok(paces.every((pace, i) => !i || pace <= paces[i - 1]) && paces.at(-1) < paces[0] / 3);
   const heard = [], at = { x: 0, y: 0, z: 0 };
-  const props = { show() {}, wave() {}, answer() {}, draw() {} };
+  const props = { show() {}, wave() {}, wake() {}, draw() {} };
   const context = { audio: { play: (name, { pos } = {}) => heard.push([name, pos?.x]) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
   const signs = createHuntSigns(context, props), beacon = { pos: { x: 50, y: 0, z: 0 }, left: 40 };
   const state = { over: null, gate: { state: "sealed", left: 0 }, beacons: new Map([["hounds", beacon]]) };
@@ -49,7 +49,7 @@ test("a running beacon's horn is heard by both squads from where it stands, quic
 
 test("what is meant for one squad is not played for the other, not even on the page that referees for both", () => {
   const heard = [], at = { x: 0, y: 0, z: 0 };
-  const props = { show: (post, target) => heard.push(["show", post, target.id]), wave() {}, answer() {}, draw() {} };
+  const props = { show: (post, target) => heard.push(["show", post, target.id]), wave() {}, wake: (post) => heard.push(["wake", post]), draw() {} };
   const context = { audio: { play: (name) => heard.push(name) }, camera: { position: at }, player: { pos: at }, events: { emit() {}, on() {} } };
   const signs = createHuntSigns(context, props);
   signs.begin({ team: "alpha", sites: { gates: [] }, rules: { state: { over: null, gate: { state: "sealed" }, beacons: new Map() } } });
@@ -61,8 +61,21 @@ test("what is meant for one squad is not played for the other, not even on the p
   assert.deepEqual(heard, ["hunt_facet", "hunt_facet", "hunt_facet"]);
   heard.length = 0;
   signs.event("clock:added", { team: "hounds", post: "p", pos: at, title: "matin" });
-  signs.event("echo:read", { team: "hounds", post: "p", pos: at, target: { kind: "elite", id: "elite-1", title: "tide", pos: at } });
-  assert.deepEqual(heard, ["hunt_bell", ["show", "p", "elite-1"]], "whoever stands by the post sees it");
+  signs.event("echo:woken", { team: "hounds", post: "p", pos: at, target: { kind: "elite", id: "elite-1", title: "tide", pos: at } });
+  assert.deepEqual(heard, ["hunt_bell", ["wake", "p"], ["show", "p", "elite-1"]], "whoever stands by the post sees it");
+  heard.length = 0;
+  signs.event("clock:added", { team: "hounds", gate: "UG01", pos: at, title: "matin" });
+  assert.deepEqual(heard, ["hunt_bell"], "time made at the bunker wakes no post");
+});
+
+test("a time core given to the bunker clacks at the gate nearest to whoever listens, higher with every one", () => {
+  const lamps = [], props = { wave() {}, wake() {}, show() {} };
+  const context = { audio: { play: (name, { pos, pitch } = {}) => { if (name === "hunt_lamp") lamps.push([pos.x, pitch]); } }, camera: { position: { x: 90, y: 0, z: 0 } }, player: {}, events: { emit() {}, on() {} } };
+  const signs = createHuntSigns(context, props), gates = [0, 100].map((x) => ({ id: `UG${x}`, pos: { x, y: 0, z: 0 } }));
+  signs.begin({ team: "alpha", sites: { gates }, rules: { state: { over: null, gate: { state: "sealed" }, beacons: new Map() } } });
+  for (const count of [1, 2, 3]) signs.event("core:given", { team: "hounds", gate: "UG0", title: "tide", pos: gates[0].pos, count });
+  assert.ok(lamps.length === 3 && lamps.every(([x]) => x === 100));
+  assert.ok(lamps[0][1] < lamps[1][1] && lamps[1][1] < lamps[2][1]);
 });
 
 test("a shaken torch never goes out, comes back by itself, and then has peace", () => {

@@ -6,7 +6,7 @@ import { GARRISON } from "../src/match/teams.js";
 import { combatBound } from "../src/enemies/hunt-evasion.js";
 import { chooseTarget, resolveDistantShot, updateVolley } from "../src/enemies/hunt-perception.js";
 import { advanceTravel } from "../src/enemies/hunt-navigation.js";
-import { hunterPlan, squadState } from "../src/enemies/hunt-plans.js";
+import { CLOCK, hunterPlan, squadState } from "../src/enemies/hunt-plans.js";
 import { currentTarget } from "../src/combat/combatants.js";
 import { BOT_PACE } from "../src/enemies/hunter-bots.js";
 import { Vector3 } from "../src/vendor/three-r180.js";
@@ -22,8 +22,12 @@ const hounds = team("hounds", 120, "vanguard", "sentinel", "vulture");
 const teams = [team("alpha", 0, "player", "sentinel", "vanguard"), hounds];
 // Both squads played by bots, the human's too.
 const botTeams = [team("alpha", -200, "vanguard", "sentinel", "vulture"), hounds];
-// As many time cores in as the terminals want (tests/bounty-rules.test.mjs has the rest of that).
-const wake = (rules) => { rules.state.found = BOUNTY.gate.needs; };
+// The one time core there is here given to the bunker (tests/bounty-rules.test.mjs has how).
+const unseal = (rules) => {
+  Object.assign(rules.state.cores[0], { state: "given" });
+  rules.state.given.push(rules.state.cores[0].id);
+  Object.assign(rules.state.gate, { state: "opening", left: BOUNTY.gate.openSeconds });
+};
 // The Boss down twice, its core on the ground at `pos`.
 function bossDies(rules, by, pos) {
   rules.bossBroken({ pos });
@@ -33,7 +37,7 @@ function bossDies(rules, by, pos) {
 async function game(garrison = {}, lineup = teams, selectedSites = sites) {
   const context = await arena([v(70), v(-100), v(240)]);
   // awake from the start: how they wait and wake is tests/hanging.test.mjs
-  const config = { ...BOUNTY, protectSeconds: 0, hanging: null, garrison: { ...BOUNTY.garrison, bossSquad: [], eliteSquad: [], patrols: 0, ...garrison } };
+  const config = { ...BOUNTY, protectSeconds: 0, hanging: null, gate: { ...BOUNTY.gate, needs: 1 }, garrison: { ...BOUNTY.garrison, bossSquad: [], eliteSquad: [], patrols: 0, ...garrison } };
   const match = startMatch(context, { teams: lineup, sites: selectedSites }, config);
   const body = id => match.roster.get(id).body;
   const move = (id, x, z = 0) => {
@@ -178,7 +182,7 @@ test("a companion follows, escorts the player and holds only the revive interact
   assert.deepEqual(rules.carrying("alpha1"), []);
 });
 
-test("a Mini-Boss's time core goes into the nearest post, which is read on the way, then the bots open a gate", async () => {
+test("a Mini-Boss's time core wakes the nearest post first and is then given to the bunker", async () => {
   const { body, move, run, rules, log } = await game({ eliteSquad: ["elite"] }, teams, { ...sites, echoes: [{ id: "echo-1", pos: v(90) }] });
   move("hounds0", -120); move("elite-N1-0", -119);
   body("elite-N1-0").damage(9999, v(-119), null, "body", body("hounds0"));
@@ -186,16 +190,31 @@ test("a Mini-Boss's time core goes into the nearest post, which is read on the w
   assert.deepEqual([fell.site, fell.title], ["elite-N1", "matin"]);
   run(3);
   assert.equal(rules.coreOf("hounds0")?.id, "core-elite-N1");
-  assert.equal(body("hounds0").hunt.plan, "inject");
+  assert.equal(body("hounds0").hunt.plan, "wake");
   const before = rules.state.deadline;
-  move("hounds0", 90); run(BOUNTY.echo.readSeconds + BOUNTY.timeCore.injectSeconds + 1.5);
-  assert.equal(rules.view("hounds").echoes[0].read, true);
-  assert.equal(rules.state.deadline, before + BOUNTY.clock.injectSeconds);
-  move("hounds0", 100); run(BOUNTY.gate.operateSeconds + 1.5);
-  assert.equal(rules.view("hounds").gate.state, "sealed", "one core in: the terminals are dead, and it leaves them alone");
-  wake(rules);
-  move("hounds0", 100); run(BOUNTY.gate.operateSeconds + 2.5);
+  move("hounds0", 90); run(BOUNTY.echo.wakeSeconds + 1.5);
+  assert.deepEqual(log.filter(e => e.type === "echo:woken").map(e => e.by), ["hounds0"], "once: the squad keeps its free chance");
+  assert.equal(rules.state.deadline, before + BOUNTY.clock.addSeconds);
+  assert.equal(rules.view("hounds").free, 1);
+  assert.equal(body("hounds0").hunt.plan, "give");
+  move("hounds0", 100); run(BOUNTY.gate.giveSeconds + 1.5);
   assert.equal(rules.view("hounds").gate.state, "opening");
+  assert.equal(rules.state.deadline, before + BOUNTY.clock.addSeconds, "it was worth its time already");
+});
+
+test("with the cores in other hands a squad asks a post where, with the chance it has left, and goes there", async () => {
+  const { body, move, run, rules, log } = await game({}, botTeams, { ...sites, echoes: [{ id: "echo-1", pos: v(140) }] });
+  rules.eliteKilled({ site: "elite-N1", by: "alpha0", pos: v(-200) });
+  Object.assign(rules.state.cores[0], { state: "carried", carrier: "alpha0", team: "alpha", woke: new Set(["alpha"]) });
+  move("alpha0", -260); move("alpha1", -262); move("alpha2", -264);
+  run(1);
+  assert.equal(body("hounds0").hunt.plan, "wake");
+  move("hounds0", 140); run(BOUNTY.echo.wakeSeconds + 1);
+  const { target } = log.find(e => e.type === "echo:woken" && e.team === "hounds");
+  assert.deepEqual([target.kind, target.id], ["core", "core-elite-N1"]);
+  assert.equal(rules.view("hounds").free, 0);
+  assert.equal(body("hounds0").hunt.plan, "chase");
+  assert.ok(body("hounds0").hunt.destination.x < -200);
 });
 
 test("the Boss falls once, comes up again far off and faster, and only then dies; nobody can hurt it in between", async () => {
@@ -369,9 +388,7 @@ test("sealed gates prevent hunters choosing an underground destination", async (
 test("with nothing left to hunt on the surface both squads make for a gate, and a carrier for its own exit", async () => {
   const { rules, move, body, run } = await game({}, botTeams);
   rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(-120) });
-  wake(rules);
-  move("hounds0", 100); rules.update(1.7, { hounds0: { interact: true } });
-  assert.equal(rules.view("alpha").gate.state, "opening");
+  unseal(rules);
   bossDies(rules, "hounds0", v(100));
   move("hounds0", 100);
   rules.update(1.6, { hounds0: { interact: true } });
@@ -387,8 +404,7 @@ async function opened() {
   const g = await game({}, botTeams, { ...sites, shafts });
   const { rules, move } = g;
   rules.eliteKilled({ site: "elite-N1", by: "hounds0", pos: v(-120) });
-  wake(rules);
-  move("hounds0", 100); rules.update(1.7, { hounds0: { interact: true } });
+  unseal(rules);
   for (let i = 0; i < 22; i++) rules.update(1, {});
   assert.equal(rules.view("hounds").gate.state, "open");
   return g;
@@ -678,18 +694,19 @@ test("the vanguard leads a bot squad whatever the seat order, the scout keeps to
   assert.ok(gap(scout, point) >= 2 && gap(scout, point) <= 14, `${gap(scout, point).toFixed(1)} m`);
 });
 
-test("on the way to a stronghold the scout reads an echo post it passes, then catches up", async () => {
+test("on the way to a stronghold the scout wakes an echo post it passes once the clock runs down, then catches up", async () => {
   const post = v(56, 0, 9);
   const { body, run, rules } = await game({}, [team("hounds", 60, "vanguard", "sentinel", "vulture"), team("alpha", -900, "vanguard", "sentinel", "vulture")],
     { ...sites, echoes: [{ id: "echo-1", pos: post }] });
   const scout = body("hounds2"), plans = new Set();
+  rules.state.deadline = rules.state.time + CLOCK.low - 1;
   for (let i = 0; i < 60; i++) {
     run(0.25);
     plans.add(scout.hunt.plan);
     assert.equal(body("hounds0").hunt.plan, "elite", "the squad does not wait for it");
   }
   assert.ok(plans.has("echo"));
-  assert.equal(rules.view("hounds").echoes[0].read, true);
+  assert.equal(rules.view("hounds").free, 0);
   assert.equal(scout.hunt.plan, "elite", "and it is back with them");
   assert.ok(gap(scout, body("hounds0")) < 16);
 });

@@ -1,18 +1,18 @@
 // The echo posts of one match: their bodies (echo-models.js), the glint that is all that gives one away,
-// the light in the socket once a time core is in it, and the picture it throws up when it is read
-// (echo-picture.js). Everything is made in begin(), so nothing is built or compiled in a fight.
+// the light in its lens while it is awake, and the picture it throws up (echo-picture.js). Everything is made in begin(), so nothing is built or compiled in a fight.
 // Driven by src/raid/bounty-props.js; knows no rules.
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
   ShaderMaterial, Sphere, Vector3,
 } from "../vendor/three-r180.js";
 import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { bodyOf, createEchoBoxes, echoPaint, onPost, SOCKET } from "./echo-models.js";
 import { createPictures } from "./echo-picture.js";
 
-const BONE = 0xfff1c2; // the Boss's
+const BONE = 0xfff1c2; // nobody's: a squad's free chance
 const PICTURE_SHOWN = 45; // metres: from further off a picture is not drawn
-const FLASH = 0.7; // seconds of light as a core goes in
+const FLASH = 0.7; // seconds of light as it wakes
+const DYING = 1.2; // seconds its lens takes to go out
 const EYES = 1.5; // metres over the floor: the middle of a picture
 const OFF = { wall: 0.3, panel: 0.3, desk: 0.1 }; // metres it hangs in front of the thing it comes from
 
@@ -50,7 +50,7 @@ function beatOf(time, beats) {
   return level;
 }
 
-// Small stars of light that face the eye: per post one on a metal edge and one in the socket.
+// Small stars of light that face the eye: per post one on a metal edge and one in the lens.
 const starLight = () => new ShaderMaterial({
   vertexShader: `
     attribute vec2 corner;
@@ -101,9 +101,9 @@ function starShape(points) { // [{ at, size }]
   return geometry;
 }
 
-// ------------------------------------------------------------------ a time core seen end on, in the socket
+// ------------------------------------------------------------------ the lens of one that is awake
 
-function coreShape() {
+function lensShape() {
   const position = [], colour = [], index = [];
   const band = (r0, r1, level, z) => { // a ring of eight, or a disc with r0 = 0
     const first = position.length / 3;
@@ -118,7 +118,7 @@ function coreShape() {
     }
   };
   band(0, SOCKET * 0.42, 1.25, 0.012);
-  band(SOCKET * 0.42, SOCKET * 0.8, 0.05, 0.013); // its cap
+  band(SOCKET * 0.42, SOCKET * 0.8, 0.05, 0.013); // dark glass
   band(SOCKET * 0.8, SOCKET * 0.97, 0.8, 0.004); // what gets out round it
   const geometry = new BufferGeometry().setIndex(index);
   geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
@@ -132,14 +132,14 @@ export function createEchoPosts(parent) {
   const root = new Group(), marks = new Map(), posts = new Map();
   root.name = "echo-posts";
   parent.add(root);
-  const starPaint = starLight(), coreGeometry = coreShape(), pictures = createPictures();
+  const starPaint = starLight(), lensGeometry = lensShape(), pictures = createPictures();
   const { glint, showSeconds } = BOUNTY.echo;
   let boxes = null, stars = null, warming = 0, paint = null;
 
   function reset() {
     for (const post of posts.values()) {
       post.picture.dispose();
-      post.core.material.dispose();
+      post.lens.material.dispose();
     }
     boxes?.geometry.dispose();
     stars?.geometry.dispose();
@@ -170,13 +170,13 @@ export function createEchoPosts(parent) {
       if (over) centre[1] -= 0.75 - over.dist;
       const picture = pictures.create({ centre, out: frame.out, from: { x: slot[0], y: slot[1], z: slot[2] } });
 
-      const core = new Mesh(coreGeometry, new MeshBasicMaterial({ color: 0, vertexColors: true, fog: false, toneMapped: false, side: DoubleSide }));
-      core.position.set(...onPost(frame, body.lens));
-      core.rotation.set(body.lean, Math.atan2(frame.out[0], frame.out[1]), 0, "YXZ");
-      core.visible = false;
-      root.add(core, picture.group);
+      const lens = new Mesh(lensGeometry, new MeshBasicMaterial({ color: 0, vertexColors: true, fog: false, toneMapped: false, side: DoubleSide }));
+      lens.position.set(...onPost(frame, body.lens));
+      lens.rotation.set(body.lean, Math.atan2(frame.out[0], frame.out[1]), 0, "YXZ");
+      lens.visible = false;
+      root.add(lens, picture.group);
       points.push({ at: onPost(frame, body.edge), size: 0.12 }, { at: slot, size: 0.2 });
-      posts.set(id, { index, pos, picture, core, colour: null, whole, seed: postSeed(id, pos), edge: points[index * 2].at, flash: 0 });
+      posts.set(id, { index, pos, picture, lens, colour: new Color(), whole, seed: postSeed(id, pos), edge: points[index * 2].at, flash: 0, awake: 0 });
     });
     if (!points.length) return;
     stars = new Mesh(starShape(points), starPaint);
@@ -192,18 +192,17 @@ export function createEchoPosts(parent) {
   function show(id, target) {
     const post = posts.get(id);
     if (!post) return;
-    const title = target?.kind === "elite" ? titleDef(target.title) : null;
+    const title = target ? titleDef(target.title) : null;
     post.picture.show(target, showSeconds, title?.colour ?? BONE, title?.beats ?? 1);
   }
 
-  function answer(id, colour) {
+  // It wakes, in the colour of the core that woke it, for as long as its picture stands.
+  function wake(id, colour) {
     const post = posts.get(id);
     if (!post) return;
-    post.colour = colour;
-    post.core.material.color.setHex(colour);
-    post.core.visible = post.whole;
     post.flash = FLASH;
-    const { light } = stars.geometry.attributes, { r, g, b } = post.core.material.color;
+    post.awake = showSeconds;
+    const { light } = stars.geometry.attributes, { r, g, b } = post.colour.setHex(colour ?? BONE);
     for (let v = 0; v < 4; v++) light.setXYZW(post.index * 8 + 4 + v, r, g, b, 0);
   }
 
@@ -227,31 +226,36 @@ export function createEchoPosts(parent) {
       }
       changed = setStar(light, post.index * 2, level) || changed;
       if (post.flash > 0) post.flash = Math.max(0, post.flash - dt);
+      if (post.awake > 0) {
+        post.awake = Math.max(0, post.awake - dt);
+        post.lens.material.color.copy(post.colour).multiplyScalar(Math.min(1, post.awake / DYING));
+        post.lens.visible = post.whole && post.awake > 0;
+      }
       const flash = post.flash > 0 && away < PICTURE_SHOWN ? (post.flash / FLASH) ** 2 * 1.6 : 0;
       changed = setStar(light, post.index * 2 + 1, flash) || changed;
       lit ||= level > 0 || flash > 0;
     }
     if (changed) light.needsUpdate = true;
     stars.visible = lit || warming > 0;
-    // The first frames of a match draw a picture and a core once, dark: their shaders and buffers are
-    // then where they belong before anyone reads a post.
+    // The first frames of a match draw a picture and a lens once, dark: their shaders and buffers are
+    // then where they belong before anyone wakes a post.
     if (warming > 0) {
       warming--;
       if (boxes) boxes.frustumCulled = warming === 0;
       for (const post of posts.values()) {
         for (const mesh of post.picture.group.children) mesh.frustumCulled = warming === 0;
         if (!post.picture.showing) post.picture.group.visible = warming > 0;
-        post.core.frustumCulled = warming === 0;
-        if (post.colour === null) post.core.visible = warming > 0 && post.whole;
+        post.lens.frustumCulled = warming === 0;
+        if (!post.awake) post.lens.visible = warming > 0 && post.whole;
       }
     }
   }
 
   return {
-    root, marks, begin, show, answer, update, reset,
+    root, marks, begin, show, wake, update, reset,
     dispose() {
       reset();
-      for (const resource of [starPaint, coreGeometry, pictures, paint]) resource?.dispose();
+      for (const resource of [starPaint, lensGeometry, pictures, paint]) resource?.dispose();
       root.removeFromParent();
     },
   };

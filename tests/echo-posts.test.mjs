@@ -1,5 +1,5 @@
 // The body of the echo posts: where the hand goes, the glint that gives one away, the picture it throws
-// up and the light of a time core in its socket. No renderer: what is made, shown, lit and let go.
+// up and the light in its lens while it is awake. No renderer: what is made, shown, lit and let go.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Group } from "../src/vendor/three-r180.js";
@@ -10,7 +10,7 @@ import { ECHO_SPOTS } from "../src/world/indoor-spots.js";
 
 const some = ["wall", "desk", "panel"].map((body, i) => ({ id: `echo-${i + 1}`, ...ECHO_SPOTS.find((spot) => spot.body === body) }));
 const { glint, showSeconds } = BOUNTY.echo;
-const ELITE = { kind: "elite", title: "nightjar", pos: { x: 52.5, y: 0.5, z: -12 } }, BOSS = { kind: "boss", pos: { x: -60, y: -14, z: -20 } };
+const ELITE = { kind: "elite", title: "nightjar", pos: { x: 52.5, y: 0.5, z: -12 } }, CORE = { kind: "core", title: "tide", pos: { x: -60, y: 8, z: -20 } };
 const make = (echoes = some) => {
   const parent = new Group(), posts = createEchoPosts(parent);
   posts.begin(echoes, {});
@@ -34,7 +34,7 @@ test("the mark is the socket of each kind, and a post without a body still has o
   assert.equal(posts.marks.get("bare").out, null);
   assert.ok(posts.marks.get("bare").mark.y > 2);
   posts.show("bare", ELITE);
-  posts.answer("bare", 0xffffff);
+  posts.wake("bare", 0xffffff);
   posts.show("nobody", ELITE);
   posts.update(1 / 60, { eye: { x: 0, y: 2, z: 0 }, time: 1 });
 });
@@ -78,11 +78,11 @@ test("a picture comes up, stands and is gone after its time; with nothing to sho
   run(1);
   assert.deepEqual(pictures().map((picture) => picture.visible), [true, false, false]);
   const { look } = pictures()[0].children[0].userData;
-  assert.ok(look.grow === 1 && look.below === 0 && look.colour.getHex() === 0xff4fd0);
-  posts.show("echo-2", BOSS);
+  assert.ok(look.grow === 1 && look.colour.getHex() === 0xff4fd0);
+  posts.show("echo-2", CORE);
   run(showSeconds - 1.5);
   assert.ok(pictures()[0].visible && !pictures()[1].visible, "drawn where somebody is");
-  assert.ok(pictures()[1].children[0].userData.look.below === 1);
+  assert.equal(pictures()[1].children[0].userData.look.colour.getHex(), 0x35e0ff);
   run(0.6);
   assert.ok(!pictures()[0].visible);
   stand(2);
@@ -95,29 +95,35 @@ test("a picture comes up, stands and is gone after its time; with nothing to sho
   assert.equal(posts.root.children.length, made, "nothing is made while a match runs");
 });
 
-test("the picture says exactly where: north up, a boss under the ground, the readout's own digits", () => {
+test("the picture says exactly where: north up, the readout's own digits, in broken lines for a core that is out", () => {
   assert.equal(placeText(ELITE.pos), "X 52.5  Y 0.5  Z -12.0");
   const [x0, y0] = onPicture(0, 0, 0), [x1, y1] = onPicture(50, 0, -50);
   assert.ok(x1 > x0 && y1 > y0);
   const { posts, pictures } = make(), most = 300 * 6;
-  for (const target of [ELITE, BOSS, { ...BOSS, pos: { x: -108.8, y: -14.4, z: -128.8 } }]) {
+  const drawn = [ELITE, CORE, { ...ELITE, pos: CORE.pos }, { ...CORE, pos: { x: -108.8, y: -3.4, z: -128.8 } }].map((target) => {
     posts.show("echo-1", target);
     const { drawRange } = pictures()[0].children[1].geometry;
     assert.ok(drawRange.count > 300 && drawRange.count < most, `${drawRange.count}`);
-  }
+    return drawRange.count / 6;
+  });
+  assert.ok(drawn[1] > drawn[2] + 8, "the same place, in dashes");
 });
 
-test("a time core in the socket stays lit in its colour", () => {
-  const { posts, run, stars, stand } = make(), core = () => posts.root.children.filter((child) => child.material?.type === "MeshBasicMaterial");
+test("the lens is lit while the post is awake, in the colour of what woke it, bone for a free chance", () => {
+  const { posts, run, stars, stand } = make(), lens = () => posts.root.children.filter((child) => child.material?.type === "MeshBasicMaterial");
   run(0.2);
-  assert.ok(core().every((mesh) => !mesh.visible));
+  assert.ok(lens().every((mesh) => !mesh.visible));
   stand(1);
-  posts.answer("echo-2", 0x35e0ff);
+  posts.wake("echo-2", 0x35e0ff);
   run(0.1);
   assert.ok(stars().visible, "a flash");
-  run(30);
-  assert.deepEqual(core().map((mesh) => mesh.visible), [false, true, false]);
-  assert.equal(core()[1].material.color.getHex(), 0x35e0ff);
+  assert.deepEqual(lens().map((mesh) => mesh.visible), [false, true, false]);
+  assert.equal(lens()[1].material.color.getHex(), 0x35e0ff);
+  run(showSeconds);
+  assert.ok(lens().every((mesh) => !mesh.visible), "and dark again after it");
+  posts.wake("echo-2");
+  run(0.1);
+  assert.equal(lens()[1].material.color.getHex(), 0xfff1c2);
 });
 
 test("reset clears the match, dispose the rest", () => {

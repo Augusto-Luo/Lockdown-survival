@@ -146,8 +146,8 @@ test("the bounty config names real kits, profiles and zones, and the strongholds
   const { elites } = BOUNTY;
   assert.ok(elites.zones.length === 3 && elites.zones.every((code) => BOUNTY.zoneTiers[code] === 2 && code !== BOUNTY.lairZone));
   assert.equal(new Set(elites.titles.map((title) => title.beats)).size, elites.zones.length, "a Mini-Boss per stronghold, each with its own beats");
-  const { clock } = BOUNTY;
-  assert.equal(clock.startSeconds + elites.zones.length * clock.injectSeconds, clock.maxSeconds, "every time core counts in full");
+  assert.equal(BOUNTY.gate.needs, elites.zones.length, "the bunker wants as many time cores as there are");
+  assert.ok(elites.later.after < elites.zones.length && BOUNTY.echo.free >= 1);
   assert.equal(BOUNTY.zoneTiers[BOUNTY.lairZone], 2);
   for (const role of [...BOUNTY.garrison.bossSquad, ...BOUNTY.garrison.eliteSquad, ...BOUNTY.garrison.patrolMix.map(([id]) => id)])
     assert.ok(ENEMY_DIFFICULTY[role], role);

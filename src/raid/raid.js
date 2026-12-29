@@ -267,7 +267,7 @@ function createRaidFlow(context, front) {
           timeLeft: +rules.timeLeft().toFixed(1),
           over: rules.state.over,
           boss: { alive: rules.state.boss.alive, stage: rules.state.boss.stage || null, pos: round(rules.state.boss.pos), label: rules.state.boss.label },
-          blackout: Boolean(rules.state.blackout), injected: rules.state.injected || 0,
+          blackout: Boolean(rules.state.blackout), added: rules.state.added || 0, given: [...(rules.state.given || [])],
           squads: raid.arena ? {} : Object.fromEntries(raid.teams.map((team) => [team.id, { earned: rules.earned(team.id), ...rules.outcome(team.id) }])),
           gate: { state: rules.state.gate.state, left: +rules.state.gate.left.toFixed(1), sealed: props.sealed, points: rules.state.gates.map((gate) => ({ id: gate.id, pos: round(gate.pos) })) },
           elites: rules.state.elites.map((elite) => ({ id: elite.id, zone: elite.zone, alive: elite.alive, title: elite.title, pos: round(elite.pos) })),
@@ -1368,8 +1368,8 @@ function createRaidFlow(context, front) {
   function fixedTargets() {
     const { state } = raid.rules, list = [];
     const when = {
-      gate: () => state.gate.state === "sealed" && !raid.rules.locked?.(),
-      echo: (id) => Boolean(raid.rules.coreOf(PLAYER)) || !raid.view?.echoes.find((post) => post.id === id)?.read,
+      gate: () => state.gate.state === "sealed" && Boolean(raid.rules.coreOf(PLAYER)),
+      echo: () => raid.rules.canWake(PLAYER),
       // any beacon that stands free, once this squad has earned its way out: also one it was not told of
       beacon: (id) => Boolean(raid.view?.extraction) && !raid.view.beacon && ![...state.beacons.values()].some((beacon) => beacon.point === id),
     };
@@ -1422,8 +1422,7 @@ function createRaidFlow(context, front) {
       }
     }
     // At hand and looked at. What the rules hold is theirs to say: theirs is only ever `hold`.
-    const holdKind = hold?.kind === "inject" ? "echo" : hold?.kind; // the same post, whichever of the two it does
-    const holdTarget = hold && targets.find((target) => target.spot === "hold" && target.kind === holdKind && target.id === hold.target);
+    const holdTarget = hold && targets.find((target) => target.spot === "hold" && target.kind === hold.kind && target.id === hold.target);
     let focus = pickTarget(targets.filter((target) => target.spot !== "hold" && (target.spot !== "rope" || !player.climbing)), { pos: player.pos, eye, dir: lookDir, visible });
     if (hold && (!focus || hold.progress > 0 || !holdTarget || aimScore(holdTarget, eye, lookDir) <= aimScore(focus, eye, lookDir))) {
       rings.feed(targets, { eye, focus: holdTarget, progress: hold.progress, visible });
@@ -1621,10 +1620,11 @@ function createRaidFlow(context, front) {
     return Math.max(0, Math.min(1, (time - from) / (to - from)));
   }
 
-  // What this player has to lose, as glyphs: a time core in its owner's colour, the Boss's core in bone.
+  // What this player has to lose, as glyphs: a time core in its owner's colour, hollow once this squad
+  // has woken a post with it, and the Boss's core in bone.
   function heldGlyphs() {
     const out = [];
-    for (const core of raid.rules.coresOf(PLAYER)) out.push({ kind: "time", colour: titleDef(core.title)?.colour ?? 0xffffff, beats: titleDef(core.title)?.beats || 1 });
+    for (const core of raid.rules.coresOf(PLAYER)) out.push({ kind: "time", colour: titleDef(core.title)?.colour ?? 0xffffff, beats: titleDef(core.title)?.beats || 1, hollow: core.woke.has(OWN) });
     if (raid.rules.carrying(PLAYER).length) out.push({ kind: "core", colour: 0xfff1c2, beats: 1 });
     return out;
   }

@@ -2,16 +2,18 @@
 // devices: it reads positions from the roster and one "interact" intent per combatant, so a player,
 // a bot or a networked client all drive it the same way. Safe to import from Node unit tests.
 //
-// A match, in order: one short clock for everybody; two Mini-Bosses, each dropping a time core that
-// buys the whole map more of it once it is held into an echo post; with two cores spent, a third
-// Mini-Boss somewhere far from the players; with all three found, terminals that open every door to
-// the hall below; and a Boss that has to be killed twice, the second time in the dark.
+// A match, in order: one short clock for everybody; echo posts that put time on it and show where a
+// time core is, a squad's first one free, any more for the cores it gets hold of; two Mini-Bosses with
+// one each, and a third somewhere far from the players once both have been found; terminals at the
+// bunker that take the three of them, and then open every door to the hall below; and a Boss that has
+// to be killed twice, the second time in the dark.
 //
-// A squad that has had a core in its hands may leave whenever it likes: a beacon takes forty seconds,
+// A squad that has had a core in its hands may leave whenever it likes: a beacon takes fifty seconds,
 // brings a Mini-Boss squad down on it (not once the Boss is dead) and takes along whoever of the squad
 // is by it at the end. Every squad knows of one beacon, its own, and may use either. With
 // the Boss's core that is the hunt won; without, the squad is out alive and that is all. The match
-// goes on for whoever is left in it. Out of time, everybody without a beacon running loses.
+// goes on for whoever is left in it: time cores that went with a squad come back on new Mini-Bosses, as
+// long as a human is there. Out of time, everybody without a beacon running loses.
 //
 // The game explains none of this to anybody. So nothing here is a message: `emit` announces what
 // happened, and the props, the sound and the bots make of it what they do.
@@ -38,7 +40,7 @@ const holdLabel = (kind) => (kind === "revive" ? PROMPT.help : PROMPT.use);
 // sites: {
 //   lair: { pos, label, spots },
 //   elites: [{ id, zone, pos, label, title }],         the Mini-Boss squads there from the start
-//   late: { id, title, spots: [the same] },             the one still to come, and where it might be
+//   late: { title, spots: [the same] },                 the one still to come, and where any that comes may be
 //   gates: [{ id, label, pos }],                        the terminals, one per bunker door
 //   echoes: [{ id, pos }],                              where whoever works the post stands
 //   extractions: [{ id, team, pos, radius }],           one per team, its beacon in the middle
@@ -46,34 +48,39 @@ const holdLabel = (kind) => (kind === "revive" ? PROMPT.help : PROMPT.use);
 // }
 // emit(type, payload): every change something reacts to. What names a `team` and nothing else says
 // so is for that team's eyes and ears only (`private: true`).
-// rng: draws where the last squad and the later strays turn up and when the Boss moves and roars (the
+// rng: draws where later Mini-Bosses and strays turn up and when the Boss moves and roars (the
 // referee's page draws; mirrors are told).
 // watched(pos): whether a hunter could see somebody turn up there (src/raid/spawning.js `inSight`).
 // bonus: seconds on top of the opening clock, from hunts left early (BOUNTY.carryover).
 // opensBoxes(id): this hunter takes a time core out of the box it lies in, by hand (`takeCore`); for
 // everybody else it is a hold like any other.
 export function createBountyRules({ roster, sites, config = BOUNTY, emit = () => {}, mirror = false, rng = Math.random, bonus = 0, opensBoxes = () => false, watched = () => false }) {
-  const status = new Map(); // combatant id -> { state, bleed, grace, revived, hold }
+  // combatant id -> { state, bleed, grace, revived, hold, release }. release: the key has to come up before it
+  // does anything more (one chance at a post does not run on into the next).
+  const status = new Map();
   const seen = new Map(); // team id -> Map<core id, pos>: time cores this team has walked up to
-  const stronghold = (site) => ({ id: site.id, zone: site.zone, pos: copy(site.pos), label: site.label, title: site.title, alive: true });
-  const heldCore = (site) => ({ id: `core-${site.id}`, title: site.title, site: site.id, state: "held", pos: copy(site.pos), carrier: null, team: null, got: false });
+  // spot: which of sites.late.spots it turned up at, null for those there from the start.
+  const stronghold = (site) => ({ id: site.id, zone: site.zone, pos: copy(site.pos), label: site.label, title: site.title, spot: site.spot ?? null, alive: true });
+  // woke: the squads that have had their chance at an echo post out of it.
+  const heldCore = (site) => ({ id: `core-${site.id}`, title: site.title, site: site.id, state: "held", pos: copy(site.pos), carrier: null, team: null, got: false, woke: new Set() });
   const rooms = sites.strays?.spots || [];
   const stray = ({ index, squad }, n) => ({ id: `stray-${n + 1}`, index, squad, pos: copy(rooms[index].pos), gone: false });
   const extra = Math.max(0, Math.min(config.carryover?.max ?? 0, Number(bonus) || 0));
   const state = {
     time: 0,
     deadline: config.clock.startSeconds + extra, // the match's time at which everybody loses
-    injected: 0, // time cores put into a post
-    taken: 0, // time cores that left the match with somebody
+    added: 0, // how often somebody has put time on it
     found: 0, // time cores somebody has had in their hands (`got` on the core), wherever they are now
+    given: [], // the ids of the time cores the bunker has been given, in order
     // winner: the squad that got the Boss's core out, if any did.
     over: null, // { winner: team id | null, reason: "extract" | "partial" | "wipe" | "timeout" }
     // stage: "whole" -> "charging" (cannot be hurt) -> "dark" -> dead. goal: where it is going next.
     boss: { pos: copy(sites.lair.pos), label: sites.lair.label, alive: true, stage: "whole", left: 0, goal: null },
     blackout: false,
     elites: sites.elites.map(stronghold),
-    late: null, // which of sites.late.spots the last Mini-Boss turned up at, once it has
-    // Time cores. "held": still on a living Mini-Boss. "used": in a post. "out": left with somebody.
+    late: [], // { spot, title }: the Mini-Bosses that turned up later, in order
+    awaited: false, // whether the last of the three there are to begin with has turned up
+    // Time cores. "held": still on a living Mini-Boss. "given": to the bunker. "out": left with somebody.
     cores: sites.elites.map(heldCore),
     echoes: (sites.echoes || []).map((post) => ({ id: post.id, pos: copy(post.pos) })),
     gate: { state: "sealed", left: 0 }, // sealed -> opening -> open
@@ -81,8 +88,9 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     bounties: [
       { id: "boss", name: BOUNTY_NAMES.boss, state: "locked", pos: copy(sites.lair.pos), carrier: null, team: null },
     ],
-    // team id -> { earned, prize, read: Set<echo id>, shown: Set<elite id | "boss"> }. earned: it has had
-    // a core in its hands; prize: the Boss's, that is. shown: what the posts have shown it.
+    // team id -> { earned, prize, free, shown: Set<elite id> }. earned: it has had a core in its hands;
+    // prize: the Boss's, that is. free: chances at a post it still has without a core. shown: the
+    // Mini-Bosses the posts have shown it.
     intel: new Map(),
     extractions: sites.extractions.map((point) => ({ ...point, pos: copy(point.pos), radius: point.radius ?? config.extraction.radius })),
     beacons: new Map(), // team id -> { point, pos, left, seconds }: the ones running
@@ -96,12 +104,9 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   let moveAt = 0, roarAt = 0, countAt = 0;
   // When the next squads of strays are to turn up. Those the deal found no room for come first.
   const due = rooms.length ? Array.from({ length: config.strays.opening - state.strays.length }, (_, n) => config.strays.again[0] + n * 10) : [];
-  const spent = () => state.injected + state.taken;
-  // The terminals do nothing before enough time cores have been found.
-  const locked = () => state.found < (config.gate.needs || 0);
 
   const of = (id) => {
-    if (!status.has(id)) status.set(id, { state: UP, bleed: 0, grace: 0, revived: 0, hold: null });
+    if (!status.has(id)) status.set(id, { state: UP, bleed: 0, grace: 0, revived: 0, hold: null, release: false });
     return status.get(id);
   };
   const known = (team) => {
@@ -109,7 +114,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     return seen.get(team);
   };
   const intelOf = (team) => {
-    if (!state.intel.has(team)) state.intel.set(team, { earned: false, prize: false, read: new Set(), shown: new Set() });
+    if (!state.intel.has(team)) state.intel.set(team, { earned: false, prize: false, free: config.echo.free, shown: new Set() });
     return state.intel.get(team);
   };
   const posOf = (combatant) => combatant.body.pos;
@@ -118,10 +123,14 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     return combatant && combatant.kind !== GARRISON ? combatant : null;
   };
   const active = (id) => of(id).state === UP || of(id).state === DOWNED;
+  const human = (combatant) => combatant.kind === "player" || Boolean(combatant.human);
   const squadOf = (team) => roster.members(team).filter((member) => member.kind !== GARRISON);
   const between = ([least, most]) => least + rng() * (most - least);
   const carried = (id) => state.bounties.filter((bounty) => bounty.state === "carried" && bounty.carrier === id);
   const holding = (id) => state.cores.filter((core) => core.state === "carried" && core.carrier === id);
+  // The core this hunter could still wake a post with; null with none like that on them.
+  const freshCore = ({ id, team }) => holding(id).find((core) => !core.woke.has(team)) || null;
+  const canWake = (combatant) => Boolean(freshCore(combatant)) || intelOf(combatant.team).free > 0;
 
   function drop(id) {
     const combatant = roster.get(id);
@@ -180,40 +189,57 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     emit("leave:earned", { team, private: true });
   }
 
-  // What a post at `from` has to show `team`: one place and who is there. The nearest Mini-Boss it has
-  // not been shown yet, or the Boss; null once there is none of them left.
+  // What a post at `from` has to show `team`: one place where a time core is that it has not got, and
+  // whose. The nearest living Mini-Boss, one it has not been shown yet first; then the nearest core on
+  // the ground or on somebody else, where it is right now; null with none of those.
   function reveal(team, from) {
-    const { shown } = intelOf(team), fresh = state.elites.filter((elite) => elite.alive && !shown.has(elite.id));
-    const elite = fresh.reduce((best, entry) => (!best || flat(entry.pos, from) < flat(best.pos, from) ? entry : best), null);
-    if (!elite && !state.boss.alive) return null;
-    shown.add(elite ? elite.id : "boss");
-    return elite ? { kind: "elite", id: elite.id, title: elite.title, pos: copy(elite.pos) } : { kind: "boss", id: "boss", title: null, pos: copy(state.boss.pos) };
+    const { shown } = intelOf(team), nearest = (list) => list.reduce((best, entry) => (!best || flat(entry.pos, from) < flat(best.pos, from) ? entry : best), null);
+    const alive = state.elites.filter((elite) => elite.alive);
+    const elite = nearest(alive.filter((entry) => !shown.has(entry.id))) || nearest(alive);
+    if (elite) {
+      shown.add(elite.id);
+      return { kind: "elite", id: elite.id, title: elite.title, pos: copy(elite.pos) };
+    }
+    const loose = state.cores.filter((core) => core.state === "ground" || (core.state === "carried" && core.team !== team));
+    const core = nearest(loose.map(({ id, title, pos, carrier }) => ({ id, title, pos: carrier ? posOf(roster.get(carrier)) : pos })));
+    return core && { kind: "core", id: core.id, title: core.title, pos: copy(core.pos) };
   }
 
-  // The last Mini-Boss, at one of the places dealt for it. The mirror comes here with the referee's pick.
-  function arrive(index) {
-    const site = sites.late.spots[index];
-    state.late = index;
+  // Time on the clock, for everybody. by, team: who did it; core: with which, or null; pos: where.
+  function addTime(what) {
+    const seconds = config.clock.addSeconds;
+    state.deadline += seconds;
+    state.added++;
+    emit("clock:added", { ...what, seconds, count: state.added });
+  }
+
+  // One more Mini-Boss, at one of the places dealt for that. The mirror comes here with the referee's pick.
+  function arrive(spot, title) {
+    const site = { ...sites.late.spots[spot], id: `elite-${sites.elites.length + state.late.length + 1}`, title, spot };
+    state.late.push({ spot, title });
     state.elites.push(stronghold(site));
     state.cores.push(heldCore(site));
     return site;
   }
 
-  // Enough cores are spent: it turns up in a room far from every human, wherever their bot mates are,
-  // and never within sight of anybody. With no humans in the match, far from everybody. Of the rooms
-  // that will do it takes one without strays; with none like that left (one time in nine) it joins them.
-  function reinforce() {
-    const { after, clear, unseen } = config.elites.later || {};
-    if (!sites.late || state.late != null || !(spent() >= after)) return;
-    const people = roster.hunters.filter((entry) => active(entry.id));
-    const humans = people.filter((entry) => entry.kind === "player" || entry.human);
+  // It turns up in a room far from every human, wherever their bot mates are, and never within sight of
+  // anybody. With no humans in the match, far from everybody. Never where another one still lives, nor
+  // in a room that had one. Of the rooms that will do it takes one without strays; with none like that
+  // left (one time in nine) it joins them.
+  function reinforce(title) {
+    if (!sites.late) return;
+    const { clear, unseen, apart } = config.elites.later;
+    const people = roster.hunters.filter((entry) => active(entry.id)), humans = people.filter(human);
     const from = (list, pos) => list.reduce((least, entry) => Math.min(least, flat(posOf(entry), pos)), 999);
-    const all = sites.late.spots.map((site, index) => ({ index, far: from(humans.length ? humans : people, site.pos), near: from(people, site.pos) }));
+    const every = sites.late.spots.map((site, index) => ({ index, far: from(humans.length ? humans : people, site.pos), near: from(people, site.pos) }));
+    const vacant = every.filter(({ index }) => state.late.every((other) => other.spot !== index) &&
+      state.elites.every((elite) => !elite.alive || flat(elite.pos, sites.late.spots[index].pos) >= apart));
+    const all = vacant.length ? vacant : every;
     const quiet = all.filter((entry) => entry.near >= unseen && !watched(sites.late.spots[entry.index].pos)), open = quiet.length ? quiet : all;
     const far = open.filter((entry) => entry.far >= clear);
     const alone = far.filter(({ index }) => state.strays.every((squad) => squad.gone || flat(squad.pos, sites.late.spots[index].pos) >= config.strays.clearOfElites));
     const { index } = far.length ? draw(alone.length ? alone : far) : open.reduce((best, entry) => (entry.far > best.far ? entry : best));
-    const site = arrive(index);
+    const site = arrive(index, title);
     emit("elite:arrived", { site: site.id, title: site.title, pos: copy(site.pos) });
   }
 
@@ -222,7 +248,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   const draw = (list) => list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
 
   // A room no squad of them has been in, far from every hunter and out of their sight; -1 if there is
-  // none. The last Mini-Boss may still turn up in the same one: then there are more of them there.
+  // none. A later Mini-Boss may still turn up in the same one: then there are more of them there.
   function vacancy() {
     const { clear, apart, clearOfElites } = config.strays;
     const people = roster.hunters.filter((entry) => active(entry.id)).map(posOf), taken = new Set(state.strays.map((squad) => squad.index));
@@ -264,7 +290,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   // What an interact press would do for this combatant right now, most urgent first.
   function action(combatant) {
     const pos = posOf(combatant);
-    const { downed, bounty: pick, pickup, timeCore, echo, extraction } = config;
+    const { downed, bounty: pick, pickup, echo, extraction } = config;
     const hold = (kind, target, seconds) => ({ kind, target, seconds, label: holdLabel(kind) });
     for (const mate of roster.mates(combatant.id)) {
       if (of(mate.id).state === DOWNED && near(pos, posOf(mate), downed.reviveRange)) return hold("revive", mate.id, downed.reviveSeconds);
@@ -276,17 +302,11 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       const core = state.cores.find((entry) => entry.state === "ground" && near(pos, entry.pos, pickup.range));
       if (core) return hold("take", core.id, pickup.seconds);
     }
-    // A post is read first: that costs nothing, a core put in is gone. With the clock about to run out
-    // the core goes in first.
     const post = state.echoes.find((entry) => near(pos, entry.pos, echo.range));
-    if (post) {
-      const unread = !intelOf(combatant.team).read.has(post.id), mine = holding(combatant.id).length > 0;
-      if (unread && !(mine && rules.timeLeft() < echo.rush)) return hold("echo", post.id, echo.readSeconds);
-      if (mine) return hold("inject", post.id, timeCore.injectSeconds);
-    }
-    if (state.gate.state === "sealed" && !locked()) {
+    if (post && canWake(combatant)) return hold("echo", post.id, echo.wakeSeconds);
+    if (state.gate.state === "sealed" && holding(combatant.id).length) {
       const gate = terminalNear(pos);
-      if (gate) return hold("gate", gate.id, config.gate.operateSeconds);
+      if (gate) return hold("gate", gate.id, config.gate.giveSeconds);
     }
     if (canLeave(combatant.team)) {
       const point = state.extractions.find((entry) => !busy(entry.id) && near(pos, entry.pos, extraction.range));
@@ -312,6 +332,11 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       state.found++;
     }
     emit("core:picked", { core: core.id, title: core.title, by, team, pos: copy(posOf(combatant)), first, count: state.found });
+    // enough of them found: the last of the three there are to begin with turns up
+    if (first && !state.awaited && state.found >= config.elites.later.after) {
+      state.awaited = true;
+      if (sites.late) reinforce(sites.late.title);
+    }
     return true;
   }
 
@@ -331,23 +356,26 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       emit("bounty:picked", { bounty: bounty.id, by, team, pos: copy(posOf(combatant)) });
     } else if (hold.kind === "take") {
       pickCore(combatant, state.cores.find((entry) => entry.id === hold.target));
-    } else if (hold.kind === "inject") {
-      const core = holding(by)[0], post = state.echoes.find((entry) => entry.id === hold.target);
-      if (!core || !post) return;
-      Object.assign(core, { state: "used", carrier: null, team: null });
-      state.injected++;
-      state.deadline = Math.min(config.clock.maxSeconds + extra, state.deadline + config.clock.injectSeconds);
-      emit("clock:added", { by, team, post: post.id, core: core.id, title: core.title, pos: post.pos, seconds: config.clock.injectSeconds, count: state.injected });
-      reinforce();
     } else if (hold.kind === "gate") {
-      if (state.gate.state !== "sealed" || locked()) return;
+      const core = holding(by)[0];
+      if (state.gate.state !== "sealed" || !core) return;
+      const pos = copy(posOf(combatant)), { id, title } = core, unused = !core.woke.has(team);
+      core.woke.add(team);
+      Object.assign(core, { state: "given", carrier: null, team: null });
+      state.given.push(id);
+      emit("core:given", { by, team, gate: hold.target, core: id, title, pos, count: state.given.length });
+      if (unused) addTime({ by, team, gate: hold.target, core: id, title, pos });
+      if (state.given.length < config.gate.needs) return;
       Object.assign(state.gate, { state: "opening", left: config.gate.openSeconds });
-      emit("gate:opening", { gate: hold.target, by, team, seconds: config.gate.openSeconds, pos: copy(posOf(combatant)) });
+      emit("gate:opening", { gate: hold.target, by, team, seconds: config.gate.openSeconds, pos });
     } else if (hold.kind === "echo") {
-      const post = state.echoes.find((entry) => entry.id === hold.target);
-      if (!post || intelOf(team).read.has(post.id)) return;
-      intelOf(team).read.add(post.id);
-      emit("echo:read", { team, by, post: post.id, pos: post.pos, target: reveal(team, post.pos) });
+      const post = state.echoes.find((entry) => entry.id === hold.target), core = freshCore(combatant), intel = intelOf(team);
+      if (!post || !(core || intel.free > 0)) return;
+      if (core) core.woke.add(team);
+      else intel.free--;
+      of(by).release = true;
+      emit("echo:woken", { team, by, post: post.id, pos: post.pos, target: reveal(team, post.pos) });
+      addTime({ by, team, post: post.id, core: core?.id ?? null, title: core?.title ?? null, pos: post.pos });
     } else if (hold.kind === "beacon") {
       const point = state.extractions.find((entry) => entry.id === hold.target);
       if (point && canLeave(team) && !busy(point.id)) light(point, team, by);
@@ -355,7 +383,8 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
   }
 
   function interact(combatant, entry, wants, dt) {
-    const next = wants ? action(combatant) : null;
+    if (!wants) entry.release = false;
+    const next = wants && !entry.release ? action(combatant) : null;
     if (!next) {
       entry.hold = null;
       return;
@@ -478,14 +507,14 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     const { radius } = state.extractions.find((entry) => entry.id === point);
     const members = squadOf(team).filter((member) => active(member.id));
     let going = members.filter((member) => near(posOf(member), pos, radius, 5));
-    const human = (member) => member.kind === "player" || Boolean(member.human);
     if (going.length && !members.some((member) => human(member) && !going.includes(member)))
       going = members.filter((member) => going.includes(member) || of(member.id).state === UP);
-    let cores = 0, full = false;
+    let full = false;
+    const gone = []; // the time cores that go along, by title
     for (const { id } of going) {
       for (const core of holding(id)) {
         Object.assign(core, { state: "out", carrier: null });
-        cores++;
+        gone.push(core.title);
       }
       for (const bounty of carried(id)) {
         Object.assign(bounty, { state: "extracted", carrier: null });
@@ -493,21 +522,27 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       }
       Object.assign(of(id), { state: GONE, hold: null });
     }
+    const cores = gone.length;
     if (going.length) {
       const left = state.left.get(team) || { full: false, cores: 0, who: [] };
       state.left.set(team, { full: left.full || full, cores: left.cores + cores, who: [...left.who, ...going.map((member) => member.id)] });
-      state.taken += cores;
     }
     emit("beacon:closed", { team, point, pos: copy(pos), who: going.map((member) => member.id), cores, full });
     for (const { id } of going) emit("hunter:left", { id, team, pos: copy(pos) });
     if (!going.length) return;
     settle(team, pos);
-    if (cores && !state.over) reinforce();
-    if (!state.over && stranded()) finish("partial");
+    if (state.over) return;
+    // What they took is missing here: with a human left to look for it, there is another of each.
+    if (roster.hunters.some((entry) => human(entry) && active(entry.id))) for (const title of gone) reinforce(title);
+    if (stranded()) finish("partial");
   }
+  // Time cores still to be had: in the match and not given, or on the Mini-Boss that is yet to come.
+  const inPlay = () => state.cores.filter((core) => core.state !== "given" && core.state !== "out").length + (sites.late && !state.awaited ? 1 : 0);
+  // Whether the bunker can still be opened, or is.
+  const reachable = () => state.gate.state !== "sealed" || state.given.length + inPlay() >= config.gate.needs;
   // Whoever is still in has nothing to leave with, and there is nothing left to earn it by.
-  const stranded = () => (state.late != null || !sites.late) && state.bounties.every((bounty) => bounty.state === "extracted") &&
-    state.cores.every((core) => core.state === "used" || core.state === "out") && roster.teams.every((team) => state.wiped.has(team) || !intelOf(team).earned);
+  const stranded = () => (!reachable() || state.bounties.every((bounty) => bounty.state === "extracted")) &&
+    !inPlay() && roster.teams.every((team) => state.wiped.has(team) || !intelOf(team).earned);
 
   // Numbers on the wire are short: a centimetre and a hundredth of a second are plenty.
   const short = (value) => Math.round(value * 100) / 100;
@@ -536,13 +571,16 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     statusOf: (id) => of(id).state,
     isUp: (id) => of(id).state === UP,
     carrying: (id) => carried(id).map((bounty) => bounty.id),
-    // The time cores this hunter has on them, and the one that would go into a post next, or null.
+    // The time cores this hunter has on them, and the one that would go into a terminal next, or null.
     coresOf: holding,
     coreOf: (id) => holding(id)[0] || null,
-    // How far `team` is with what it came for: the time cores that have been found, by whomever (the
-    // same count the terminals go by), and the Boss's core once it has had that in its own hands.
+    // Whether this hunter has a chance at an echo post: a core's of their own, or the squad's free one.
+    canWake: (id) => { const combatant = hunter(id); return Boolean(combatant) && canWake(combatant); },
+    // How far `team` is with what it came for: the time cores the bunker has been given, by whomever (as
+    // many as there are lamps on at the terminals), and the Boss's core once it has had that in its own
+    // hands.
     task: (team) => ({
-      done: Math.min(state.found, config.gate.needs) + (state.intel.get(team)?.prize ? 1 : 0),
+      done: Math.min(state.given.length, config.gate.needs) + (state.intel.get(team)?.prize ? 1 : 0),
       of: config.gate.needs + 1,
     }),
     // Whether `team` knows its way out.
@@ -557,19 +595,18 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     },
     hostile: (a, b) => roster.hostile(a, b),
 
-    // Whether the terminals are still dead.
-    locked,
-
     // What `team` knows. The same shape serves the props and the bots.
     view(team) {
       const core = (id) => state.cores.find((entry) => entry.id === id);
       const intel = intelOf(team), beacon = state.beacons.get(team);
       return {
-        gate: { state: state.gate.state, left: short(state.gate.left), points: state.gates, locked: locked() },
+        // missing: how many cores it still wants; reachable: whether it can still get them
+        gate: { state: state.gate.state, left: short(state.gate.left), points: state.gates, missing: config.gate.needs - state.given.length, reachable: reachable() },
         elites: state.elites.map((elite) => ({ id: elite.id, zone: elite.zone, label: elite.label, pos: elite.pos, title: elite.title, cleared: !elite.alive })),
-        cores: state.cores.filter((entry) => entry.state === "carried" && entry.team === team).map((entry) => ({ id: entry.id, title: entry.title, carrier: entry.carrier })),
+        cores: state.cores.filter((entry) => entry.state === "carried" && entry.team === team).map((entry) => ({ id: entry.id, title: entry.title, carrier: entry.carrier, fresh: !entry.woke.has(team) })),
         items: [...known(team)].map(([id, pos]) => ({ id, title: core(id).title, pos })),
-        echoes: state.echoes.map((post) => ({ id: post.id, pos: post.pos, read: intel.read.has(post.id) })),
+        echoes: state.echoes.map((post) => ({ id: post.id, pos: post.pos })),
+        free: intel.free,
         boss: { ...state.boss, left: short(state.boss.left) },
         bounties: state.bounties,
         // Its way out, once it knows of it, and how its beacon stands: running, or null.
@@ -696,6 +733,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     prompt(id) {
       const combatant = hunter(id), entry = of(id);
       if (!combatant || entry.state !== UP || state.over) return null;
+      if (entry.release) return null;
       if (entry.hold) return { ...entry.hold, progress: Math.min(1, entry.hold.t / entry.hold.seconds) };
       const next = action(combatant);
       return next ? { ...next, progress: 0 } : null;
@@ -720,23 +758,24 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       const { boss } = state;
       return {
         time: short(state.time),
-        clock: [state.deadline, state.injected, state.taken, state.found],
+        clock: [state.deadline, state.added, state.found, state.awaited ? 1 : 0],
         over: state.over,
         boss: [boss.alive ? 1 : 0, boss.stage, short(boss.left), spot(boss.pos)],
         dark: state.blackout ? 1 : 0,
-        late: state.late,
+        late: state.late.map(({ spot: index, title }) => [index, title]),
         elites: state.elites.map((elite) => (elite.alive ? 1 : 0)),
-        cores: state.cores.map((core) => [core.state, spot(core.pos), core.carrier, core.team, core.got ? 1 : 0]),
+        cores: state.cores.map((core) => [core.state, spot(core.pos), core.carrier, core.team, core.got ? 1 : 0, [...core.woke]]),
+        given: state.given,
         gate: [state.gate.state, short(state.gate.left)],
         bounties: state.bounties.map((bounty) => [bounty.state, spot(bounty.pos), bounty.carrier, bounty.team]),
-        intel: [...state.intel].map(([team, intel]) => [team, intel.earned ? 1 : 0, intel.prize ? 1 : 0, [...intel.read], [...intel.shown]]),
+        intel: [...state.intel].map(([team, intel]) => [team, intel.earned ? 1 : 0, intel.prize ? 1 : 0, intel.free, [...intel.shown]]),
         beacons: [...state.beacons].map(([team, beacon]) => [team, beacon.point, spot(beacon.pos), short(beacon.left), beacon.seconds]),
         drops: state.drops.map((drop) => [drop.id, drop.team, spot(drop.pos)]),
         strays: state.strays.map((squad) => [squad.index, squad.squad, squad.gone ? 1 : 0]),
         left: [...state.left].map(([team, left]) => [team, left.full ? 1 : 0, left.cores, left.who]),
         wiped: [...state.wiped],
         status: [...status].map(([id, entry]) => [id, entry.state, short(entry.bleed), short(entry.grace), entry.revived,
-          entry.hold ? [entry.hold.kind, entry.hold.target, entry.hold.seconds, short(entry.hold.t)] : null]),
+          entry.hold ? [entry.hold.kind, entry.hold.target, entry.hold.seconds, short(entry.hold.t)] : null, entry.release ? 1 : 0]),
         seen: [...seen].map(([team, memory]) => [team, [...memory].map(([id, pos]) => [id, spot(pos)])]),
       };
     },
@@ -745,16 +784,19 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
     // travel on their own.
     restore(snap) {
       state.time = snap.time;
-      [state.deadline, state.injected, state.taken, state.found] = snap.clock;
+      let awaited;
+      [state.deadline, state.added, state.found, awaited] = snap.clock;
+      state.awaited = Boolean(awaited);
+      state.given = [...snap.given];
       state.over = snap.over || null;
       const [alive, stage, left, pos] = snap.boss;
       Object.assign(state.boss, { alive: Boolean(alive), stage, left, pos: unspot(pos) });
       state.blackout = Boolean(snap.dark);
-      if (snap.late != null && state.late == null && sites.late?.spots[snap.late]) arrive(snap.late);
+      for (const [index, title] of snap.late.slice(state.late.length)) if (sites.late?.spots[index]) arrive(index, title);
       state.elites.forEach((elite, index) => { elite.alive = Boolean(snap.elites[index]); });
       state.cores.forEach((core, index) => {
-        const [coreState, at, carrier, team, got] = snap.cores[index];
-        Object.assign(core, { state: coreState, pos: unspot(at), carrier, team, got: Boolean(got) });
+        const [coreState, at, carrier, team, got, woke] = snap.cores[index];
+        Object.assign(core, { state: coreState, pos: unspot(at), carrier, team, got: Boolean(got), woke: new Set(woke) });
       });
       [state.gate.state, state.gate.left] = snap.gate;
       state.bounties.forEach((bounty, index) => {
@@ -762,7 +804,7 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
         Object.assign(bounty, { state: bountyState, pos: unspot(at), carrier, team });
       });
       state.intel.clear();
-      for (const [team, earned, prize, read, shown] of snap.intel) state.intel.set(team, { earned: Boolean(earned), prize: Boolean(prize), read: new Set(read), shown: new Set(shown) });
+      for (const [team, earned, prize, free, shown] of snap.intel) state.intel.set(team, { earned: Boolean(earned), prize: Boolean(prize), free, shown: new Set(shown) });
       state.beacons.clear();
       for (const [team, point, at, left, seconds] of snap.beacons) state.beacons.set(team, { point, pos: unspot(at), left, seconds });
       state.drops = snap.drops.map(([id, team, at]) => ({ id, team, pos: unspot(at) }));
@@ -772,8 +814,8 @@ export function createBountyRules({ roster, sites, config = BOUNTY, emit = () =>
       state.wiped.clear();
       for (const team of snap.wiped) state.wiped.add(team);
       status.clear();
-      for (const [id, entryState, bleed, grace, revived, hold] of snap.status) {
-        status.set(id, { state: entryState, bleed, grace, revived,
+      for (const [id, entryState, bleed, grace, revived, hold, waits] of snap.status) {
+        status.set(id, { state: entryState, bleed, grace, revived, release: Boolean(waits),
           hold: hold ? { kind: hold[0], target: hold[1], seconds: hold[2], t: hold[3], label: holdLabel(hold[0]) } : null });
       }
       seen.clear();

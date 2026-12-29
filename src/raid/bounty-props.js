@@ -3,7 +3,7 @@
 // light that go out from a dying Mini-Boss, a post or the Boss. (A time core lies in the box of whoever
 // dropped it: field-loot.js.) Nothing here is labelled, and nothing but a running beacon reaches into
 // the sky: a thing is found by walking up to it. Colour says whose it is, beats say which one.
-// Driven by the rules (update) and by what is announced (hunt-signs.js calls wave, show, answer,
+// Driven by the rules (update) and by what is announced (hunt-signs.js calls wave, wake, show,
 // draw and ascend); owns no rules itself. The gates are the one thing here with a body: while they are
 // shut each is a row of collision boxes that also stop bullets and sight.
 import {
@@ -177,8 +177,8 @@ export function createBountyProps(scene) {
     edge.position.y = 1.255;
     post.add(body, edge);
     const row = lampRow(post, 0.25, 0.17, 1.08, 0.11);
-    // Under them a slot for every time core it wants before it does anything, lit by the ones that have
-    // been found; until they all are, the lamps and the edge stay dark.
+    // Under them a slot for every time core the bunker wants, each lit by the one it was given, on all
+    // the terminals alike; until it has them all the lamps over them stay dark.
     const wants = BOUNTY.gate.needs;
     const slots = Array.from({ length: terminal ? wants : 0 }, (_, index) => {
       const slot = block(slotLight(index), 0.16, 0.13, 0.03);
@@ -198,7 +198,7 @@ export function createBountyProps(scene) {
     return gate;
   }
 
-  // The light of the `index`-th core that was found: one material for all the terminals.
+  // The light of the `index`-th core that was given: one material for all the terminals.
   function slotLight(index) {
     return slotLights[index] ||= keep(new MeshBasicMaterial({ color: UNLIT, toneMapped: false, fog: false }));
   }
@@ -340,8 +340,7 @@ export function createBountyProps(scene) {
     clock += dt;
     const blink = 0.5 + 0.5 * Math.sin(clock * 9);
     const away = (pos) => (eye ? Math.hypot(eye.x - pos.x, eye.z - pos.z) + Math.abs(eye.y - pos.y) : 0);
-    const gateState = state.gate.state, total = BOUNTY.gate.openSeconds, found = (state.cores || []).filter((core) => core.got);
-    const dead = gateState === "sealed" && (state.found ?? 0) < BOUNTY.gate.needs;
+    const gateState = state.gate.state, total = BOUNTY.gate.openSeconds;
     const lit = gateState === "opening" ? Math.min(LAMPS, 1 + Math.floor((1 - state.gate.left / total) * LAMPS)) : 0;
     for (const gate of gates) {
       if (gateState === "open") {
@@ -357,12 +356,14 @@ export function createBountyProps(scene) {
             : index < lit - 1 || (index === lit - 1 && blink > 0.4) ? lampOf.amber : lampOf.off;
         });
       }
-      if (dead) for (const lamp of gate.row) lamp.material = lampOf.off;
-      gate.edge.material = dead ? lampOf.off : pale;
+      if (gateState === "sealed") for (const lamp of gate.row) lamp.material = lampOf.off;
       gate.stripe.material = gateState === "opening" && blink > 0.5 ? lampOf.red : lampOf.amber;
     }
 
-    slotLights.forEach((light, index) => light.color.setHex(found[index] ? titleDef(found[index].title)?.colour ?? BONE : UNLIT));
+    slotLights.forEach((light, index) => {
+      const core = (state.cores || []).find((entry) => entry.id === state.given?.[index]);
+      light.color.setHex(core ? titleDef(core.title)?.colour ?? BONE : UNLIT);
+    });
     posts.update(dt, { eye, time: state.time ?? clock });
 
     ascents.update(dt, eye);
@@ -411,9 +412,9 @@ export function createBountyProps(scene) {
 
   return {
     root, begin, update, reset, wave, draw, ascend, marks,
-    // An echo post puts up what it has to show, or has taken a time core (echo-posts.js).
+    // An echo post wakes, and puts up what it has to show (echo-posts.js).
+    wake: (id, colour) => posts.wake(id, colour),
     show: (id, target) => posts.show(id, target),
-    answer: (id, colour) => posts.answer(id, colour),
     get sealed() { return gates.some((gate) => gate.boxes.length > 0); },
     dispose() {
       reset();

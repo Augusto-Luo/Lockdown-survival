@@ -180,7 +180,7 @@ export function deployHunt(context, match, teams, register) {
   // squad that comes later brings its own, the same on every page. led: the first of them is in charge.
   function deploySquad(id, profiles, center, { apart = null, dice = rng, led = true } = {}) {
     if (!profiles.length) return;
-    // Somebody may hang there already: the last Mini-Boss does not mind strays in its room.
+    // Somebody may hang there already: a later Mini-Boss does not mind strays in its room.
     const others = roster.members(GARRISON).filter(({ body }) => body.alive && horizontal(body.pos, center) < 20).map(({ body }) => body.pos);
     const middle = besides(center, others, physics);
     const wide = apart ? spreadSquad(middle, profiles.length, dice, physics, { apart, others }) : [];
@@ -252,12 +252,12 @@ export function deployHunt(context, match, teams, register) {
     }
   }
 
-  // A squad the rules have but the ground has not: the Mini-Bosses there from the start, the one that
-  // comes later (src/match/bounty-rules.js `reinforce`), what comes down on a beacon, and the strays.
+  // A squad the rules have but the ground has not: the Mini-Bosses there from the start, those that
+  // come later (src/match/bounty-rules.js `reinforce`), what comes down on a beacon, and the strays.
   match.muster = () => {
     for (const site of rules.state.elites) {
       if (roster.get(`${site.id}-0`)) continue;
-      const dice = rules.state.late == null ? rng : createRandom(1 + rules.state.late * 7919);
+      const dice = site.spot == null ? rng : createRandom(1 + site.spot * 7919);
       deploySquad(site.id, config.garrison.eliteSquad, new Vector3().copy(site.pos), { apart: config.garrison.eliteApart, dice });
     }
     for (const drop of rules.state.drops) {

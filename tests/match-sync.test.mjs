@@ -146,15 +146,17 @@ function table(mirror = false) {
 
 test("a mirror restored from the referee's snapshot answers as the referee does", () => {
   const host = table(), guest = table(true);
-  // A Mini-Boss falls to alpha and its time core is picked up, a post is read, the gate is opening,
+  // A Mini-Boss falls to alpha and its time core is picked up, a post is woken, the gate is opening,
   // the Boss is in its second half; bravo loses one hunter and has one down.
   host.rules.eliteKilled({ site: "elite-N1", by: "alpha-1", pos: { x: 1, y: 0, z: 99 } });
   host.move("alpha-1", 1, 99);
   host.run(3, { "alpha-1": { interact: true } });
   host.move("alpha-2", 0, 50);
   host.move("alpha-3", 50, 0);
-  host.rules.state.found = BOUNTY.gate.needs; // the terminals answer
+  Object.assign(host.rules.state.cores[1], { state: "carried", carrier: "alpha-3", team: "alpha" });
+  host.rules.state.given.push("core-elsewhere", "core-further-off"); // the third is the last one it wants
   host.run(3, { "alpha-2": { interact: true }, "alpha-3": { interact: true } });
+  assert.equal(host.rules.state.gate.state, "opening");
   host.rules.bossBroken({ pos: { x: 100, y: 0, z: 0 } });
   host.run(BOUNTY.boss.chargeSeconds + 1);
   assert.equal(host.rules.lethal("bravo-1"), "downed");
@@ -173,7 +175,8 @@ test("a mirror restored from the referee's snapshot answers as the referee does"
   assert.equal(host.rules.coreOf("alpha-1")?.id, "core-elite-N1");
   assert.deepEqual(guest.rules.coreOf("alpha-1"), host.rules.coreOf("alpha-1"));
   assert.deepEqual([host.rules.earned("alpha"), guest.rules.earned("alpha"), guest.rules.earned("bravo")], [true, true, false]);
-  assert.equal(guest.rules.view("alpha").echoes[0].read, true);
+  assert.deepEqual([guest.rules.view("alpha").free, guest.rules.canWake("alpha-1"), guest.rules.canWake("alpha-2")], [0, true, false]);
+  assert.deepEqual(guest.rules.state.given, host.rules.state.given);
   assert.equal(guest.rules.state.blackout, true, "a page that comes in late is in the dark too");
   assert.equal(guest.rules.state.boss.stage, "dark");
   near(guest.rules.timeLeft(), host.rules.timeLeft(), 0.011);

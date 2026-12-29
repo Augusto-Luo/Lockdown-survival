@@ -1,10 +1,10 @@
 // What a hunt tells the player, told in light and sound: nothing here has a word in it, on screen or
 // anywhere. The rules announce, this decides who in the match may see or hear it, and plays it.
 //   a Mini-Boss    nothing, until somebody finds it; its voice, its beats and its colour as it falls
-//   an echo post   a glint now and then; read, it puts up a hologram anybody there can see, in the
+//   an echo post   a glint now and then; woken, it puts up a hologram anybody there can see, in the
 //                  voice and the beats of whoever it shows (echo-posts.js)
-//   a time core    in at a post, a bell for the whole map; with all of them found, the terminals at the
-//                  gates come on with a clack
+//   more time      a bell for the whole map, and a wave of light from where it was made
+//   a time core    given to the bunker, a lamp in its colour at every gate, with a clack
 //   what hangs     a shriek as it comes awake (src/enemies/hanging.js), and the thud of it landing
 //   our way out    three notes as we come to know of it, and a point on our own maps
 //   a beacon       a horn from where it stands, whoever's it is, quicker towards the end; then the
@@ -14,7 +14,7 @@ import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { liftCentre } from "../effects/ascent.js";
 
 const BONE = 0xfff1c2, LIME = 0xb4ff33, RED = 0xff3b2f;
-const GATE_VOICE = 3; // hunt_tap's take for a gate; 0..2 are the Mini-Bosses
+const GATE_VOICE = 3; // hunt_tap's take for what is nobody's; 0..2 are the Mini-Bosses
 const BELOW = -5; // metres: under this the Boss is heard through the hall, not the ground
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -68,12 +68,11 @@ export function createHuntSigns(context, props) {
     match = info;
   }
 
-  // A post puts up what it has to show. Whoever stands there sees and hears it, whoever read it.
+  // A post puts up what it has to show. Whoever stands there sees and hears it, whoever woke it.
   function show({ post, pos, target }) {
     props.show(post, target);
     if (!target) return;
-    const boss = target.kind === "boss", beats = boss ? 1 : titleDef(target.title)?.beats || 1;
-    for (const at of showBeats(beats)) after(at, () => play("hunt_tap", { pos: above(pos), variant: boss ? GATE_VOICE : voiceOf(target.title), pitch: boss ? 0.5 : 1, jitter: 0 }));
+    for (const at of showBeats(titleDef(target.title)?.beats || 1)) after(at, () => play("hunt_tap", { pos: above(pos), variant: voiceOf(target.title), jitter: 0 }));
   }
 
   // Everything the rules announce. What is meant for one team stays with that team, also on the
@@ -84,16 +83,18 @@ export function createHuntSigns(context, props) {
     if (type === "clock:added") {
       const colour = colourOf(payload.title);
       play("hunt_bell", { jitter: 0 });
-      props.answer(payload.post, colour);
+      if (payload.post) props.wake(payload.post, colour);
       for (let i = 0; i < 3; i++) props.wave(pos, colour, { to: 26, seconds: 1.8, height: 3.4, after: i * 0.28 });
       context.events.emit("hunt:clock", { colour });
-    } else if (type === "echo:read") show(payload);
-    else if (type === "core:picked" || type === "core:dropped") {
-      play("hunt_take", { pos: above(pos, 0.6), pitch: type === "core:picked" ? 1 : 0.72 });
-      if (payload.first && payload.count === BOUNTY.gate.needs) after(1.5, () => {
-        const gate = nearestGate();
-        if (gate) play("hunt_lamp", { pos: above(gate.pos), pitch: 0.62, gain: 1.4, jitter: 0 });
-      });
+    } else if (type === "echo:woken") show(payload);
+    else if (type === "core:picked" || type === "core:dropped") play("hunt_take", { pos: above(pos, 0.6), pitch: type === "core:picked" ? 1 : 0.72 });
+    else if (type === "core:given") {
+      // Every gate takes it at once: each hunter hears the one nearest to them.
+      const gate = nearestGate(), colour = colourOf(payload.title);
+      if (gate) play("hunt_lamp", { pos: above(gate.pos), pitch: 0.5 + 0.12 * payload.count, gain: 1.4, jitter: 0 });
+      play("hunt_tap", { pos: above(pos), variant: voiceOf(payload.title), jitter: 0 });
+      props.wave(pos, colour, { to: 9, seconds: 0.9 });
+      flash(pos, colour, 1.2, 24, 12, 0.35);
     } else if (type === "elite:killed") {
       play("hunt_pulse", { pos: above(pos), variant: voiceOf(payload.title), pitch: 0.7, jitter: 0 });
       props.wave(pos, colourOf(payload.title), { to: 22, seconds: 1.9, height: 4 });

@@ -4,7 +4,7 @@
 //
 // The map's own collision is looked at from above, a ray every 1.5 m. What is thinner than that
 // (guys, cables, rails) is dropped; what is left is outlined at a few heights, and its roofs are cut
-// into rows of short bars. The bunker is outlined by the floor there is to walk on. Whole decimetres.
+// into rows of short bars. Whole decimetres.
 import { writeFileSync } from "node:fs";
 import { insidePolygon } from "../src/world/campus-physics.js";
 import { campus, v } from "../tests/bounty-arena.mjs";
@@ -12,7 +12,6 @@ import { campus, v } from "../tests/bounty-arena.mjs";
 const CELL = 1.5, TOP = 60;
 const LEVELS = [3, 8, 13, 18, 24, 32, 44];
 const ROW = 3; // metres from one row of bars to the next
-const HALL = -14; // the bunker's floor
 const LEAST = 26, STRAIGHT = 1; // square metres an outline has to hold, metres it may be off
 
 const { physics } = await campus(7), { boundary } = physics;
@@ -79,12 +78,6 @@ const trace = (level, mask) => outlines(mask).filter((loop) => area(loop) >= LEA
   .map((loop) => [dm(level), ...straighten([...loop, loop[0]]).slice(0, -1).flat().map(dm)]).filter((ring) => ring.length > 6);
 const rings = LEVELS.flatMap((level) => trace(level, height.map((h) => (h > level ? 1 : 0))));
 
-const floor = new Float32Array(nx * nz);
-for (const { x, y, z } of physics.nav.nodes.map((node) => node.pos || node)) {
-  if (Math.abs(y - HALL) < 1.5) floor[Math.floor((z - z0) / CELL) * nx + Math.floor((x - x0) / CELL)] = 1;
-}
-const under = trace(HALL, floor.map((_, k) => (around(floor, k % nx, Math.floor(k / nx)).some(Boolean) ? 1 : 0)));
-
 const roofs = [];
 for (let z = z0 + ROW; z < z0 + nz * CELL; z += ROW) {
   const j = Math.floor((z - z0) / CELL);
@@ -111,9 +104,5 @@ ${lines(rings)}
 export const ROOFS = [
 ${lines(roofs)}
 ];
-// The bunker's floor, as RINGS.
-export const UNDER = [
-${lines(under)}
-];
 `);
-console.log(`${rings.length} outlines, ${rings.reduce((n, ring) => n + (ring.length - 1) / 2, 0)} corners; ${roofs.length} bars; ${under.length} below`);
+console.log(`${rings.length} outlines, ${rings.reduce((n, ring) => n + (ring.length - 1) / 2, 0)} corners; ${roofs.length} bars`);

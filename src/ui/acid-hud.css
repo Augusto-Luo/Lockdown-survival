@@ -125,6 +125,8 @@
 .bh-held svg { width: 100%; height: 100%; }
 .bh-held path { fill: currentColor; }
 .bh-held .line { fill: none; stroke: var(--ax-ink); stroke-width: 1.1; }
+.bh-held .hollow path { fill: none; stroke: currentColor; stroke-width: 2; }
+.bh-held .hollow .line { stroke: none; }
 .bh-held i[data-beats="1"] { animation: bh-beat-1 2.4s linear infinite; }
 .bh-held i[data-beats="2"] { animation: bh-beat-2 2.4s linear infinite; }
 .bh-held i[data-beats="3"] { animation: bh-beat-3 2.4s linear infinite; }

@@ -3,27 +3,29 @@ import assert from "node:assert/strict";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
-// The hunt from insertion to the end, played by bots over eight seeded raids: time cores go into the
-// posts, the bunker opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
-// Rates, since any one raid may end in a double wipe (over 48 seeds: 19 extractions, 23 double
-// wipes, 1 out of time, 5 in which somebody left without the Boss's core; tests/bounty-pace.mjs prints a raid).
+// The hunt from insertion to the end, played by bots over eight seeded raids: posts are woken, time
+// cores go to the bunker, it opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
+// Rates, since any one raid may end in a double wipe (over 48 seeds: 22 bunkers opened, 11 extractions,
+// 22 double wipes, 3 out of time, 12 in which somebody left without the Boss's core; tests/bounty-pace.mjs
+// prints a raid).
 test("eight seeded hunts run the whole chain and end inside the shared clock", async t => {
   const results = [];
   for (let seed = 1; seed <= 8; seed++) {
     const result = await simulate(seed);
     if (seed === 1) assert.deepEqual(await simulate(seed), result, "a replay must reproduce the entire event timeline");
     const { log, over, time } = result, at = type => Math.round(log.find(e => e.type === type)?.time ?? 0);
-    results.push({ seed, ...over, seconds: Math.round(time), injected: at("clock:added"), gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), read: log.filter(e => e.type === "echo:read").length, beacons: log.filter(e => e.type === "beacon:started").length, out: log.filter(e => e.type === "beacon:closed").map(e => e.team + ":" + e.who.length).join(), });
+    results.push({ seed, ...over, seconds: Math.round(time), added: at("clock:added"), adds: log.filter(e => e.type === "clock:added").length, given: log.filter(e => e.type === "core:given").length, gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), woken: log.filter(e => e.type === "echo:woken").length, beacons: log.filter(e => e.type === "beacon:started").length, out: log.filter(e => e.type === "beacon:closed").map(e => e.team + ":" + e.who.length).join(), });
   }
   t.diagnostic(JSON.stringify(results));
   for (const r of results) {
-    assert.ok(r.seconds >= 240 && r.seconds <= BOUNTY.clock.maxSeconds + BOUNTY.extraction.seconds + 1, "length of seed " + r.seed);
-    if (r.seconds > BOUNTY.clock.startSeconds + BOUNTY.extraction.seconds + 1) assert.ok(r.injected && r.injected <= BOUNTY.clock.startSeconds, "a first core before the clock runs out at seed " + r.seed);
+    assert.ok(r.seconds >= 180 && r.seconds <= BOUNTY.clock.startSeconds + r.adds * BOUNTY.clock.addSeconds + BOUNTY.extraction.seconds + 1, "length of seed " + r.seed);
+    if (r.seconds > BOUNTY.clock.startSeconds + BOUNTY.extraction.seconds + 1) assert.ok(r.added && r.added <= BOUNTY.clock.startSeconds, "more time before the clock runs out at seed " + r.seed);
     if (r.reason === "extract") assert.ok(r.gate && r.dark > r.gate && r.boss > r.dark && r.beacons && r.seconds > r.boss, "the chain at seed " + r.seed);
     else assert.equal(r.winner, null);
   }
-  assert.ok(results.filter(r => r.injected).length >= 6, "the first core goes in, but for the odd match in which the squads wear each other out");
-  assert.ok(results.filter(r => r.reason === "extract").length >= 3, "extractions");
+  assert.ok(results.filter(r => r.given).length >= 6, "the bunker gets its first core, but for the odd match in which the squads wear each other out");
+  assert.ok(results.filter(r => r.gate).length >= 3, "bunkers opened");
+  assert.ok(results.some(r => r.reason === "extract"), "extractions");
 });
 
 test("player camera and five hunters plus nineteen garrison and the strays meet the 4.5 ms P95 budget", async t => {
@@ -39,15 +41,11 @@ test("player camera and five hunters plus nineteen garrison and the strays meet 
   const strays = match.rules.state.strays.reduce((sum, { squad }) => sum + BOUNTY.strays.squads[squad].length, 0);
   assert.ok(strays >= 8);
   assert.deepEqual(match.counts, { hunters: 5, garrison: 16 + strays });
-  // two cores in: the last Mini-Boss squad comes on top of all that
+  // a second core found: the last Mini-Boss squad comes on top of all that
   const { state } = match.rules, bot = match.roster.members("alpha").find(entry => entry.id !== "player");
-  const stood = bot.body.pos.clone();
-  bot.body.pos.copy(state.echoes[0].pos);
-  for (const core of state.cores.slice(0, 2)) {
-    Object.assign(core, { state: "carried", carrier: bot.id, team: "alpha" });
-    for (let i = 0; i < 70; i++) match.rules.update(0.1, { [bot.id]: { interact: true } });
-  }
-  bot.body.pos.copy(stood);
+  state.found = 1;
+  Object.assign(state.cores[0], { state: "ground", pos: bot.body.pos.clone() });
+  assert.equal(match.rules.takeCore(bot.id, state.cores[0].id), true);
   assert.equal(match.roster.members("garrison").length, 19 + strays);
   for (const [label, pos] of [["insertion", ctx.player.pos], ["lair", setup.sites.lair.pos]]) {
     ctx.player.pos.copy(pos);

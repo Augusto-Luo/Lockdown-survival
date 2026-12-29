@@ -278,7 +278,7 @@ export function createBountyHud(context) {
     },
     // state: { timeLeft, hotAt? (seconds left at which the clock turns red: 120), kills, goal, aside? (a second objective under it), mates: [{ name, note, health, state }],
     //          down: { left, max, text } | null, bigLine, throwable: { name, count, other },
-    //          held: [{ kind: "time" | "core", colour, beats }]   (a hunt's signs),
+    //          held: [{ kind: "time" | "core", colour, beats, hollow? }]   (a hunt's signs),
     //          flash: 0..1, gate: { left, total, label } | null   (3v3 对抗's countdown to the start, a hunt's beacon),
     //          redeploy: { left, total, gun, line } | null   (3v3 对抗: dead, seconds until put back, the gun the squad is on),
     //          score: { kicker, teams: [{ name, wins, own, of?, progress?, gun? }, …two] } | null   (3v3 对抗: the rung each
@@ -320,11 +320,12 @@ export function createBountyHud(context) {
       set("signs-on", inHand.length ? "1" : "", (value) => { signs.hidden = !value; });
       set("exit-key", state.map?.exit ? "1" : "", (value) => { field("exit-key").hidden = !value; });
       if (inHand.length) {
-        set("held", inHand.map((item) => `${item.kind}:${item.colour}:${item.beats}`).join(","), () => {
+        set("held", inHand.map((item) => `${item.kind}:${item.colour}:${item.beats}:${item.hollow ? 1 : 0}`).join(","), () => {
           field("held").replaceChildren(...inHand.map((item) => {
             const glyph = document.createElement("i");
             glyph.innerHTML = GLYPHS[item.kind];
             glyph.dataset.beats = item.beats;
+            glyph.classList.toggle("hollow", Boolean(item.hollow));
             glyph.style.color = `#${item.colour.toString(16).padStart(6, "0")}`;
             return glyph;
           }));

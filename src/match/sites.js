@@ -192,14 +192,15 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
   }
   const echoes = posts.map(({ zone, building, ...spot }, index) => ({ id: `echo-${index + 1}`, ...spot }));
 
-  // Where the last Mini-Boss may turn up later: every room clear of the posts, the ways out, the run
-  // home and the strongholds held from the start. The rules pick one when it is time.
+  // Where a Mini-Boss may turn up later, and the title of the one that is sure to: every room clear of
+  // the posts, the ways out, the run home and the strongholds held from the start. The rules pick one
+  // when it is time.
   let late = null;
   for (let scale = 1; titles.length > opening && !late && scale > 0.2; scale *= 0.85) {
     const spots = rooms.filter(({ pos }) => clearOf(echoes, pos, offElites * scale) && clearOf(elites, pos, clearOfElites * scale) &&
       extractions.every((exit) => flat(exit.pos, pos) >= clearOfElites * scale && offSegment(pos, nearestDoor(exit.pos), exit.pos) >= clearRun * scale))
       .map(({ pos }) => site(pos, opening));
-    if (spots.length >= 6) late = { id: `elite-${opening + 1}`, title: titles[opening].id, spots };
+    if (spots.length >= 6) late = { title: titles[opening].id, spots };
   }
 
   // The strays: every room off the strongholds held from the start is a place for them. The squads

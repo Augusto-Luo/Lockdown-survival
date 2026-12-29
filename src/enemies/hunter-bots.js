@@ -70,7 +70,7 @@ export function createHunterBots(context) {
       shared: Boolean(net), remote: Boolean(net && !net.host),
       // the bodies of humans playing from other pages: the host fights in detail around them too
       get humans() { return units.filter(entry => entry.body.remote?.player).map(entry => entry.body); } };
-    for (const team of teams) teamsById.set(team.id, { id: team.id, report: null, prize: null });
+    for (const team of teams) teamsById.set(team.id, { id: team.id, report: null, prize: null, lead: null });
     // A body takes its seat: its plan state, and its place on the link.
     const attach = entry => {
       const { body, id, team } = entry;
@@ -435,9 +435,8 @@ export function createHunterBots(context) {
           continue;
         }
       } else hunt.repairUntil = null;
-      // (a post that has not been read yet is read on the way to putting a core in it)
       const kind = hunt.interact && rules.prompt(id)?.kind;
-      hunt.working = Boolean(kind) && (kind === hunt.interact || kind === "echo" && hunt.interact === "inject");
+      hunt.working = Boolean(kind) && kind === hunt.interact;
       if (hunt.working) intents[id] = { interact: true };
       else if (!hunt.toss) updateVolley(body, context, now);
     }
@@ -519,6 +518,9 @@ export function createHunterBots(context) {
         if (body !== victim?.body && (team === victim?.team || body.hunt?.target === victim?.body)) wake(body, now, BOT_PACE.hear);
       }
     }
+    // A post has shown a squad where a core is that is not on a Mini-Boss.
+    const shown = event.type === "echo:woken" && event.target?.kind === "core" && teamsById.get(event.team);
+    if (shown) shown.lead = { pos: new Vector3().copy(event.target.pos), time: match.rules.state.time };
     if (["elite:arrived", "beacon:started", "strays:arrived"].includes(event.type)) muster();
     // Out by its squad's beacon. (This page's own player: raid.js.)
     if (event.type === "hunter:left" && unit?.hunter) {

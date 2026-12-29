@@ -211,20 +211,18 @@ test("a box is one box for everybody: whose hands are in it, what is left of it,
 });
 
 test("the squad that turns up in the middle of a match stands in the same place on every page and is the host's to move", async () => {
-  const spots = [v(-400, 0, 300), v(-300, 0, -400), v(500, 0, 380)].map((pos) => ({ id: "elite-2", zone: "S1", label: "据点", title: "tide", pos }));
-  const places = { ...sites, late: { id: "elite-2", title: "tide", spots } };
+  const spots = [v(-400, 0, 300), v(-300, 0, -400), v(500, 0, 380)].map((pos) => ({ zone: "S1", label: "据点", title: "tide", pos }));
+  const places = { ...sites, late: { title: "tide", spots } };
   const { h, g, k, run, net } = await table({ ...awake, garrison: { ...awake.garrison, eliteSquad: ["elite", "rifleman"], patrols: 1 }, hanging: BOUNTY.hanging }, places);
   const late = (page) => page.roster.members("garrison").map((entry) => entry.id).filter((id) => id.startsWith("elite-2"));
   run(0.5);
   assert.deepEqual([h, g, k].map((page) => late(page).length), [0, 0, 0]);
-  h.rules.state.injected = 1;
-  h.rules.eliteKilled({ site: "elite-N1", by: "alpha-2", pos: v(5) });
-  Object.assign(h.rules.state.cores[0], { state: "carried", carrier: "alpha-2", team: "alpha" });
-  h.rules.state.echoes.push({ id: "echo-1", pos: h.body("alpha-2").pos.clone() });
-  for (let i = 0; i < 75; i++) h.rules.update(0.1, { "alpha-2": { interact: true } });
+  h.rules.state.found = 1; // the next one to be found is the second
+  h.rules.eliteKilled({ site: "elite-N1", by: "alpha-2", pos: h.body("alpha-2").pos.clone() });
+  for (let i = 0; i < 12; i++) h.rules.update(0.1, { "alpha-2": { interact: true } });
   net.pump();
   run(1);
-  assert.equal(h.rules.state.injected, 2);
+  assert.equal(h.rules.state.found, 2);
   for (const page of [h, g, k]) {
     assert.deepEqual(late(page), ["elite-2-0", "elite-2-1"], page.me);
     assert.equal(page.link.snapshot().mismatch, false, page.me);

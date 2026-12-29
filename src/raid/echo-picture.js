@@ -1,9 +1,9 @@
-// What an echo post throws up when it is read: the site in miniature, hanging in front of the post at
+// What an echo post throws up when it is woken: the site in miniature, hanging in front of the post at
 // the height of the eyes, with one place on it. North is away and up, as on the minimap. An arrow is the
 // post itself, pointing the way whoever works it looks. The place is a needle of light in the colour and
 // the beats of whoever it belongs to, hairlines from it to the edges, and its coordinates in the form of
-// the readout under the minimap (src/ui/coords.js). For the Boss the site is lifted off the bunker's
-// floor plan and the needle goes down through it, a rung every five metres.
+// the readout under the minimap (src/ui/coords.js). The lines are whole where a Mini-Boss still has its
+// core, and dashes where the core is out: it may have moved on by the time they are there.
 //
 // All of it is strokes of light: one material, one geometry for the site (echo-relief.js), and per picture
 // a small one for its marks, both made up front. It lights nothing; a film of smoke behind it keeps it
@@ -13,12 +13,11 @@ import {
   ShaderMaterial, Sphere, Vector3,
 } from "../vendor/three-r180.js";
 import { coordsText } from "../ui/coords.js";
-import { EDGE, RINGS, ROOFS, UNDER } from "./echo-relief.js";
+import { EDGE, RINGS, ROOFS } from "./echo-relief.js";
 
 const SCALE = 1 / 350, RISE = 1.35; // metres of picture for a metre of the site; and how much taller things stand on it
 const TILT = 0.98; // how far it is tipped up towards the reader, from lying flat
-const LIFT = 0.15; // for the Boss: how far the site is off the bunker's plan
-const SITE = 0, ROOF = 1, BELOW = 2, PLACE = 3, POST = 4, SMOKE = 5; // what a stroke is part of
+const SITE = 0, ROOF = 1, PLACE = 2, POST = 3, SMOKE = 4; // what a stroke is part of
 const IN = 0.6, OUT = 0.5, NOTHING = 1.5; // seconds to come up and to go; and what is left of it with nothing to show
 
 const cosT = Math.cos(TILT), sinT = Math.sin(TILT);
@@ -27,7 +26,7 @@ const middle = (list) => (Math.min(...list) + Math.max(...list)) / 20;
 const MID = [middle(xs), middle(zs)];
 const HALF = [(Math.max(...xs) - Math.min(...xs)) / 20 * SCALE, (Math.max(...zs) - Math.min(...zs)) / 20 * SCALE];
 
-/** A point of the site in the picture's own frame: x to the right, y up, z towards the reader. */
+/** A point of the site in the picture's own frame: x to the right, y up, z towards the reader. lift: how far over it. */
 export function onPicture(x, y, z, lift = 0) {
   const a = (x - MID[0]) * SCALE, up = y * SCALE * RISE + lift, b = (z - MID[1]) * SCALE;
   return [a, up * cosT - b * sinT, up * sinT + b * cosT];
@@ -70,7 +69,7 @@ function strokes(capacity) {
 
 function siteGeometry() {
   const corners = (ring) => (ring.length - 1) / 2;
-  const all = [...RINGS, ...UNDER], b = strokes(1 + EDGE.length / 2 + all.reduce((sum, ring) => sum + corners(ring), 0) + ROOFS.length + 8);
+  const b = strokes(1 + EDGE.length / 2 + RINGS.reduce((sum, ring) => sum + corners(ring), 0) + ROOFS.length + 8);
   b.add([0, -HALF[1] - 0.08, -0.02], [0, HALF[1] + 0.16, -0.02], HALF[0] + 0.2, 1, SMOKE);
   const loop = (list, from, y, width, level, part) => {
     for (let i = from; i < list.length; i += 2) {
@@ -78,7 +77,6 @@ function siteGeometry() {
       b.add(onPicture(list[i] / 10, y, list[i + 1] / 10), onPicture(list[j] / 10, y, list[j + 1] / 10), width, level, part);
     }
   };
-  for (const ring of UNDER) loop(ring, 1, 0, 0.0018, 1, BELOW);
   loop(EDGE, 0, 0, 0.0014, 0.8, SITE);
   // north: a tick on the far edge
   const top = Math.min(...zs) / 10;
@@ -97,6 +95,7 @@ const GLYPHS = {
   Z: [[0, 2, 1, 2, 0, 0, 1, 0]], "-": [[0.15, 1, 0.85, 1]], ".": [[0.38, 0, 0.62, 0]],
 };
 const DIGIT = 0.0215, ADVANCE = 0.0315;
+const DASH = 11; // metres of line, and as many without, to where a time core is that has left its place
 
 /** The coordinates of a place as the picture writes them. */
 export const placeText = (pos) => coordsText(pos, 0).split("  ·")[0];
@@ -106,19 +105,18 @@ export const placeText = (pos) => coordsText(pos, 0).split("  ·")[0];
 const material = () => new ShaderMaterial({
   uniforms: {
     colour: { value: new Color() }, level: { value: 0 }, beat: { value: 0 }, grow: { value: 0 }, tear: { value: 0 },
-    below: { value: 0 }, clock: { value: 0 },
+    clock: { value: 0 },
   },
   vertexShader: `
     attribute vec3 there;
     attribute vec4 look; // which side, half the width (its sign: which end), level, part
-    uniform float tear, below, clock;
+    uniform float tear, clock;
     varying vec4 vLook;
     varying vec3 vAt;
     float hash(float n) { return fract(sin(n * 127.1 + floor(clock * 17.0) * 31.7) * 43758.5453); }
     vec3 place(vec3 at) {
-      if (look.w < 1.5) at += vec3(0.0, ${cosT.toFixed(4)}, ${sinT.toFixed(4)}) * ${LIFT} * below;
       float row = floor(at.y * 34.0);
-      if (look.w < 4.5) at.x += (hash(row) - 0.5) * tear * tear * 0.7;
+      if (look.w < 3.5) at.x += (hash(row) - 0.5) * tear * tear * 0.7;
       return at;
     }
     void main() {
@@ -126,7 +124,7 @@ const material = () => new ShaderMaterial({
       vec4 world = modelMatrix * vec4(at, 1.0);
       vAt = at;
       vLook = vec4(look.x, 0.0, look.zw);
-      if (look.w > 4.5) { // the smoke behind it stands upright, as wide as it says
+      if (look.w > 3.5) { // the smoke behind it stands upright, as wide as it says
         world = modelMatrix * vec4(at + vec3(look.x * abs(look.y), 0.0, 0.0), 1.0);
         vLook.y = look.y > 0.0 ? -1.0 : 1.0;
       } else {
@@ -142,13 +140,13 @@ const material = () => new ShaderMaterial({
     }`,
   fragmentShader: `
     uniform vec3 colour;
-    uniform float level, beat, grow, tear, below, clock;
+    uniform float level, beat, grow, tear, clock;
     varying vec4 vLook;
     varying vec3 vAt;
     float hash(float n) { return fract(sin(n * 91.7 + floor(clock * 23.0) * 17.3) * 43758.5453); }
     void main() {
       float part = vLook.w;
-      if (part > 4.5) {
+      if (part > 3.5) {
         vec2 off = vLook.xy * vLook.xy;
         float shade = 1.0 - smoothstep(0.3, 1.0, dot(off, off));
         gl_FragColor = vec4(0.0, 0.0, 0.0, shade * 0.8 * min(1.0, level * grow));
@@ -160,10 +158,8 @@ const material = () => new ShaderMaterial({
       float light = exp(-vLook.x * vLook.x * 3.2) * vLook.z * level * (1.0 + 2.2 * exp(-front * 22.0) * step(grow, 0.999));
       light *= 0.9 + 0.1 * sin(vAt.y * 780.0 - clock * 9.0);
       vec3 tint = vec3(0.34, 0.8, 0.92);
-      if (part < 1.5) light *= 1.0 - 0.5 * below;
-      else if (part < 2.5) { light *= below; tint = mix(tint, colour, 0.35); }
-      else if (part < 3.5) { light *= 0.75 + 1.6 * beat; tint = colour; }
-      else tint = vec3(1.0, 0.98, 0.92);
+      if (part > 2.5) tint = vec3(1.0, 0.98, 0.92);
+      else if (part > 1.5) { light *= 0.75 + 1.6 * beat; tint = colour; }
       gl_FragColor = vec4(tint * light, 0.0);
       #include <colorspace_fragment>
     }`,
@@ -174,7 +170,7 @@ const material = () => new ShaderMaterial({
 function dress() {
   const { uniforms } = this.material, { look } = this.userData;
   uniforms.colour.value.copy(look.colour);
-  for (const name of ["level", "beat", "grow", "tear", "below", "clock"]) uniforms[name].value = look[name];
+  for (const name of ["level", "beat", "grow", "tear", "clock"]) uniforms[name].value = look[name];
   this.material.uniformsNeedUpdate = true;
 }
 
@@ -186,7 +182,7 @@ export function createPictures() {
 
   /** One picture. centre: where it hangs; out: [x, z] towards whoever reads it; from: the post's place on the site. */
   function create({ centre, out, from }) {
-    const group = new Group(), look = { colour: new Color(), level: 0, beat: 0, grow: 0, tear: 0, below: 0, clock: 0 };
+    const group = new Group(), look = { colour: new Color(), level: 0, beat: 0, grow: 0, tear: 0, clock: 0 };
     group.name = "echo-picture";
     group.position.set(...centre);
     group.rotation.y = Math.atan2(out[0], out[1]);
@@ -200,36 +196,36 @@ export function createPictures() {
     }
     let age = 0, lasts = 0, target = null, beats = 1;
 
-    function mark(x, y, z, lift, list, width, level, part) { // a closed or open figure lying on the site, in metres
-      for (let i = 1; i < list.length; i++) lines.add(onPicture(x + list[i - 1][0], y, z + list[i - 1][1], lift), onPicture(x + list[i][0], y, z + list[i][1], lift), width, level, part);
+    function mark(x, y, z, list, width, level, part, step = 1) { // a figure lying on the site, in metres; step 2: every other side of it
+      for (let i = 1; i < list.length; i += step) lines.add(onPicture(x + list[i - 1][0], y, z + list[i - 1][1]), onPicture(x + list[i][0], y, z + list[i][1]), width, level, part);
     }
     const ring = (r, n = 16) => Array.from({ length: n + 1 }, (_, i) => [Math.cos(i / n * Math.PI * 2) * r, Math.sin(i / n * Math.PI * 2) * r]);
 
     function write() {
       lines.clear();
       if (!target) return lines.done();
-      const boss = target.kind === "boss", lift = boss ? LIFT : 0, { x, y, z } = target.pos;
+      const { x, y, z } = target.pos;
       // the post: an arrow that looks the way its reader does
       const ahead = [-out[0], -out[1]], aside = [-ahead[1], ahead[0]];
       const arrow = [[9, 0], [-6, 5.5], [-2.5, 0], [-6, -5.5], [9, 0]].map(([a, b]) => [ahead[0] * a + aside[0] * b, ahead[1] * a + aside[1] * b]);
-      mark(from.x, from.y, from.z, lift, arrow, 0.0021, 1.25, POST);
+      mark(from.x, from.y, from.z, arrow, 0.0021, 1.25, POST);
       // the place: hairlines over the site, a ring, the needle
-      const floor = boss ? 0 : y, x0 = MID[0] - HALF[0] / SCALE, x1 = MID[0] + HALF[0] / SCALE, z0 = MID[1] - HALF[1] / SCALE, z1 = MID[1] + HALF[1] / SCALE;
-      for (const [a, b] of [[[x0, z], [x - 8, z]], [[x + 8, z], [x1, z]], [[x, z0], [x, z - 8]], [[x, z + 8], [x, z1]]]) {
-        lines.add(onPicture(a[0], 0, a[1]), onPicture(b[0], 0, b[1]), 0.0013, 0.6, PLACE);
+      const x0 = MID[0] - HALF[0] / SCALE, x1 = MID[0] + HALF[0] / SCALE, z0 = MID[1] - HALF[1] / SCALE, z1 = MID[1] + HALF[1] / SCALE;
+      const loose = target.kind === "core";
+      for (const [[ax, az], [bx, bz]] of [[[x - 8, z], [x0, z]], [[x + 8, z], [x1, z]], [[x, z - 8], [x, z0]], [[x, z + 8], [x, z1]]]) {
+        const long = Math.max(0, Math.hypot(bx - ax, bz - az)), dash = loose ? DASH : long;
+        for (let from = 0; from < long; from += dash * 2) {
+          const at = (metres) => onPicture(ax + (bx - ax) * Math.min(1, metres / long), 0, az + (bz - az) * Math.min(1, metres / long));
+          lines.add(at(from), at(from + dash), loose ? 0.0017 : 0.0013, loose ? 0.9 : 0.6, PLACE);
+        }
       }
-      mark(x, floor, z, 0, ring(6.5), 0.0024, 1, PLACE);
-      mark(x, floor, z, 0, ring(1.6, 6), 0.003, 1.3, PLACE);
+      mark(x, y, z, ring(6.5), 0.0024, 1, PLACE, loose ? 2 : 1);
+      mark(x, y, z, ring(1.6, 6), 0.003, 1.3, PLACE);
       // the needle of a place at the north end stops short of the figures: it may not strike one out
-      const text = placeText(target.pos), start = -(text.length - 1) * ADVANCE / 2 - DIGIT / 2, base = HALF[1] * sinT + 0.05 + lift * cosT;
-      let head = boss ? LIFT + 0.05 : 0.25;
-      while (head > 0.05 && onPicture(x, floor, z, head)[1] > base - 0.025) head -= 0.005;
-      lines.add(onPicture(x, floor, z), onPicture(x, floor, z, head), 0.004, 1.5, PLACE);
-      if (boss) {
-        mark(x, 0, z, LIFT, ring(6.5), 0.0018, 0.7, PLACE);
-        const deep = Math.max(1, -y);
-        for (let metres = 5; metres < deep; metres += 5) mark(x, 0, z, LIFT * (1 - metres / deep), [[-5, 0], [5, 0]], 0.002, 1, PLACE);
-      }
+      const text = placeText(target.pos), start = -(text.length - 1) * ADVANCE / 2 - DIGIT / 2, base = HALF[1] * sinT + 0.05;
+      let head = 0.25;
+      while (head > 0.05 && onPicture(x, y, z, head)[1] > base - 0.025) head -= 0.005;
+      lines.add(onPicture(x, y, z), onPicture(x, y, z, head), 0.004, 1.5, PLACE);
       [...text].forEach((char, i) => {
         for (const path of GLYPHS[char] || []) for (let n = 2; n < path.length; n += 2) {
           const at = (k) => [start + i * ADVANCE + path[k] * DIGIT, base + path[k + 1] * DIGIT, -0.16];
@@ -250,7 +246,6 @@ export function createPictures() {
         age = 0;
         lasts = next ? seconds : NOTHING;
         look.colour.setHex(colour);
-        look.below = next?.kind === "boss" ? 1 : 0;
         write();
       },
       stop() { lasts = 0; group.visible = false; },
