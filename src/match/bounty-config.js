@@ -241,8 +241,9 @@ export const BOUNTY = {
 };
 
 export const BOUNTY_NAMES = { boss: "核心", core: "时核" };
-// What the entrance and the lobby say of it. In the match: taskLine (squad-view.js).
-export const HUNT_LINE = "猎杀封锁区里的东西。";
+// What a hunt is for, the same wherever it is said: to find out. The entrance, the lobby and the way in
+// say this; in the match it is taskLine, on the end screens leaveReport (squad-view.js).
+export const HUNT_LINE = "揭示封锁区的真相。";
 
 export const titleDef = (id, config = BOUNTY) => config.elites.titles.find((title) => title.id === id) || null;
 

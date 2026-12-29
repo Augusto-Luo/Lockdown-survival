@@ -72,12 +72,15 @@ export function createSkirmishRules({ roster, sites, config = skirmishConfig(), 
   // The end of the arena a squad starts at: 0 or 1, the same all match.
   const sideOf = (team) => Math.max(0, order.indexOf(team)) % 2;
 
-  // Where somebody comes back: their squad's own end, unless rivals are standing on it and the
+  // Where somebody comes back. An arena whose places belong to the squads (the gallery's rooms, which no
+  // rival can get into): one of their own. Else their squad's own end, unless rivals are standing on it and the
   // other end is clearer. An arena with more than two ends (the tower court: places on the street
   // and on the decks) puts them back at any one of them that is clear, drawn by the referee.
   function endFor(combatant) {
     const home = sideOf(combatant.team), ends = sites.arena?.spawns;
     if (!ends || ends.length < 2) return home;
+    const own = ends.map((end, index) => index).filter((index) => ends[index].side === home);
+    if (own.length) return own[Math.min(own.length - 1, Math.floor(rng() * own.length))];
     const rivals = roster.hunters.filter((other) => other.team !== combatant.team && of(other.id).state === UP);
     if (!rivals.length) return ends.length > 2 ? Math.min(ends.length - 1, Math.floor(rng() * ends.length)) : home;
     const clear = ends.map((end) => Math.min(...rivals.map((other) => flat(end.pos, other.body.pos))));

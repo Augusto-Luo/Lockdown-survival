@@ -250,6 +250,7 @@ class Kit {
 // A rectangle with its corners cut off.
 const cut = (w, h, c) => [[-w / 2 + c, -h / 2], [w / 2 - c, -h / 2], [w / 2, -h / 2 + c], [w / 2, h / 2 - c], [w / 2 - c, h / 2], [-w / 2 + c, h / 2], [-w / 2, h / 2 - c], [-w / 2, -h / 2 + c]];
 const QUARTER = Math.PI / 2;
+export { cut, Kit }; // the beacon is built with them too (beacon-model.js)
 
 const shapes = new Map(); // name -> geometry
 const shape = (name, build) => {

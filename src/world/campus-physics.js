@@ -5,6 +5,8 @@ import { createCampusNav } from './campus-nav.js';
 import { carveBallistic } from './map-cuts.js';
 
 const SAMPLES = [[0, 0], [.7, 0], [-.7, 0], [0, .7], [0, -.7]];
+// Metres before a one-way pane from where there is no turning back, and past it that a body is kept.
+export const CURTAIN = Object.freeze({ grip: .12, clear: .42 });
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 const triangleHeight = (t, x, z) => {
   const a = ((t.bz - t.cz) * (x - t.cx) + (t.cx - t.bx) * (z - t.cz)) / t.den;
@@ -27,6 +29,10 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
   const boxes = [], boxIndex = new SpatialHash3D({ cellSize: 8 });
   // Boxes added at run time with `ballistic: true` (a closed gate): they stop bullets and sight as well as bodies.
   const shields = [];
+  // Upright panes put up for one match, exact at any angle on the map (src/raid/skirmish-arena.js):
+  // a shutter stops bodies, bullets and sight, an air wall bodies alone, and a curtain (`out`: the way
+  // through it) lets bodies out and never back in, and no shot or look either way.
+  const panes = [], screens = [];
   const floors = new SpatialHash3D({ cellSize: 8 }), ceilings = new SpatialHash3D({ cellSize: 8 });
   const candidates = [], floorCandidates = [], ceilingCandidates = [];
   const query = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
@@ -72,6 +78,15 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
       boxes.push(box); if (box.ballistic) shields.push(box); hasBoxSupport ||= box.walkable === true; dirty = true; return box;
     },
     removeBox(box) { const i = boxes.indexOf(box), j = shields.indexOf(box); if (j >= 0) shields.splice(j, 1); if (i >= 0) { boxes.splice(i, 1); dirty = true; } },
+    // { a: [x, z], b: [x, z], minY, maxY, shots, out?: [x, z], surface? }
+    addPane({ a, b, minY, maxY, shots = false, out = null, surface = 'metal' }) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / length, tz = (b[1] - a[1]) / length;
+      const side = out && out[0] * -tz + out[1] * tx < 0 ? -1 : 1;
+      const pane = { x: a[0], z: a[1], tx, tz, nx: -tz * side, nz: tx * side, length, minY, maxY, oneWay: Boolean(out), surface };
+      panes.push(pane); if (shots) screens.push(pane);
+      return pane;
+    },
+    removePane(pane) { for (const list of [panes, screens]) { const i = list.indexOf(pane); if (i >= 0) list.splice(i, 1); } },
     build() { ensure(); api.nav.build(); },
     queryAABB(bounds, out = []) { ensure(); return boxIndex.query(bounds, out); },
     raycast(origin, direction, maxDistance = 500) {
@@ -101,6 +116,16 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
           }
           if (lo > 1e-5 && lo <= hi && lo < nearest) { nearest = lo; const normal = new Vector3(); normal[axisHit] = sign; record = { dist: lo, normal, surface: box.surface, box }; }
         }
+      }
+      for (const pane of screens) {
+        const toward = direction.x * pane.nx + direction.z * pane.nz;
+        if (Math.abs(toward) < 1e-9) continue;
+        const dist = ((pane.x - origin.x) * pane.nx + (pane.z - origin.z) * pane.nz) / toward;
+        if (dist <= 1e-5 || dist >= nearest) continue;
+        const y = origin.y + direction.y * dist, along = (origin.x + direction.x * dist - pane.x) * pane.tx + (origin.z + direction.z * dist - pane.z) * pane.tz;
+        if (y < pane.minY || y > pane.maxY || along < 0 || along > pane.length) continue;
+        nearest = dist;
+        record = { dist, normal: new Vector3(pane.nx, 0, pane.nz).multiplyScalar(toward > 0 ? -1 : 1), surface: pane.surface, pane };
       }
       return record ? { ...record, point: new Vector3().copy(direction).multiplyScalar(nearest).add(origin), normal: new Vector3().copy(record.normal), box: record.box ?? null } : null;
     },
@@ -151,6 +176,21 @@ export function createCampusPhysics(context = {}, config = {}, ballisticData = n
             if (out < 0) { vel.x -= edge.nx * out; vel.z -= edge.nz * out; }
             state.hitWall = true;
           }
+        }
+        if (panes.length) for (let pass = 0; pass < 2; pass++) for (const pane of panes) {
+          if (pos.y + h <= pane.minY || pos.y >= pane.maxY) continue;
+          const along = (pos.x - pane.x) * pane.tx + (pos.z - pane.z) * pane.tz;
+          if (along < -.02 || along > pane.length + .02) continue;
+          const was = (oldX - pane.x) * pane.nx + (oldZ - pane.z) * pane.nz, now = (pos.x - pane.x) * pane.nx + (pos.z - pane.z) * pane.nz;
+          // A curtain takes hold of a body before its eye is through, and holds it clear of the pane after.
+          const least = pane.oneWay ? was >= -CURTAIN.grip ? Math.min(was, CURTAIN.clear) : -Infinity : was >= 0 ? r : -Infinity;
+          const most = pane.oneWay || was >= 0 ? Infinity : -r;
+          const push = Math.min(most, Math.max(least, now)) - now;
+          if (Math.abs(push) < 1e-9) continue;
+          pos.x += pane.nx * push; pos.z += pane.nz * push;
+          const speed = vel.x * pane.nx + vel.z * pane.nz;
+          if (speed * push < 0) { vel.x -= pane.nx * speed; vel.z -= pane.nz * speed; }
+          state.hitWall = true;
         }
         const nextY = oldY + vel.y * subdt;
         let floor = support(pos.x, pos.z, Math.min(oldY - .5, nextY - .05), oldY + rise + .001, r);

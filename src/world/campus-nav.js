@@ -185,13 +185,17 @@ export function createCampusNav(physics, context = {}, config = {}) {
   }
   // An arena inside the map (src/raid/skirmish-arena.js): while `contains(node)` is set, every node
   // it turns down is gone from the graph, so nothing is found, reached or routed outside the arena.
+  // `passes(from, to)`: where the arena can only be crossed one way; a step it turns down is no step.
   // null gives the whole map back.
   let fenced = false;
-  function setFence(contains) {
+  const barred = new Set(); // steps, as from * nodes.length + to
+  function setFence(contains, passes = null) {
     build();
     if (!contains && !fenced) return;
     fenced = Boolean(contains);
     for (const n of nodes) n.out = fenced && !contains(n);
+    barred.clear();
+    if (fenced && passes) for (const n of nodes) if (!n.out) for (const id of n.edges) if (!passes(n, nodes[id])) barred.add(n.id * nodes.length + id);
     label();
   }
   function grid() {
@@ -267,7 +271,7 @@ export function createCampusNav(physics, context = {}, config = {}) {
       const a = nodes[id];
       for (const next of a.edges) {
         const b = nodes[next], score = costs[id] + Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-        if (b.out) continue;
+        if (b.out || barred.size && barred.has(id * nodes.length + next)) continue;
         if (seen[next] !== searchStamp || score < costs[next]) { parents[next] = id; costs[next] = score; seen[next] = searchStamp; push(next, score + heuristic(b)); }
       }
     }

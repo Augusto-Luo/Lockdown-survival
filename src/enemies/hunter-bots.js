@@ -35,6 +35,8 @@ export const BOT_PACE = Object.freeze({
 const WITNESS = 45; // metres: this close to the Boss's core changing hands, a squad of bots knows of it
 const beat = ([base, spread], rng) => base + rng() * spread;
 const sightLine = new Vector3(), toBot = new Vector3();
+// An arena of 3v3 对抗: may somebody who stands at `from` be at `to`?
+const within = (arena, from, to) => (arena.allows ? arena.allows(from, to) : arena.contains(to));
 
 export function createHunterBots(context) {
   const { enemies, events } = context;
@@ -307,8 +309,8 @@ export function createHunterBots(context) {
     const gate = match.rules.view(team?.id || match.roster.teams[0]).gate;
     const undergroundForbidden = enemy.squadId === "lair" ? false : gate.state !== "open";
     const gates = match.sites?.gates; // nobody is sent past a shut gate (src/match/gates.js)
-    // In an arena the only limit is the arena's own (the bunker arena is all behind the gates).
-    if (match.arena) { if (hunt.destination && !match.arena.contains(hunt.destination)) hunt.destination = null; }
+    // In an arena the only limit is the arena's own.
+    if (match.arena) { if (hunt.destination && !within(match.arena, enemy.pos, hunt.destination)) hunt.destination = null; }
     else if (hunt.destination && ((undergroundForbidden && behindGates(gates, hunt.destination) && !(hunt.leader && behindGates(gates, hunt.leader.body.pos))) ||
         (enemy.squadId === "lair" && hunt.destination.y > hunt.anchor.y + 1))) hunt.destination = null;
     hunt.thinkAt = hunt.beatAt = now + beat(!near ? BOT_PACE.coarse : target ? BOT_PACE.engaged : BOT_PACE.idle, match.rng);
@@ -378,7 +380,7 @@ export function createHunterBots(context) {
       const hunt = body.hunt;
       // An arena's limit holds whatever moved the body: one found outside goes back to where it last stood inside.
       if (match.arena) {
-        if (match.arena.contains(body.pos)) (hunt.inside ??= body.pos.clone()).copy(body.pos);
+        if (within(match.arena, hunt.inside || body.pos, body.pos)) (hunt.inside ??= body.pos.clone()).copy(body.pos);
         else if (hunt.inside) { body.pos.copy(hunt.inside); body.path = null; hunt.destination = null; hunt.strayed = (hunt.strayed || 0) + 1; }
       }
       if ((context.time?.t ?? now) < (body.blindUntil || 0)) {

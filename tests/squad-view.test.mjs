@@ -62,7 +62,7 @@ test("a squadmate who got out is neither alive on the field nor dead", () => {
 test("getting out without the Boss's core reads as out, and as not done, with what it is worth next time", () => {
   const report = leaveReport({ name: "苍狼", cores: 2, seconds: 180 });
   assert.equal(report.title, "撤离成功");
-  assert.match(report.kicker + report.line, /任务未完成/);
+  assert.match(report.kicker + report.line, /真相未揭示/);
   assert.match(report.line, /\+180 秒/);
   assert.equal(report.heldText, "2 枚");
   assert.ok(!/开局时间/.test(leaveReport({ name: "苍狼", cores: 0, seconds: 0 }).line));

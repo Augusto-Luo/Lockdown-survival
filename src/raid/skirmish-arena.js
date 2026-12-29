@@ -1,23 +1,28 @@
 // 3v3 对抗: one arena as the world knows it. The numbers that can be written down are in
 // src/match/skirmish-config.js; everything that depends on what is standing in the map (where a
 // squad of three fits, what the nav mesh joins up) is read off the level here, at match start, so
-// a rebuilt bunker interior needs no change in this file.
+// a rebuilt interior needs no change in this file.
 //
 //   arena = {
 //     id, name, code,
-//     ring          [{ x, z }] the limit as the map draws it (the tower's fence, the hall's walls)
-//     fence         the same ring when a fence stands on it (tower), else null (the bunker's walls do it)
+//     ring          [{ x, z }] the limit as the map draws it (the tower's fence, the gallery's walls)
+//     fence         the same ring when a fence stands on it (tower), else null (walls do it)
 //     contains(pos) true inside the arena: bots are never sent, routed or left anywhere else
+//     allows(from, to) where the arena has one-way curtains (the gallery): `to` is inside and can be walked to
 //     centre        a walkable spot in the middle
 //     spawns        [{ pos, yaw }, { pos, yaw }, ...] the two squads' starts first; the tower court
-//                   and the station go on with every other place somebody can come back at
+//                   and the station go on with every other place somebody can come back at. With `side`
+//                   (the gallery) a place belongs to that squad, 0 or 1, and to nobody else
 //     points        walkable spots the bots sweep when they have lost the other squad
 //     box           where a spectator's free camera may be
-//     shut          openings closed for the match: [{ a, b, minY, maxY }] (the station's gates; the
-//                   bunker's own are shut by the match's props, src/raid/bounty-props.js)
+//     shut          openings closed for the match: [{ a, b, minY, maxY }] (the station's gates, the gallery's doors)
+//     air, curtains, screens, guides   the gallery's: walls of air over a drop, its one-way curtains ({ ..., out,
+//                   side }), the same light where nobody passes, and what shows the way out of the rooms (src/raid/gallery-shell.js draws them)
 //   }
 import { Vector3 } from "../vendor/three-r180.js";
-import { HALL, hallFrame, hallPoint } from "../world/bunker-rooms.js";
+import {
+  GALLERY_AIR, GALLERY_CURTAINS, GALLERY_ENDS, GALLERY_FLOOR, GALLERY_GATES, GALLERY_POINTS, GALLERY_RING, GALLERY_SCREENS, galleryEnd, galleryLetsThrough, withinGallery,
+} from "../world/gallery-rooms.js";
 import { STATION_ARMS, STATION_FLOOR, STATION_GATES, fromFrame, stationRoomAt, toFrame, withinStation } from "../world/station-rooms.js";
 import { behindGates } from "../match/gates.js";
 import { SKIRMISH, arenaDef } from "../match/skirmish-config.js";
@@ -147,52 +152,43 @@ function mainComponent(nodes) {
   return nodes.filter((node) => node.component === best);
 }
 
-function bunkerArena(def, physics, gates) {
-  const tune = SKIRMISH.spawn, nav = physics.nav;
-  const [s0, s1] = HALL.s, [r0, r1] = HALL.r;
-  const contains = (pos) => behindGates(gates, pos);
-  nav.setFence(contains);
-  const corners = [[s0, r0], [s0, r1], [s1, r1], [s1, r0]].map(([s, r]) => {
-    const [x, z] = hallPoint(s, r);
-    return { x, z };
+// The gallery: the corridor between two buildings, a one-way curtain at either mouth, and behind each the
+// room a squad starts in and comes back to (src/world/gallery-rooms.js). Which squad has which end is drawn
+// from the match's stream.
+function galleryArena(def, physics, rng) {
+  const nav = physics.nav;
+  const contains = (pos) => withinGallery(pos.x, pos.y, pos.z);
+  nav.setFence(contains, galleryLetsThrough);
+  const floor = mainComponent(nav.nodes.filter((node) => !node.out && Math.abs(node.y - GALLERY_FLOOR) < 0.3));
+  if (!floor.length) throw new Error("skirmish: the gallery has no walkable floor");
+  const at = ([x, z], nodes) => vec(nodes.reduce((best, node) => (Math.hypot(node.x - x, node.z - z) < Math.hypot(best.x - x, best.z - z) ? node : best)));
+  const corridor = floor.filter((node) => galleryEnd(node.x, node.z) < 0);
+  const points = GALLERY_POINTS.map((spot) => at(spot, corridor)), [centre] = points;
+  const west = rng() < 0.5 ? 0 : 1; // the squad (0 or 1) that has the west end
+  const ends = GALLERY_ENDS.map((end, index) => {
+    const own = floor.filter((node) => galleryEnd(node.x, node.z) === index), side = index ? 1 - west : west;
+    const [a, b] = [GALLERY_CURTAINS[index].a, GALLERY_CURTAINS[index].b], { out } = GALLERY_CURTAINS[index];
+    // a step into the corridor, where the walk out of here ends
+    const mouth = at([(a[0] + b[0]) / 2 + out[0] * 1.5, (a[1] + b[1]) / 2 + out[1] * 1.5], corridor);
+    return end.places.map(([x, z]) => {
+      const [site] = candidates(physics, own, (node) => Math.hypot(node.x - x, node.z - z), { cell: 1, limit: 1, anchor: centre });
+      if (!site) throw new Error(`skirmish: no room for a squad in the gallery's ${end.id} room`);
+      return { pos: site.pos, yaw: outlook(physics, site.pos, mouth), side, way: [site.pos, ...(nav.findPath(site.pos, mouth) || [])] };
+    });
   });
-  // The hall floor and what stands a step or a deck above it; not the stairs up to the gates.
-  const floor = mainComponent(nav.nodes.filter((node) => {
-    if (node.out || node.y < HALL.floor - 0.6 || node.y > HALL.floor + 2.2) return false;
-    const { s, r } = hallFrame(node.x, node.z);
-    node.hallS = s;
-    return s > s0 + tune.edge && s < s1 - tune.edge && r > r0 + tune.edge && r < r1 - tune.edge;
-  }));
-  if (!floor.length) throw new Error("skirmish: the bunker hall has no walkable floor");
-  const middle = floor.reduce((best, node) => (Math.abs(node.hallS) + Math.abs(hallFrame(node.x, node.z).r) <
-    Math.abs(best.hallS) + Math.abs(hallFrame(best.x, best.z).r) ? node : best));
-  const centre = vec(middle);
-  // The two ends of the long axis: the north store and the loading dock side.
-  const across = (node) => Math.abs(hallFrame(node.x, node.z).r) * 0.35;
-  const north = candidates(physics, floor.filter((node) => node.hallS < s0 + tune.edge + tune.band), (node) => node.hallS - s0 + across(node), { anchor: centre });
-  const south = candidates(physics, floor.filter((node) => node.hallS > s1 - tune.edge - tune.band), (node) => s1 - node.hallS + across(node), { anchor: centre });
-  const pair = pairSpawns(physics, north, south, tune.apart);
-  if (!pair) throw new Error("skirmish: no two squad spawns at the ends of the bunker hall");
-  const xs = corners.map((corner) => corner.x), zs = corners.map((corner) => corner.z);
-  // Where the arena reaches outside the hall's shell: the shafts and corridors up to each gate,
-  // one box a gate, with room to spare (the level keeps the surface batches over them drawn).
-  const shafts = gates.map((gate) => {
-    const box = { minX: gate.pos.x, maxX: gate.pos.x, minZ: gate.pos.z, maxZ: gate.pos.z };
-    for (const node of nav.nodes) {
-      if (node.out || Math.hypot(node.x - gate.pos.x, node.z - gate.pos.z) > tune.shaftReach) continue;
-      const { s, r } = hallFrame(node.x, node.z);
-      if (s > s0 && s < s1 && r > r0 && r < r1) continue;
-      box.minX = Math.min(box.minX, node.x); box.maxX = Math.max(box.maxX, node.x);
-      box.minZ = Math.min(box.minZ, node.z); box.maxZ = Math.max(box.maxZ, node.z);
-    }
-    return { minX: box.minX - tune.shaftMargin, maxX: box.maxX + tune.shaftMargin, minZ: box.minZ - tune.shaftMargin, maxZ: box.maxZ + tune.shaftMargin };
-  });
+  // the two squads' starts first, then each end's other place
+  const spawns = [0, 1].flatMap((n) => [ends[west][n], ends[1 - west][n]]);
+  const xs = GALLERY_RING.map((corner) => corner.x), zs = GALLERY_RING.map((corner) => corner.z);
   return {
-    // every gate is shut and the arena is all below them: of the surface only what roofs the shafts is ever on screen
-    ...def, ring: corners, fence: null, cull: "surface", shafts, contains, centre,
-    spawns: pair.map((pos, index) => ({ pos, yaw: outlook(physics, pos, pair[1 - index]) })),
-    points: sweepPoints(physics, centre, corners, contains),
-    box: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), minY: HALL.floor + 0.6, maxY: HALL.top - 0.9 },
+    // the bunker is never on screen; the campus is, through the ribbon windows and off the terrace
+    ...def, ring: GALLERY_RING, fence: null, cull: "hall", contains, centre, spawns, points,
+    allows: (from, to) => contains(to) && galleryLetsThrough(from, to),
+    shut: GALLERY_GATES, air: GALLERY_AIR,
+    curtains: GALLERY_CURTAINS.map((curtain, index) => ({ ...curtain, side: index ? 1 - west : west })),
+    screens: GALLERY_SCREENS.map((screen) => ({ ...screen, side: screen.end ? 1 - west : west })),
+    // what shows the way out of each room: along the floor from every start, and arrows on the wall
+    guides: { floor: spawns.map(({ way }) => way), walls: GALLERY_ENDS.flatMap(({ arrows, facing }) => arrows.map(([from, to]) => ({ from, to, facing }))) },
+    box: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), minY: GALLERY_FLOOR + 0.4, maxY: GALLERY_FLOOR + 4 },
   };
 }
 
@@ -335,34 +331,30 @@ function stationArena(def, physics, rng) {
   };
 }
 
-// The openings an arena keeps shut, as walls for bodies, bullets and sight. A gate can stand at any angle
-// on the map, so it is a row of small upright boxes.
-const shutters = new WeakMap(); // physics -> its boxes
-function shut(physics, openings = []) {
-  const boxes = [], half = 0.09;
-  for (const { a, b, minY, maxY } of openings) {
-    const parts = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.3);
-    for (let i = 0; i < parts; i++) {
-      const [x0, z0, x1, z1] = [i, i + 1].flatMap((n) => [a[0] + (b[0] - a[0]) * n / parts, a[1] + (b[1] - a[1]) * n / parts]);
-      boxes.push(physics.addBox([Math.min(x0, x1) - half, minY - 0.4, Math.min(z0, z1) - half], [Math.max(x0, x1) + half, maxY + 0.2, Math.max(z0, z1) + half],
-        { ballistic: true, surface: "metal", tag: "shutter" }));
-    }
-  }
-  if (boxes.length) shutters.set(physics, boxes);
+// What closes an arena that stands inside the map: shutters in its doors, air walls where there is a drop,
+// curtains that can be left by and not come back through, screens that only hide what is behind them (src/world/campus-physics.js addPane).
+const closed = new WeakMap(); // physics -> its panes
+function close(physics, { shut = [], air = [], curtains = [], screens = [] }) {
+  closed.set(physics, [
+    ...shut.map(({ a, b, minY, maxY }) => physics.addPane({ a, b, minY: minY - 0.4, maxY: maxY + 0.2, shots: true })),
+    ...air.map((wall) => physics.addPane(wall)),
+    ...curtains.map(({ a, b, minY, maxY, out }) => physics.addPane({ a, b, minY, maxY, out, shots: true, surface: "curtain" })),
+    ...screens.map(({ a, b, minY, maxY }) => physics.addPane({ a, b, minY, maxY, shots: true, surface: "curtain" })),
+  ]);
 }
 
 // Reads the arena off the level and closes the world around it: the nav mesh stops at its limit,
 // and a fenced arena also stops every moving body there (src/world/campus-physics.js setFence).
 // Deterministic: every page of a networked match builds the same arena. `rng` is the match's own
-// stream (the tower court draws each squad's floor and start from it, the station each squad's arm).
+// stream (the tower court draws each squad's floor and start from it, the station its arm, the gallery its end).
 export function openArena(id, { physics, gates = [], rng = Math.random }) {
   const def = arenaDef(id);
   physics.nav.build?.();
   try {
     const arena = def.id === "tower" ? towerArena(def, physics, gates, rng)
-      : def.id === "station" ? stationArena(def, physics, rng) : bunkerArena(def, physics, gates);
+      : def.id === "station" ? stationArena(def, physics, rng) : galleryArena(def, physics, rng);
     physics.setFence?.(arena.fence);
-    shut(physics, arena.shut);
+    close(physics, arena);
     return arena;
   } catch (error) {
     closeArena(physics);
@@ -374,8 +366,8 @@ export function openArena(id, { physics, gates = [], rng = Math.random }) {
 export function closeArena(physics) {
   physics?.nav?.setFence?.(null);
   physics?.setFence?.(null);
-  for (const box of shutters.get(physics) || []) physics.removeBox(box);
-  shutters.delete(physics);
+  for (const pane of closed.get(physics) || []) physics.removePane(pane);
+  closed.delete(physics);
 }
 
 // What the rules, the bots and the link are built from in a skirmish. The lair is only the name

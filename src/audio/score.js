@@ -18,11 +18,15 @@ export const SCENE_MIX = {
   hunt: [0.3, 0.42, 0.72, 0.3, 0.7],
   hunted: [0.26, 0.6, 0.9, 0.85, 0.85],
   extract: [0.3, 0.85, 1, 1, 1],
+  // 3v3 对抗, and its end (a last gun, the last minute): the chase without its pulse layer, whose siren
+  // would wail through the whole match
+  arena: [0.3, 0.42, 0.72, 0.3, 0],
+  arenaEnd: [0.26, 0.6, 0.9, 0.85, 0],
   downed: [0.6, 0, 0, 0, 0.45],
   won: [0.7, 0.85, 0.45, 0, 0],
   lost: [0.8, 0, 0, 0, 0],
 };
-export const MATCH_SCENES = new Set(["search", "hunt", "hunted", "extract"]);
+export const MATCH_SCENES = new Set(["search", "hunt", "hunted", "extract", "arena", "arenaEnd"]);
 
 const ramp = (from, to, value) => {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));

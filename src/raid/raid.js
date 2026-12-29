@@ -52,6 +52,7 @@ import { ARSENAL } from "../weapons/arsenal.js";
 import { insertSquad } from "../enemies/hunt-deployment.js";
 import { openArena, closeArena, skirmishSites } from "./skirmish-arena.js";
 import { createArenaFence } from "./arena-fence.js";
+import { createGalleryShell } from "./gallery-shell.js";
 import { ROPE, ROPES, ropeAt } from "../world/ropes.js";
 import { liftAt, liftCentre } from "../effects/ascent.js";
 
@@ -109,7 +110,7 @@ function createRaidFlow(context, front) {
   const props = createBountyProps(context.scene);
   const signs = createHuntSigns(context, props);
   const torches = createTorches(context);
-  const fence = createArenaFence(context.scene);
+  const fence = createArenaFence(context.scene), shell = createGalleryShell(context.scene); // what an arena puts up
   const throwables = createThrowables(context);
   context.throwables = throwables;
   const useActions = createUseAction();
@@ -288,7 +289,7 @@ function createRaidFlow(context, front) {
       };
     },
     // Debug and test handles (window.__G.game.debug): the live match objects.
-    debug: { raid, bots, bountyHud, props, signs, torches, fence, throwables, throwAction, inventory, overlay, session, field, rings, conclude: (won, report) => conclude(won, report) },
+    debug: { raid, bots, bountyHud, props, signs, torches, fence, shell, throwables, throwAction, inventory, overlay, session, field, rings, conclude: (won, report) => conclude(won, report) },
   };
   context.game = flow;
 
@@ -542,7 +543,7 @@ function createRaidFlow(context, front) {
     const config = matchConfig(setup.settings); // the hunt's numbers, or another mode's
     // 3v3 对抗: no sites to pick. The world closes around the arena and each squad starts at one end.
     const skirmish = isSkirmish(config);
-    setArena(skirmish ? openArena(config.arena, { physics: context.physics, gates: level.gates || [], rng }) : null);
+    setArena(skirmish ? openArena(config.arena, { physics: context.physics, gates: level.gates || [], rng }) : null, config.teams.findIndex((team) => team.id === OWN));
     const picked = skirmish ? { teams: config.teams.map((team, index) => ({ id: team.id, start: arenaStart(raid.arena.spawns[index]) })) } : pickSites(rng, Boolean(net));
     const roster = createRoster();
     roster.add({ id: PLAYER, team: OWN, kind: "player", name: "你", body: player });
@@ -598,12 +599,14 @@ function createRaidFlow(context, front) {
   const ladderReserve = (id) => kitReserve(ARSENAL.find((def) => def.id === id)?.reserve || 0);
 
   // The world closes around a skirmish's arena (its limit on the nav mesh and for every body, the
-  // fence to see, the map batches out of sight switched off); null opens it again.
-  function setArena(arena) {
+  // fence or the curtains to see, the map batches out of sight switched off); null opens it again.
+  // own: which of the arena's two sides this page's squad has.
+  function setArena(arena, own = 0) {
     if (!arena && raid.arena) closeArena(context.physics);
     raid.arena = arena;
     raid.frozen = false;
     fence.show(arena, context.physics);
+    shell.show(arena, own);
     level.cullArena?.(arena);
     spectator.confine(arena?.box || null);
   }
@@ -942,11 +945,11 @@ function createRaidFlow(context, front) {
     if (raid.downed) return "downed";
     const { state } = raid.rules;
     if (raid.arena) {
-      // 3v3 对抗: quiet while the squads stand ready, the chase once the match is live, harder when
+      // 3v3 对抗: quiet while the squads stand ready, music without a siren once the match is live, harder when
       // either squad is on the last gun or the clock is nearly out.
       if (state.phase !== "live") return "search";
       const last = raid.config.skirmish.ladder.length - 1;
-      return state.left <= 60 || raid.teams.some((team) => raid.rules.levelOf(team.id) >= last) ? "hunted" : "hunt";
+      return state.left <= 60 || raid.teams.some((team) => raid.rules.levelOf(team.id) >= last) ? "arenaEnd" : "arena";
     }
     if (state.beacons.has(OWN)) return "extract";
     if (state.bounties.some((bounty) => bounty.state === "carried" && bounty.team === OWN) || raid.rules.timeLeft() <= 60) return "hunted";
@@ -1236,6 +1239,7 @@ function createRaidFlow(context, front) {
     const net = raid.live ? raid.net : null, rules = raid.rules;
     raid.time += dt;
     fence.update(dt);
+    shell.update(dt);
     const intents = bots.update(dt) || {};
     net?.update(intents, false);
     rules.update(dt, intents);
@@ -1266,7 +1270,7 @@ function createRaidFlow(context, front) {
     // Out is out, whatever becomes of the match afterwards: with the core, or only alive.
     const mine = raid.rules.outcome(OWN), there = mine.who.includes(PLAYER);
     if (mine.result !== "lost" && (there || mine.through || over)) {
-      if (mine.result === "full") return [true, { sting: "已撤离", title: "已撤离", line: `${teamName(OWN)}带着核心离开封锁区。` }];
+      if (mine.result === "full") return [true, { sting: "已撤离", title: "已撤离", line: `真相已揭示：${teamName(OWN)}带着核心离开封锁区。` }];
       return [true, leaveReport({ name: teamName(OWN), cores: mine.cores, seconds: creditAfter(raid.setup?.local?.credit, mine), there })];
     }
     if (!over) return [false, raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" }];
@@ -1670,6 +1674,7 @@ function createRaidFlow(context, front) {
       player.invulnerable = rules.truce || rules.shielded(PLAYER);
       raid.frozen = rules.phase === "freeze";
       fence.update(dt);
+      shell.update(dt);
       // The squad's rung decides the gun in hand: a step up, or a mirror of the rules catching up.
       const gun = rules.weaponOf(OWN);
       if (gun !== raid.ladderGun && player.alive) takeGun(gun);

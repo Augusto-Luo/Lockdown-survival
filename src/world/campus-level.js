@@ -784,38 +784,15 @@ export async function createCampusLevel(context, { pack = "campus" } = {}) {
   const FOOT_EYE = -8.4; // between the eye of a body in a gate room (-4) and at a rope's foot (-12)
   const visibility = Object.assign(stationView.visibility, { inHall: false, hall: true, surface: true });
   // 3v3 对抗 closes the world around an arena for a whole match (src/raid/skirmish-arena.js), with
-  // every bunker gate shut. `sealed` says which side of the gates no eye can then be on:
-  //   "surface"  the arena is the bunker (hall, shafts and corridors up to the gates). The frame
-  //              is treated as inside the hall wherever the camera is down there (no sun shadow
-  //              map, the hall's probe, the floor's mirror), and from a shaft only the surface
-  //              batches that close the shafts in are drawn (`shaftCover`): the corridors behind
-  //              the west doors are roofed by the terrace above them, which is a surface batch.
-  //   "hall"     the arena is on the surface: the hall is never on screen
-  //   "station"  the arena is the research station, its gates shut: nor is anything but what its windows show
-  // null: a match that opens the gates, where the camera's position decides (below).
-  let sealed = null,
-    shaftCover = null, // Set of surface meshes, while sealed === "surface"
-    surfaceSet = 2; // which surface batches are switched on: 0 none, 1 shaftCover, 2 all
-  // arena: { cull: "surface" | "hall" | "station", shafts?: [{ minX, maxX, minZ, maxZ }] } or null.
-  // shafts: where the arena reaches outside the hall's shell, as boxes on the map.
+  // every bunker gate shut and the arena above them: the hall is then never on screen (`sealed`). With
+  // the arena in the research station nor is anything of the campus but what its windows show. Else the
+  // camera's position decides (below).
+  let sealed = false, surfaceShown = null;
+  // arena: { cull: "hall" | "station" } or null
   function cullArena(arena) {
-    sealed = arena?.cull === "surface" ? "surface" : arena?.cull ? "hall" : null;
+    sealed = Boolean(arena?.cull);
     if (sealStation(Boolean(mapConfig.pack) || arena?.cull === "station")) context.ground?.relight?.();
-    shaftCover = null;
-    surfaceSet = -1; // whatever comes next is applied afresh
-    if (sealed !== "surface") return;
-    shaftCover = new Set();
-    const box = new Box3();
-    for (const mesh of surfaceMeshes) {
-      // an instanced batch (the trees) is as wide as its instances
-      const local = mesh.isInstancedMesh
-        ? (mesh.boundingBox || (mesh.computeBoundingBox(), mesh.boundingBox))
-        : (mesh.geometry.boundingBox || (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox));
-      box.copy(local).applyMatrix4(mesh.matrixWorld);
-      if ((arena.shafts || []).some((shaft) => box.max.x > shaft.minX && box.min.x < shaft.maxX && box.max.z > shaft.minZ && box.min.z < shaft.maxZ))
-        shaftCover.add(mesh);
-    }
-    stats.shaftCover = shaftCover.size;
+    surfaceShown = null; // whatever comes next is applied afresh
   }
   function updateVisibility(camera, showAll = false) {
     if (!hallFrame) return stationView.update(camera, { all: showAll });
@@ -835,23 +812,21 @@ export async function createCampusLevel(context, { pack = "campus" } = {}) {
     // rope's chute alone. No line of sight leads from the gate room into the hall, nor from the
     // chamber at the foot out to the surface: above FOOT_EYE the hall is off, below it the surface.
     const atFoot = !showAll && p.y < FOOT_EYE && within(16);
-    const inHall = inShell || atFoot || (!showAll && sealed === "surface");
-    const hall = showAll || sealed === "surface" || inShell || (sealed !== "hall" && atFoot);
+    const inHall = inShell || atFoot;
+    const hall = showAll || inShell || (!sealed && atFoot);
     visibility.inHall = inHall;
     applyPower(inHall ? power : 1);
     if (hall !== visibility.hall) {
       visibility.hall = hall;
       for (const mesh of hallMeshes) mesh.visible = hall;
     }
-    // The surface: none of it from inside the shell, all of it from outside the hall; from the
-    // shafts of a sealed bunker only what closes them in.
-    const surface = inShell || atFoot ? 0 : inHall ? 1 : 2;
-    if (surface !== surfaceSet) {
-      surfaceSet = surface;
-      visibility.surface = surface === 2;
-      for (const mesh of surfaceMeshes) mesh.visible = surface === 2 || (surface === 1 && shaftCover.has(mesh));
+    // The surface: none of it from down there, all of it from anywhere else.
+    if (inHall === surfaceShown || surfaceShown === null) {
+      surfaceShown = !inHall;
+      visibility.surface = surfaceShown;
+      for (const mesh of surfaceMeshes) mesh.visible = surfaceShown;
     }
-    stationView.update(camera, { all: showAll, surface: surface === 2 });
+    stationView.update(camera, { all: showAll, surface: surfaceShown });
   }
 
   const choose = (x, z, maxY = 1, search = 3) =>

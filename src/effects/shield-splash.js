@@ -1,6 +1,7 @@
 // A round spent on an energy shield (src/enemies/shield.js): a light spray of short-lived motes in
 // the shield's own colour, thrown back off the pane where the round met it. The hit itself is found
-// on the body behind, so the point is first walked back to the pane.
+// on the body behind, so the point is first walked back to the pane. A round on a gallery's curtain
+// (src/raid/gallery-shell.js) shows the same way, on the spot and in the `colour` it comes with.
 import { Vector3 } from "../vendor/three-r180.js";
 import { SHIELD, SHIELD_COLOURS } from "../enemies/shield.js";
 
@@ -34,13 +35,15 @@ export function moteDirection(normal, glance, turn, lift, out = new Vector3()) {
 export function createShieldSplash({ spray, glow, clock }) {
   const at = new Vector3(), normal = new Vector3(), glance = new Vector3();
   let last = -1;
-  return function splash({ enemy, point, dir }) {
-    if (!enemy?.pos || !point || !dir) return;
-    shieldContact(enemy, point, dir, at, normal);
+  return function splash({ enemy, point, dir, normal: facing, colour: own }) {
+    if (!point || !dir) return;
+    if (enemy?.pos) shieldContact(enemy, point, dir, at, normal);
+    else if (own && facing) at.copy(point), normal.copy(facing);
+    else return;
     glance.copy(dir).addScaledVector(normal, -2 * dir.dot(normal)).normalize();
     at.addScaledVector(normal, 0.03);
-    const colour = SHIELD_COLOURS[enemy.archetype] ?? SHIELD_COLOURS.elite;
-    const broke = Boolean(enemy.shield?.broken), first = clock() !== last;
+    const colour = own ?? SHIELD_COLOURS[enemy.archetype] ?? SHIELD_COLOURS.elite;
+    const broke = Boolean(enemy?.shield?.broken), first = clock() !== last;
     last = clock();
     spray(at, normal, glance, broke ? SHATTER : first ? MOTES : PELLET, colour, broke ? 1.5 : 1);
     if (first || broke) glow(at, colour, broke ? 1.8 : 1);

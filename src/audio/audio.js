@@ -75,6 +75,7 @@ var l_ = {
   glass: "impact_glass",
   dirt: "impact_dirt",
   rubber: "impact_rubber",
+  curtain: "impact_glass", // the light in the gallery's mouths (src/raid/gallery-shell.js)
 };
 
 var Iv = {

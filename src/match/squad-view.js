@@ -57,9 +57,9 @@ export const LEAVE_LINE = "撤离";
 // this player was with them.
 export function leaveReport({ name, cores = 0, seconds = 0, there = true }) {
   return {
-    partial: true, mode: "partial", sting: "撤离成功", code: "OUT ALIVE // CONTRACT OPEN", title: there ? "撤离成功" : "小队已撤离",
-    kicker: "DEBRIEF // 对局报告 · 任务未完成",
-    line: `任务未完成：${name}没有带出首领核心。${seconds > 0 ? `下一局开局时间 +${seconds} 秒。` : ""}`,
+    partial: true, mode: "partial", sting: "撤离成功", code: "OUT ALIVE // CASE OPEN", title: there ? "撤离成功" : "小队已撤离",
+    kicker: "DEBRIEF // 对局报告 · 真相未揭示",
+    line: `真相未揭示：${name}没有带出首领核心。${seconds > 0 ? `下一局开局时间 +${seconds} 秒。` : ""}`,
     heldLabel: "带出时核", heldText: `${cores} 枚`,
   };
 }

@@ -37,6 +37,9 @@ test("looting is silent, the chase builds, and a firefight adds rhythm only insi
   const sum = (mix) => mix.reduce((total, value) => total + value, 0);
   assert.ok(sum(sceneMix("hunt")) < sum(sceneMix("hunted")));
   assert.ok(sum(sceneMix("hunted")) < sum(sceneMix("extract")));
+  // 3v3 对抗 has the chase's music and never its siren, however hot the fight
+  assert.ok(sum(sceneMix("arena")) < sum(sceneMix("arenaEnd")));
+  for (const scene of ["arena", "arenaEnd"]) for (const heat of [0, 0.5, 1]) assert.equal(sceneMix(scene, heat)[4], 0, `${scene}: no siren`);
   // the chase layer only plays once a bounty is loose
   for (const scene of Object.keys(SCENE_MIX)) {
     const chase = ["hunt", "hunted", "extract", "downed"].includes(scene);

@@ -9,7 +9,7 @@ import { BOUNTY } from "./bounty-config.js";
 import { itemDef } from "../raid/items.js";
 
 export const MODES = [
-  { id: "bounty", name: "赏金撤离", line: "3V3 · 限时猎杀", code: "BOUNTY EXTRACTION" },
+  { id: "bounty", name: "赏金撤离", line: "3V3 · 限时揭秘", code: "BOUNTY EXTRACTION" },
   { id: "skirmish", name: "3v3 对抗", line: "3V3 · 武器升级制 · 无 AI 守军", code: "SQUAD ARMS RACE" },
 ];
 
@@ -31,10 +31,12 @@ export const SKIRMISH = {
   gifts: ["frag", "flashbang"],
 
   // Arenas. `ring`: [x, z] corners, a convex polygon (the fence slides bodies along its edges).
-  // The bunker and the station have no ring: walls and shut gates are the limit. Nobody's spawn is
+  // The gallery and the station have no ring: walls and shut doors are the limit. Nobody's spawn is
   // written down here: they are read off the level at run time (src/raid/skirmish-arena.js).
   arenas: {
-    bunker: { id: "bunker", name: "地下掩体", code: "BUNKER HALL", line: "地下大厅 · 四道闸门全程封闭" },
+    // The corridor on the second floor between B09 and B08b, with the rooms at its two ends for the squads
+    // to start in: src/world/gallery-rooms.js.
+    gallery: { id: "gallery", name: "长廊", code: "TRANSIT GALLERY", line: "二层连廊 · 南北两个侧舱 · 两端出生区只出不进" },
     tower: {
       id: "tower", name: "中继塔工地", code: "RELAY WORKS", line: "二教围院 · 中继塔 · 脚手架平台",
       // The relay tower (E2, at about x 51, z 30) and the three wings that stand round its court:
@@ -56,17 +58,15 @@ export const SKIRMISH = {
       dark: true, pack: "station",
     },
   },
-  arenaDefault: "bunker",
+  arenaDefault: "gallery",
 
   // Spawns found at run time: a squad's three places, `edge` metres or more inside the arena, the
   // two squads `apart` metres or more from each other in a straight line and joined on foot.
-  // shaftReach / shaftMargin: how far from a gate the bunker arena's shafts and corridors are
-  // looked for, and the room left around them (the surface batches over them stay drawn).
-  // clear: somebody comes back at their squad's own end unless a rival stands this close to it
-  // and the other end is clearer; in an arena with more than two places to come back at (the
-  // tower court's floors) at any of them that no rival stands this close to.
+  // clear: in an arena with more than two places to come back at (the tower court's floors, the
+  // station's arms) somebody comes back at any of them that no rival stands this close to; where the
+  // places belong to the squads (the gallery's rooms) at one of their own.
   // roomy: nav nodes within 3.5 m on the same level before a spot is tried as a squad's place.
-  spawn: { edge: 4, apart: 45, band: 16, shaftReach: 30, shaftMargin: 8, clear: 18, roomy: 26 },
+  spawn: { edge: 4, apart: 45, band: 16, clear: 18, roomy: 26 },
 };
 
 export const arenaDef = (id) => SKIRMISH.arenas[id] || SKIRMISH.arenas[SKIRMISH.arenaDefault];

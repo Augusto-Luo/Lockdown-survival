@@ -14,7 +14,7 @@ import { ladderOf, skirmishScore, scoreText, skirmishRows, skirmishGoal, skirmis
 const LAST = SKIRMISH.ladder.length - 1;
 
 // Two squads of three, alpha around x = 0 and hounds around x = 50; the arena's ends are at 0 and 50.
-function match(settings = {}, { mirror = false, rng = () => 0, ends = [0, 50] } = {}) {
+function match(settings = {}, { mirror = false, rng = () => 0, ends = [0, 50], sides = null } = {}) {
   const roster = createRoster();
   const body = (x) => ({ pos: { x, y: 0, z: 0 }, hp: 100, armorDurability: 50 });
   for (const [team, x] of [["alpha", 0], ["hounds", 50]])
@@ -22,7 +22,7 @@ function match(settings = {}, { mirror = false, rng = () => 0, ends = [0, 50] } 
   const events = [];
   const rules = createSkirmishRules({
     roster, config: skirmishConfig(settings), mirror, rng,
-    sites: { lair: { pos: { x: 25, y: 0, z: 0 }, label: "地下掩体" }, gates: [], arena: { spawns: ends.map((x) => ({ pos: { x, y: 0, z: 0 } })) } },
+    sites: { lair: { pos: { x: 25, y: 0, z: 0 }, label: "场地" }, gates: [], arena: { spawns: ends.map((x, i) => ({ pos: { x, y: 0, z: 0 }, ...(sides && { side: sides[i] }) })) } },
     emit: (type, payload) => events.push({ type, ...payload }),
   });
   const run = (seconds) => { for (let t = 0; t < seconds - 1e-9; t += 0.1) rules.update(0.1); };
@@ -155,6 +155,18 @@ test("an arena with more than two ends puts the dead back at any end clear of th
   roster.add({ id: "hounds-3", team: "hounds", name: "hounds3", body: { pos: { x: 141, y: 0, z: 0 }, hp: 100, armorDurability: 50 } });
   assert.equal(die("alpha-0"), 3, "9 m is the most room there is");
   assert.equal(rules.sideOf("alpha"), 0, "a squad's own end is still its start");
+});
+
+test("where the places belong to the squads (the gallery), the dead come back at one of their own, whoever stands there", () => {
+  const draws = [0, 0, 0, 0.99, 0, 0.5];
+  const { roster, rules, run, live, of } = match({}, { ends: [0, 50, 5, 55], sides: [0, 1, 0, 1], rng: () => draws.shift() ?? 0 });
+  live();
+  const die = (id) => { rules.lethal(id); run(SKIRMISH.respawnSeconds + 0.1); return of("hunter:respawn").at(-1).side; };
+  for (const member of roster.members("alpha")) member.body.pos.x = 50; // on top of the hounds' own places
+  const back = [die("hounds-0"), die("hounds-1"), die("hounds-2"), die("alpha-0")];
+  assert.ok(back.slice(0, 3).every((index) => index === 1 || index === 3), `the hounds' own: ${back}`);
+  assert.equal(new Set(back.slice(0, 3)).size, 2, "both of them are used");
+  assert.ok(back[3] === 0 || back[3] === 2, "and alpha's for alpha");
 });
 
 test("a kill with the last gun takes the match", () => {

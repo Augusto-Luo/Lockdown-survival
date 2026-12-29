@@ -8,11 +8,12 @@
 // shut each is a row of collision boxes that also stop bullets and sight.
 import {
   AdditiveBlending, BoxGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, RingGeometry, TorusGeometry,
+  MeshBasicMaterial, MeshStandardMaterial, RingGeometry,
 } from "../vendor/three-r180.js";
 import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { ROPES } from "../world/ropes.js";
 import { createEchoPosts } from "./echo-posts.js";
+import { BEACON, createBeaconModel } from "./beacon-model.js";
 import { createAscents } from "../effects/ascent.js";
 import { createSkyBeam } from "../effects/sky-beam.js";
 
@@ -58,16 +59,14 @@ export function createBountyProps(scene) {
   const posts = createEchoPosts(root);
   const unitBox = new BoxGeometry(1, 1, 1);
   const coreGeometry = new BoxGeometry(0.34, 0.34, 0.34);
-  const hoopGeometry = new TorusGeometry(0.3, 0.018, 6, 28);
   // light on the ground under a thing, brightest in the middle
   const poolGeometry = faded(new CircleGeometry(1, 28), (x, y) => (1 - Math.hypot(x, y)) ** 2);
   // a wall of light standing on a circle, gone at its top; and a column of it, gone far up
   const wallGeometry = faded(new CylinderGeometry(1, 1, 1, 56, 6, true).translate(0, 0.5, 0), (x, y) => (1 - y) ** 2);
   const columnGeometry = faded(new CylinderGeometry(0.75, 1, 1, 20, 10, true).translate(0, 0.5, 0), (x, y) => (1 - y) ** 1.4);
-  const drumGeometry = new CylinderGeometry(0.5, 0.56, 1, 10);
   const ascents = createAscents(root, { wall: wallGeometry, column: columnGeometry, pool: poolGeometry });
   const beams = [createSkyBeam(root), createSkyBeam(root)]; // over a running beacon, one for each squad's
-  const shared = [unitBox, coreGeometry, hoopGeometry, poolGeometry, wallGeometry, columnGeometry, drumGeometry];
+  const shared = [unitBox, coreGeometry, poolGeometry, wallGeometry, columnGeometry];
   // One of each lamp colour for everything that has lamps: a lamp changes by changing its material.
   const lampOf = Object.fromEntries([["off", 0x1b1310], ["red", RED], ["amber", AMBER], ["lime", LIME]]
     .map(([name, color]) => [name, new MeshBasicMaterial({ color, toneMapped: false, fog: false })]));
@@ -204,31 +203,15 @@ export function createBountyProps(scene) {
     return slotLights[index] ||= keep(new MeshBasicMaterial({ color: UNLIT, toneMapped: false, fog: false }));
   }
 
-  // A squad's way out: a knee-high drum with a mast on it and a hoop for a lamp, dark until its own
-  // squad knows of it. Once started it draws the circle to stand in, with an arc in it that runs out,
-  // and a thin beam into the sky the whole map can see (sky-beam.js).
+  // A squad's way out: a tripod (beacon-model.js), its lamp dark until its own squad knows of it. Once
+  // started it draws the circle to stand in, with an arc in it that runs out, and a thin beam from its
+  // lamp into the sky the whole map can see (sky-beam.js).
   function buildBeacon(point, own, beam) {
     const group = new Group(), radius = point.radius || BOUNTY.extraction.radius, colour = own ? LIME : RED;
     group.position.copy(point.pos);
-    const drum = new Mesh(drumGeometry, steel), mast = block(steel, 0.12, 1, 0.12), head = block(steel, 0.34, 0.1, 0.34);
-    drum.scale.set(0.8, 0.34, 0.8);
-    drum.position.y = 0.17;
-    mast.position.y = 0.8;
-    head.position.y = 1.3;
-    for (let foot = 0; foot < 3; foot++) {
-      const leg = block(steel, 0.1, 0.08, 0.62), turn = new Group();
-      leg.position.set(0, 0.05, 0.6);
-      turn.rotation.y = (foot * Math.PI * 2) / 3;
-      turn.add(leg);
-      group.add(turn);
-    }
-    const lamp = keep(new MeshBasicMaterial({ color: UNLIT, toneMapped: false, fog: false }));
-    const hoop = new Mesh(hoopGeometry, lamp), stripe = block(lamp, 0.13, 0.5, 0.13);
-    hoop.rotation.x = Math.PI / 2;
-    hoop.scale.setScalar(0.72);
-    hoop.position.y = 1.4;
-    stripe.position.y = 0.86;
-    group.add(drum, mast, head, hoop, stripe);
+    const model = keep(createBeaconModel());
+    model.mesh.rotation.y = ((point.pos.x * 7 + point.pos.z * 13) % 6 + 6) % 6; // no two stand alike, and each the same on every page
+    group.add(model.mesh);
     const field = new Group(), line = keep(glow(colour, 0.8)), rest = keep(glow(colour, 0.9));
     const ring = new Mesh(keep(new RingGeometry(radius - 0.14, radius, 72)), line);
     const arc = new Mesh(keep(new RingGeometry(radius - 0.75, radius - 0.35, ARC, 1, Math.PI / 2, Math.PI * 2)), rest);
@@ -242,8 +225,8 @@ export function createBountyProps(scene) {
     field.visible = false;
     group.add(field);
     stage.add(group);
-    marks.set(`beacon:${point.id}`, { mark: { x: point.pos.x, y: point.pos.y + 1.4, z: point.pos.z }, out: null });
-    return { id: point.id, team: point.team, own, group, field, lamp, line, rest, arc, wall, beam, colour, top: { x: point.pos.x, y: point.pos.y + 1.4, z: point.pos.z } };
+    marks.set(`beacon:${point.id}`, { mark: { x: point.pos.x, y: point.pos.y + BEACON.hand, z: point.pos.z }, out: null });
+    return { id: point.id, team: point.team, own, group, model, warming: 3, field, line, rest, arc, wall, beam, colour, top: { x: point.pos.x, y: point.pos.y + BEACON.height - 0.1, z: point.pos.z } };
   }
 
   function paint(beacon, colour) {
@@ -386,21 +369,23 @@ export function createBountyProps(scene) {
     for (const beacon of beacons) {
       // Whoever started it, whosever it is: its light is the colour of the squad that leaves by it.
       const [team, live] = [...(state.beacons || [])].find(([, entry]) => entry.point === beacon.id) || [];
-      const { group, field, lamp } = beacon;
+      const { group, field, model } = beacon;
       if (live) paint(beacon, team === ours ? LIME : RED);
-      group.visible = Boolean(live) || away(group.position) < DEVICE_SHOWN;
+      // drawn once at the start, wherever it is, so that walking up to it compiles nothing
+      if (beacon.warming >= 0) model.mesh.frustumCulled = beacon.warming-- <= 0;
+      group.visible = Boolean(live) || beacon.warming >= 0 || away(group.position) < DEVICE_SHOWN;
       field.visible = Boolean(live);
       const last = live?.left < 10, period = last ? 0.6 : 1.25; // quicker as it runs out
       beacon.beam.update(dt, { at: beacon.top, colour: beacon.colour, running: Boolean(live), age: live ? live.seconds - live.left : 0, period, away: away(group.position) });
       if (!live) {
         // Its own squad's, once it knows of it: a slow blink. Anybody else's stays dark.
         const known = beacon.own && view?.extraction?.id === beacon.id;
-        lamp.color.setHex(known ? LIME : UNLIT);
-        if (known) lamp.color.multiplyScalar(0.12 + 0.9 * beatLight(clock, 1, 2.2));
+        model.light(LIME, known ? 0.1 + 1.5 * beatLight(clock, 1, 2.2) : 0);
         continue;
       }
-      const beat = beatLight(live.seconds - live.left, 1, period);
-      lamp.color.setHex(beacon.colour).multiplyScalar(0.7 + 0.9 * beat);
+      // light climbs its legs and is at the lamp as the next beat falls
+      const age = live.seconds - live.left, beat = beatLight(age, 1, period);
+      model.light(beacon.colour, 1.1 + 1.5 * beat, (age % period) / period);
       beacon.line.opacity = 0.55 + 0.45 * beat;
       beacon.rest.opacity = last ? 0.5 + 0.5 * beat : 0.85;
       beacon.arc.geometry.setDrawRange(0, 6 * Math.max(0, Math.ceil(ARC * (live.left / live.seconds))));

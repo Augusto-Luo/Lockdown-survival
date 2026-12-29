@@ -104,7 +104,7 @@ function createMenus(context, e) {
       <header class="mx-top"><span><b>LOCKDOWN</b> PROTOCOL</span><span>OPERATOR TERMINAL</span><span class="mx-live"><i></i>本地房间 · 最多 6 名真人</span></header>
       <div class="mx-title-main">
         <button class="mx-notice" type="button" role="alert" data-f="login-notice" title="点击关闭" hidden></button>
-        <p class="mx-eyebrow">猎杀 <em>//</em> BOUNTY EXTRACTION</p>
+        <p class="mx-eyebrow">揭秘 <em>//</em> BOUNTY EXTRACTION</p>
         <h1 class="mx-word" aria-label="封锁区"><span>封</span><span>锁</span><span>区</span></h1>
         <p class="mx-latin" aria-hidden="true">L O C K D O W N</p>
         <p class="mx-premise">${HUNT_LINE}</p>

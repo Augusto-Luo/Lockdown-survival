@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BOUNTY, HUNT_LINE } from "../src/match/bounty-config.js";
 import { createHuntSigns, hornPace, showBeats } from "../src/raid/hunt-signs.js";
+import { modeDef } from "../src/match/skirmish-config.js";
+import { taskLine } from "../src/match/squad-view.js";
 import { createTorchState } from "../src/raid/torch-state.js";
 import { HUNT_SOUNDS } from "../src/audio/hunt-sounds.js";
 import { WAKE_CUTS, WAKE_SECONDS } from "../src/audio/wake-cuts.js";
@@ -88,7 +90,7 @@ test("a shaken torch never goes out, comes back by itself, and then has peace", 
   }
 });
 
-test("a hunt's own screens say one thing: hunt", () => {
+test("a hunt's own screens say one thing: find out", () => {
   const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
   // words that would explain a rule; comments are for whoever works on this
   const rule = /时核|注入|回声桩|余响|菱形|信标|闸门开启|密钥|加时|解锁|特性芯片|据点|流局|平局/;
@@ -96,7 +98,12 @@ test("a hunt's own screens say one thing: hunt", () => {
     const code = read(file).split("\n").map((line) => line.replace(/(^|\s)\/\/.*$/, "")).filter((line) => !/skirmish|arena/.test(line));
     for (const line of code) assert.ok(!rule.test(line), `${file}: ${line.trim()}`);
   }
-  assert.match(HUNT_LINE, /猎杀/);
+  // and what it is for has one name, from the entrance to the end screen
+  assert.match(HUNT_LINE, /揭示.*真相/);
+  assert.match(taskLine({ done: 0, of: 4 }), /揭示真相/);
+  assert.match(modeDef("bounty").line, /揭秘/);
+  for (const file of ["ui/menus.js", "ui/prep.js", "ui/bounty-hud.js", "match/skirmish-config.js", "match/squad-view.js", "raid/front.js", "raid/raid.js"])
+    assert.ok(!/猎杀|任务未完成|CONTRACT/.test(read(file)), file);
 });
 
 test("what wakes is up at once and long in dying down, recorded or synthesized", () => {

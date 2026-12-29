@@ -119,14 +119,13 @@ function sheets() {
   return mesh;
 }
 
-// The roller shutters that close the three gates for a match fought inside (3v3 对抗): corrugated slats
-// between two rails, with a band of the station's blue. One mesh, on nobody's list: it is in the level
-// or it is not (campus-level.js sealStation). Nothing about it is lit.
+// Roller shutters that close an arena's doors for a match fought inside (3v3 对抗): corrugated slats
+// between two rails, with a band of colour. One mesh for all of `gates`, each { a, b, minY, maxY }.
 const SLAT = 0.122, SLATS = [[0, 0], [0.018, 0.026], [0.086, 0.026], [0.104, 0]]; // one slat: metres up, metres out
-const PAINT = { slat: [0.3, 0.32, 0.35], band: [0.035, 0.055, 0.32], rail: [0.09, 0.095, 0.11], foot: [0.62, 0.63, 0.6] };
-export function stationShutters() {
+const PAINT = { slat: [0.3, 0.32, 0.35], rail: [0.09, 0.095, 0.11], foot: [0.62, 0.63, 0.6] };
+export function rollerShutters(gates, { name, band }) {
   const position = [], normal = [], color = [], index = [];
-  for (const { a, b, minY, maxY } of STATION_GATES) {
+  for (const { a, b, minY, maxY } of gates) {
     const width = Math.hypot(b[0] - a[0], b[1] - a[1]), ax = (b[0] - a[0]) / width, az = (b[1] - a[1]) / width;
     // across the opening, up, and out of the station
     const quad = (corners, [ny, no], paint) => {
@@ -144,7 +143,7 @@ export function stationShutters() {
     };
     const count = Math.floor((maxY - minY - 0.16) / SLAT);
     for (let i = 0; i < count; i++) {
-      const y = minY + 0.16 + i * SLAT, paint = i >= 11 && i < 15 ? PAINT.band : PAINT.slat;
+      const y = minY + 0.16 + i * SLAT, paint = i >= 11 && i < 15 ? band : PAINT.slat;
       for (const [k, [up, out]] of SLATS.entries()) {
         const [next, far] = SLATS[k + 1] || [SLAT, 0];
         strip(0, width, y + up, out, y + next, far, paint);
@@ -162,14 +161,21 @@ export function stationShutters() {
   geometry.setIndex(index);
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
-  const material = new MeshStandardMaterial({ name: "station_shutter", vertexColors: true, roughness: 0.52, metalness: 0.4, side: DoubleSide });
-  material.userData.indoors = STATION_WINDOWLESS;
+  const material = new MeshStandardMaterial({ name, vertexColors: true, roughness: 0.52, metalness: 0.4, side: DoubleSide });
   const mesh = new Mesh(geometry, material);
-  mesh.name = "station_shutters";
+  mesh.name = name;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
+  return mesh;
+}
+
+// The station's three, in its blue. On nobody's list: they are in the level or they are not
+// (campus-level.js sealStation). Nothing about them is lit.
+export function stationShutters() {
+  const mesh = rollerShutters(STATION_GATES, { name: "station_shutters", band: [0.035, 0.055, 0.32] });
+  mesh.material.userData.indoors = STATION_WINDOWLESS;
   mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
-  mesh.userData = { station: "gates", campusBounds: geometry.boundingBox.clone() };
+  mesh.userData = { station: "gates", campusBounds: mesh.geometry.boundingBox.clone() };
   return mesh;
 }
 

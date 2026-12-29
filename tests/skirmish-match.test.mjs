@@ -7,30 +7,25 @@ import { simulateSkirmish, skirmishWorld, closeArena } from "./skirmish-arena.mj
 import { SKIRMISH } from "../src/match/skirmish-config.js";
 import { insideRing, openArena } from "../src/raid/skirmish-arena.js";
 import { createRandom } from "../src/core/random.js";
-import { behindGates } from "../src/match/gates.js";
-import { HALL, hallFrame } from "../src/world/bunker-rooms.js";
+import { GALLERY_FLOOR, galleryEnd, galleryFrame, galleryLetsThrough } from "../src/world/gallery-rooms.js";
 import { STATION_FLOOR } from "../src/world/station-rooms.js";
 import { Vector3 } from "../src/vendor/three-r180.js";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 test("the arenas open on the map: two ends far apart, joined on foot, and the world closes around them", async () => {
-  for (const id of ["bunker", "tower", "station"]) {
+  for (const id of ["gallery", "tower", "station"]) {
     const { context, arena } = await skirmishWorld(3, id);
     const { physics, level } = context, nav = physics.nav;
     const [a, b] = arena.spawns;
     assert.ok(flat(a.pos, b.pos) >= SKIRMISH.spawn.apart, `${id}: the ends are ${flat(a.pos, b.pos).toFixed(1)} m apart`);
     assert.ok(nav.canReach(a.pos, b.pos), `${id}: the ends are joined on foot`);
-    assert.ok(nav.findPath(a.pos, b.pos).every((point) => arena.contains(point)), `${id}: the way between them stays inside`);
+    // (nobody walks into the other squad's room in the gallery: there the way ends in the corridor)
+    assert.ok(nav.findPath(a.pos, id === "gallery" ? arena.centre : b.pos).every((point) => arena.contains(point)), `${id}: the way between them stays inside`);
     assert.ok(arena.contains(a.pos) && arena.contains(b.pos) && arena.contains(arena.centre), `${id}: spawns and centre are inside`);
     assert.ok(arena.points.length >= 3 && arena.points.every((point) => arena.contains(point) && nav.canReach(a.pos, point)), `${id}: the sweep points can be walked to`);
-    if (id === "bunker") {
-      // derived from the hall's frame, not from a room: one squad at each end of its long axis
-      const ends = arena.spawns.map((spawn) => hallFrame(spawn.pos.x, spawn.pos.z).s);
-      assert.ok(Math.min(...ends) < HALL.s[0] + 24 && Math.max(...ends) > HALL.s[1] - 24, `bunker: the squads start at the hall's two ends (${ends.map((s) => s.toFixed(0))})`);
-      assert.ok(arena.spawns.every((spawn) => Math.abs(spawn.pos.y - HALL.floor) < 0.3 && behindGates(level.gates, spawn.pos)), "bunker: on the hall floor, behind the gates");
-      assert.ok(arena.fence === null && arena.cull === "surface" && arena.shafts.length === level.gates.length);
-    } else if (id === "station") {
+    if (id === "gallery") checkGallery(context, arena);
+    else if (id === "station") {
       assert.ok(arena.dark && arena.fence === null && arena.cull === "station");
       assert.ok(arena.spawns.length === 3 && arena.spawns.every((spawn) => Math.abs(spawn.pos.y - STATION_FLOOR) < 0.3), "station: an end of each arm");
       // the three gates are shut for the match, and stand open again after it
@@ -71,16 +66,90 @@ test("the arenas open on the map: two ends far apart, joined on foot, and the wo
     }
     // every node the nav mesh still offers is inside
     const offered = nav.nodes.filter((node) => !node.out);
-    assert.ok(offered.length > 2000 && offered.every((node) => arena.contains(node)), `${id}: ${offered.length} nodes, all inside`);
+    assert.ok(offered.length > (id === "gallery" ? 1200 : 2000) && offered.every((node) => arena.contains(node)), `${id}: ${offered.length} nodes, all inside`);
     closeArena(physics);
     assert.equal(nav.nodes.filter((node) => node.out).length, 0, `${id}: closing the arena opens the whole map again`);
     assert.equal(physics.fence, null);
   }
 });
 
+// The gallery: a room for each squad behind a curtain that can be walked out through and not back in.
+function checkGallery({ physics, level }, arena) {
+  const nav = physics.nav, eye = (pos) => new Vector3(pos.x, GALLERY_FLOOR + 1.6, pos.z);
+  const between = (from, to) => { const way = to.clone().sub(from), length = way.length(); return physics.raycast(from, way.normalize(), length); };
+  assert.ok(arena.fence === null && arena.cull === "hall" && arena.spawns.length === 4);
+  assert.deepEqual(arena.spawns.map((spawn) => spawn.side), [0, 1, 0, 1], "gallery: two places a squad, its start first");
+  for (const spawn of arena.spawns) {
+    assert.ok(Math.abs(spawn.pos.y - GALLERY_FLOOR) < 0.3);
+    assert.equal(arena.curtains[galleryEnd(spawn.pos.x, spawn.pos.z)].side, spawn.side, "gallery: at its own squad's end");
+    assert.ok(nav.findPath(spawn.pos, arena.centre)?.length && !nav.findPath(arena.centre, spawn.pos), "gallery: a way out, and none back in");
+  }
+  // over a few matches either squad has either end
+  const west = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    closeArena(physics);
+    west.add(openArena("gallery", { physics, gates: level.gates, rng: createRandom(seed) }).curtains[0].side);
+  }
+  assert.equal(west.size, 2);
+  // a curtain: a body goes out and not in, and neither shots nor eyes go either way
+  for (const { a, b, out } of arena.curtains) {
+    const step = new Vector3(out[0], 0, out[1]), mid = new Vector3((a[0] + b[0]) / 2, GALLERY_FLOOR, (a[1] + b[1]) / 2);
+    const inside = mid.clone().addScaledVector(step, -1.2), outside = mid.clone().addScaledVector(step, 1.2);
+    const walk = (from, way) => {
+      const pos = from.clone(), vel = new Vector3();
+      for (let i = 0; i < 40; i++) { vel.set(step.x * way * 6, -2, step.z * way * 6); physics.moveCapsule(pos, vel, 1 / 30, 0.32, 1.8, true); }
+      return pos.sub(mid).dot(step);
+    };
+    assert.ok(walk(inside, 1) > 1, "gallery: out of the room through the curtain");
+    assert.ok(walk(outside, -1) > 0.3, "gallery: and not back in");
+    assert.equal(between(eye(inside), eye(outside))?.surface, "curtain");
+    assert.equal(between(eye(outside), eye(inside))?.surface, "curtain");
+  }
+  // so nothing in the corridor sees into a room or onto the terrace, wherever it stands
+  const nodes = nav.nodes.filter((node) => !node.out && Math.abs(node.y - GALLERY_FLOOR) < 0.3);
+  const lane = nodes.filter((node) => galleryEnd(node.x, node.z) < 0 && galleryFrame(node.x, node.z)[0] > 1).filter((_, i) => i % 9 === 0);
+  const rooms = nodes.filter((node) => galleryEnd(node.x, node.z) >= 0).filter((_, i) => i % 9 === 0);
+  assert.ok(lane.length > 40 && rooms.length > 40);
+  assert.equal(lane.reduce((sum, from) => sum + rooms.filter((to) => !between(eye(from), eye(to))).length, 0), 0, "gallery: no line of sight into a room");
+  assert.ok(lane.every((from) => rooms.every((to) => galleryLetsThrough(to, from) && !galleryLetsThrough(from, to))));
+  // the four doors are shut, and stand open again after the match
+  for (const { id, a, b } of arena.shut) {
+    const mid = new Vector3((a[0] + b[0]) / 2, GALLERY_FLOOR + 1.4, (a[1] + b[1]) / 2), way = new Vector3(b[1] - a[1], 0, a[0] - b[0]).normalize();
+    const hit = () => physics.raycast(mid.clone().addScaledVector(way, -0.5), way, 1);
+    assert.ok(hit()?.dist < 0.6, `gallery: ${id} is shut`);
+    closeArena(physics);
+    assert.ok(!hit(), `gallery: ${id} stands open without it`);
+    openArena("gallery", { physics, gates: level.gates, rng: createRandom(3) });
+  }
+  // nobody gets off the terrace or out of a window, running and jumping (twice in the air) any way from anywhere
+  const pos = new Vector3(), vel = new Vector3();
+  const starts = nodes.filter((_, i) => i % 6 === 0).concat(nodes.filter((node) => galleryFrame(node.x, node.z)[1] > 11));
+  for (const node of starts) for (let turn = 0; turn < 8; turn++) {
+    pos.set(node.x, node.y, node.z);
+    vel.set(0, 0, 0);
+    let ground = false, again = false;
+    for (let i = 0; i < 60; i++) {
+      const way = (turn * Math.PI) / 4 + node.x;
+      vel.x = Math.cos(way) * 7.5;
+      vel.z = Math.sin(way) * 7.5;
+      if (ground) { vel.y = 6.9; again = true; } else if (again && vel.y < 0) { vel.y = 6.9; again = false; }
+      vel.y -= 21 / 30;
+      ground = physics.moveCapsule(pos, vel, 1 / 30, 0.32, 1.8, true).onGround;
+      assert.ok(arena.contains(pos), `gallery: out at ${pos.toArray().map((v) => v.toFixed(1))} from ${galleryFrame(node.x, node.z).map((v) => v.toFixed(1))}`);
+    }
+  }
+  // the arrows beside the mouths lie on bare wall, and the lines on the floor lead out of the rooms
+  for (const { from, to, facing } of arena.guides.walls) for (const t of [0, 0.5, 1]) for (const up of [1.55, 1.85, 2.15]) {
+    const at = new Vector3(from[0] + (to[0] - from[0]) * t, GALLERY_FLOOR + up, from[1] + (to[1] - from[1]) * t), way = new Vector3(facing[0], 0, facing[1]);
+    const hit = physics.raycast(at.addScaledVector(way, 0.6), way.negate(), 1);
+    assert.ok(hit && Math.abs(hit.dist - 0.6) < 0.08, `gallery: an arrow's wall is ${hit?.dist.toFixed(2)} m away, not 0.6`);
+  }
+  for (const way of arena.guides.floor) assert.ok(galleryEnd(way[0].x, way[0].z) >= 0 && galleryEnd(way.at(-1).x, way.at(-1).z) < 0);
+}
+
 test("six bots play whole matches in every arena: a squad climbs the ladder to the last gun, the dead come back, nobody leaves, nobody stands idle", { timeout: 600_000 }, async () => {
   const last = SKIRMISH.ladder.length - 1;
-  for (const id of ["bunker", "tower", "station"]) {
+  for (const id of ["gallery", "tower", "station"]) {
     const wins = { alpha: 0, hounds: 0 }, times = [];
     let outside = 0, strayed = 0, idle = 0, away = 0, back = 0;
     for (const seed of [1, 2, 3]) {

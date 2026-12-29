@@ -1585,6 +1585,7 @@ async function createEffects(context) {
   context.events.on("impact", (ee) => {
     if (!ee || !ee.point) return;
     if (ee.material === "shield") shieldSplash(ee);
+    else if (ee.surface === "curtain") shieldSplash({ ...ee, colour: 0xdfe8e0 }); // and leaves no mark on it
     else C(ee.point, ee.normal, ee.surface, ee.dir, ee.enemy);
   });
   // The player's rounds come as impacts; everybody else's against a shield only as this. A blast

@@ -38,9 +38,9 @@ function wire() {
 
 // A flat field for an arena: two ends 120 m apart, nothing outside it to walk to.
 const ENDS = [{ pos: v(0), yaw: 0 }, { pos: v(120), yaw: 0 }];
-const field = { id: "bunker", name: "场地", contains: () => true, points: [v(60), v(30), v(90)], spawns: ENDS, centre: v(60), fence: null };
+const field = { id: "gallery", name: "场地", contains: () => true, points: [v(60), v(30), v(90)], spawns: ENDS, centre: v(60), fence: null };
 const sites = { lair: { pos: v(60), label: "场地" }, elites: [], extractions: [], gates: [], shafts: [], arena: field };
-const config = skirmishConfig({ arena: "bunker" });
+const config = skirmishConfig({ arena: "gallery" });
 const lineup = [
   { id: "alpha", seats: [["human", "h"], ["bot", "sentinel"], ["bot", "vanguard"]] },
   { id: "hounds", seats: [["human", "g"], ["human", "k"], ["bot", "vulture"]] },

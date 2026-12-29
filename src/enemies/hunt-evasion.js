@@ -35,7 +35,7 @@ export function combatBound(enemy, target, band) {
       const pos = groundPoint(physics, enemy.pos, probe, 1.1);
       if (!pos || pos.distanceToSquared(enemy.pos) < 1 || atLadder(pos, match.level?.ladders) ||
           physics.nav.clearLine && !physics.nav.clearLine(enemy.pos, pos) ||
-          (match.arena ? !match.arena.contains(pos) :
+          (match.arena ? !(match.arena.allows ? match.arena.allows(enemy.pos, pos) : match.arena.contains(pos)) :
           behindGates(match.sites.gates, pos) && match.rules.state.gate.state !== "open" &&
           !(hunt.leader && behindGates(match.sites.gates, hunt.leader.body.pos)))) continue;
       if (mates.some(({ body }) => body.alive && (body.pos.distanceToSquared(pos) < 2.25 ||

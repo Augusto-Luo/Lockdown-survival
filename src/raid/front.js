@@ -239,7 +239,7 @@ function createFront(context, { loadWorld }) {
     if (session.client) return matchSetup(session.room, session.me);
     const { room } = applyAction(createRoom(), { type: "join", by: "solo", name: "测试" });
     const setup = matchSetup(room, "solo");
-    // ?mode=skirmish (&arena=bunker|tower &kills=1|2|3): the throwaway room plays 3v3 对抗
+    // ?mode=skirmish (&arena=gallery|tower|station &kills=1|2|3): the throwaway room plays 3v3 对抗
     // (unknown values fall back to the defaults, src/match/skirmish-config.js).
     const { mode, arena, kills } = context.params;
     if (mode === "skirmish") Object.assign(setup.settings, { mode, ...(arena && { arena }), ...(kills && { killsPerLevel: Number(kills) }) });
