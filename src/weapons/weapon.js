@@ -12,11 +12,15 @@ import {
 } from "../vendor/three-r180.js";
 import { vf, zc } from "../core/config.js";
 import { clamp, damp, lerp, smoothstep } from "../core/math.js";
+import { createRandom } from "../core/random.js";
 import { ARSENAL, buildWeaponModel } from "./arsenal.js";
 import { ELBOWS, aimLineArm, armKit, createLineArm, dressLineArm } from "./linearms.js";
 import { createAimReticle } from "./reticle.js";
+import { buildGrips, buildLoad } from "./grips.js";
+import { blendHand, playHand, setHand } from "./hand-pose.js";
 import { beginHoundReload, advanceHoundReload, moveAction, muzzleKick, poseHound } from "./hound-action.js";
 import { boltCues, crossedCues, reloadCues } from "./handling-cues.js";
+import { createMuzzleSmoke } from "./muzzle-smoke.js";
 import { weaponShotProfile } from "./damage.js";
 import { N_, Wv } from "./rig.js";
 import {
@@ -34,6 +38,7 @@ defineModuleExports(weaponShowcaseModule, {
   showcase: () => showcaseWeapon,
 });
 
+const SMOKE = [0.62, 0.64, 0.67];
 var gi = Vector3;
 var fm = Quaternion;
 
@@ -143,7 +148,12 @@ async function createWeapon(context) {
     root.add(armR);
     let armL = createLineArm("left", arms);
     armL.position.fromArray(model.anchors.fore);
+    const grips = (root.userData.grips = model.grips ||= buildGrips(model));
+    setHand(armR, grips.grip);
+    setHand(armL, grips.fore);
     root.add(armL);
+    const load = buildLoad(model.def);
+    if (load) root.add(load);
     aimLineArm(armR, armElbow.fromArray(ELBOWS.right).sub(armRest));
     aimLineArm(armL, armElbow.fromArray(ELBOWS.left).sub(armRest));
     let flash = N_();
@@ -162,6 +172,8 @@ async function createWeapon(context) {
       root,
       armR,
       armL,
+      grips,
+      load,
       flash,
       mag: model.mag,
       bolt: model.bolt,
@@ -220,6 +232,7 @@ async function createWeapon(context) {
 
   let ae = context.rng && context.rng.fork ? context.rng.fork() : Math.random,
     spreadState = createSpreadState(),
+    smoke = createMuzzleSmoke(createRandom(811)),
     initialPrimary = (context.loadout && context.loadout.primary) || "m77",
     k = {
       t: 0,
@@ -240,11 +253,10 @@ async function createWeapon(context) {
       lastShot: -9,
       bloom: 0,
       heat: 0,
-      smoke: 0,
-      smokeTick: 0,
       adsLin: 0,
       adsE: 0,
       sprintT: 0,
+      finger: 1,
       reloadW: 0,
       bobPhase: 0,
       bobAmt: 0,
@@ -564,11 +576,11 @@ async function createWeapon(context) {
       lastShot: -9,
       bloom: 0,
       heat: 0,
-      smoke: 0,
       adsLin: 0,
       adsE: 0,
       spreadS: HIP_SPREAD.base,
       sprintT: 0,
+      finger: 1,
       reloadW: 0,
       boltT: 9,
       boltLocked: !1,
@@ -579,6 +591,7 @@ async function createWeapon(context) {
       useActive: false,
       useT: 0,
     });
+    smoke.reset();
     refreshVisibility();
     resetSpreadState(spreadState);
     for (let Me of ["kZ", "kP", "kY", "kR", "swY", "swP", "jY", "jP", "bump"])
@@ -673,6 +686,7 @@ async function createWeapon(context) {
   // so audio cues and ammo accounting are untouched by the choreography.
   function reloadKeys(s, reload) {
     let A = s.model.anchors,
+      G = s.grips,
       T = reload.T,
       magout = T * 0.22,
       magin = T * 0.64,
@@ -689,13 +703,24 @@ async function createWeapon(context) {
       boltT = T * 0.86;
       let trips = clamp(reload.shells || 1, 1, 2),
         span = (magin - magout) / trips,
-        port = add3(A.mag, 0, 0.035, 0.035);
-      keys = [[0, A.fore], [magout, add3(A.fore, 0, -0.035, 0.03)]];
+        { at, out } = G.chamber,
+        // `d` behind the open barrels, on their own line
+        port = (x, d) => [at.x + x, at.y + out.y * d, at.z + out.z * d];
+      keys = [[0, A.fore, G.fore], [magout, add3(A.fore, 0, -0.035, 0.03), G.fore]];
       for (let i = 0; i < trips; i++) {
-        let t0 = magout + i * span;
-        keys.push([t0 + span * 0.42, belt], [t0 + span * 0.86, add3(port, i ? 0.022 : -0.022, 0.03, 0.03)], [t0 + span, port]);
+        let t0 = magout + i * span,
+          x = i ? 0.022 : -0.022;
+        keys.push(
+          [t0 + span * 0.16, i ? add3(port(-x, 0.03), -0.05, 0.02, 0.03) : add3(A.fore, -0.03, -0.06, 0.05), i ? G.open : G.foreOpen],
+          [t0 + span * 0.42, belt, G.loose],
+          [t0 + span * 0.5, belt, G.shell],
+          [t0 + span * 0.82, port(x, 0.075), G.shell],
+          [t0 + span * 0.88, port(x, 0.058), G.shell],
+          [t0 + span, port(x, -0.012), G.shell],
+        );
       }
-      keys.push([boltT - 0.08, add3(A.fore, 0, -0.05, 0.02)], [boltT, A.fore]);
+      keys.push([magin + 0.07, add3(port(0, 0.03), -0.04, 0.03, 0.02), G.shellOpen],
+        [boltT - 0.17, add3(A.fore, 0, -0.06, 0.02), G.foreOpen], [boltT - 0.08, add3(A.fore, 0, -0.05, 0.02), G.fore], [boltT, A.fore, G.fore]);
     } else if (style === "shells") {
       // Thumb shells into the port: short dips between belt and receiver.
       let dips = 3,
@@ -708,41 +733,82 @@ async function createWeapon(context) {
       }
       keys.push([magin, A.mag]);
     } else if (style === "cylinder") {
-      let side = add3(A.mag, -0.05, -0.01, 0.03);
+      // The empty one drops out by itself while the hand is already at the belt; the fresh one comes
+      // up on the palm and the heel of the hand drives it into the grip.
+      let foot = G.gripFloor;
+      belt = add3(foot, -0.07, -0.36, 0.06);
       keys = [
-        [0, A.fore],
-        [magout - 0.06, side],
-        [magout + 0.1, add3(A.mag, -0.02, -0.07, 0.05)],
-        [magout + 0.32, belt],
-        [magin - 0.28, belt],
-        [magin - 0.07, side],
-        [magin, A.mag],
-        [magin + 0.12, side],
+        [0, A.fore, G.fore],
+        [0.08, add3(A.fore, -0.01, -0.01, 0.005), G.foreOpen],
+        [magout, add3(foot, -0.08, -0.07, 0.03), G.magOpen],
+        [magout + 0.3, belt, G.loose],
+        [magin - 0.32, belt, G.palm],
+        [magin - 0.12, add3(foot, -0.008, -0.105, 0.03), G.palm],
+        [magin, foot, G.palm],
+        [magin + 0.07, foot, G.palm],
+        [magin + 0.17, add3(foot, -0.03, -0.05, 0.01), G.palm],
+        [magin + 0.34, add3(A.fore, -0.05, -0.05, 0.02), G.foreOpen],
       ];
     } else {
+      // Let go of the guard, come up open round the magazine, close on it, tug it out.
       keys = [
-        [0, A.fore],
-        [magout - 0.07, add3(A.mag, 0, -0.03, 0.012)],
-        [magout, A.mag],
-        [magout + 0.14, add3(A.mag, 0, -0.15, 0.035)],
-        [magout + 0.34, belt],
-        [magin - 0.3, belt],
-        [magin - 0.1, add3(A.mag, 0, -0.13, 0.02)],
-        [magin, A.mag],
+        [0, A.fore, G.fore],
+        [0.09, add3(A.fore, -0.012, -0.012, 0.01), G.foreOpen],
+        [magout - 0.13, add3(A.mag, -0.035, -0.05, 0.02), G.magOpen],
+        [magout - 0.03, A.mag, G.mag],
+        [magout, A.mag, G.mag],
+        [magout + 0.14, add3(A.mag, 0, -0.15, 0.035), G.mag],
+        [magout + 0.34, belt, G.mag],
+        [magin - 0.3, belt, G.mag],
+        [magin - 0.1, add3(A.mag, 0, -0.13, 0.02), G.mag],
+        [magin, A.mag, G.mag],
       ];
+      // Where the sound has a second tap, the palm is there to give it.
+      const tap = reloadCues(s.def.id, reload, { magout, magin, boltT }).find((entry) => entry.cue === "tap")?.t;
+      if (tap) {
+        const under = add3(A.mag, 0, G.magFloor, 0);
+        keys.push([tap - 0.04, add3(under, -0.012, -0.05, 0), G.palm], [tap, under, G.palm], [tap + 0.07, add3(under, -0.02, -0.045, 0), G.palm]);
+      } else keys.push([magin + 0.1, add3(A.mag, -0.03, -0.03, 0.01), G.magOpen]);
     }
     if (reload.empty && style !== "cylinder" && style !== "break")
       keys.push(
-        [magin + 0.14, add3(A.mag, 0, -0.02, 0.01)],
-        [boltT - 0.15, A.bolt],
-        [boltT, add3(A.bolt, 0, 0, 0.075)],
-        [boltT + 0.07, A.bolt],
+        [boltT - 0.23, add3(A.bolt, -0.03, 0.012, -0.012), G.handleOpen],
+        [boltT - 0.14, A.bolt, G.handle],
+        [boltT - 0.03, add3(A.bolt, 0, 0, 0.08), G.handle],
+        [boltT + 0.05, add3(A.bolt, -0.035, 0.015, 0.07), G.handleOpen],
       );
-    keys.push([T - 0.26, A.fore], [T + 0.01, A.fore]);
+    keys.push([T - 0.22, add3(A.fore, -0.008, -0.01, 0.006), G.foreOpen], [T - 0.02, A.fore, G.fore], [T + 0.01, A.fore, G.fore]);
     return { keys, magout, magin, boltT, style };
   }
-  // Catmull-Rom through the keys: the hand travels in arcs and eases at each
-  // contact instead of ping-ponging along straight segments.
+  // The magazine or the shells the gun's model does not have (grips.js, buildLoad).
+  function poseLoad(s, { keys, magout, magin, style }, t, shells) {
+    const { load, grips } = s;
+    load.rotation.set(0, 0, 0);
+    if (style === "break") {
+      const trips = clamp(shells || 1, 1, 2), span = (magin - magout) / trips;
+      const trip = Math.floor((t - magout) / span), u = (t - magout) / span - trip;
+      // in the fingers from the belt to the chamber; then the breech has it
+      load.visible = trip >= 0 && trip < trips && u > 0.44;
+      load.position.fromArray(Yv);
+      load.rotation.x = -grips.chamber.angle;
+      return;
+    }
+    const [x, y, z] = grips.gripFloor, fall = t - magout;
+    if (fall >= 0 && fall < 0.4) {
+      load.visible = true;
+      load.position.set(x, y + 0.05 - 0.35 * fall - 4.9 * fall * fall, z + 0.05 * fall);
+      load.rotation.x = -1.4 * fall;
+    } else if (t > magin - 0.34 && t < magin) {
+      load.visible = true;
+      load.position.set(Yv[0], Yv[1] + 0.052, Yv[2]);
+    } else load.visible = false;
+  }
+  // A smooth path through the keys: the hand travels in arcs and eases at each contact instead of
+  // ping-ponging along straight segments. It never swings past a key, so a long way to a small
+  // handle still ends on the handle.
+  function slope(a, b) {
+    return a * b <= 0 ? 0 : Math.sign(a) * Math.min(Math.abs(a + b) / 2, 2 * Math.abs(a), 2 * Math.abs(b));
+  }
   function sampleKeys(keys, t, out) {
     let i = 0;
     for (; i < keys.length - 2 && t > keys[i + 1][0];) i++;
@@ -754,17 +820,27 @@ async function createWeapon(context) {
     u = lerp(u, u * u * (3 - 2 * u), 0.7);
     let u2 = u * u,
       u3 = u2 * u;
-    for (let c = 0; c < 3; c++)
-      out[c] =
-        0.5 *
-        (2 * p1[c] +
-          (p2[c] - p0[c]) * u +
-          (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2 +
-          (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * u3);
+    for (let c = 0; c < 3; c++) {
+      const d = p2[c] - p1[c];
+      out[c] = p1[c] + d * (3 * u2 - 2 * u3) + slope(p1[c] - p0[c], d) * (u3 - 2 * u2 + u) + slope(d, p3[c] - p2[c]) * (u3 - u2);
+    }
     return out;
   }
 
   // ---- firing ------------------------------------------------------------
+  const smokeAt = new Vector3(), smokeOut = new Vector3(), smokeVel = new Vector3();
+  function drawSmoke(puffs) {
+    if (!puffs.length || !context.fx?.smoke) return;
+    Re(smokeAt);
+    const turn = context.camera.quaternion, vel = context.player.vel;
+    for (const { out, forward, up, size, life, alpha, rise } of puffs) {
+      smokeVel.set(out, up, -forward).applyQuaternion(turn);
+      if (vel) smokeVel.addScaledVector(vel, 0.5); // it is born moving with the gun
+      // the sides of the brake, not the middle of the bore: what is aimed at stays in sight
+      smokeOut.set(Math.sign(out) * Math.min(0.07, Math.abs(out) * 0.05), 0, -0.12).applyQuaternion(turn).add(smokeAt);
+      context.fx.smoke(smokeOut, { size, life, rise, count: 1, alpha, vel: smokeVel, color: SMOKE });
+    }
+  }
   function Be() {
     let s = cur(),
       def = s.def,
@@ -811,6 +887,7 @@ async function createWeapon(context) {
         weapon: def.id,
         sound: { pitch: def.pitch, gain: def.gain },
       }));
+    drawSmoke(smoke.shot(def.id, k.adsE));
     let rc = def.recoil,
       bt = lerp(1, 0.55, k.adsE) * (Me.crouching ? 0.85 : 1),
       Os = k.burst,
@@ -851,6 +928,41 @@ async function createWeapon(context) {
   }
 
   let Yv = [0, 0, 0];
+  // The fingers of both hands, over whatever moved the hands themselves.
+  function poseHands(s, action, firing, dt) {
+    const { armL, armR, grips } = s, { curl } = armR.userData.pose;
+    const busy = Math.max(k.reloadW, k.sprintT, k.useT, k.switch ? 1 : 0);
+    k.finger = damp(k.finger, busy > 0.3 ? 0 : 1, 16, dt);
+    blendHand(armR, grips.safe, grips.grip, k.finger);
+    // The trigger: taken up while it is held, all the way back as each round goes.
+    const pull = Math.max(firing ? 0.5 : 0, 1 - (k.t - k.lastShot) / 0.075) * k.finger;
+    curl[5] += 0.1 * pull;
+    curl[6] += 0.34 * pull;
+    if (action?.hands) {
+      const { right, left } = action.hands;
+      if (right[2] > 0) blendHand(armR, grips[right[0]], grips[right[1]], right[2]);
+      blendHand(armL, grips[left[0]], grips[left[1]], left[2]);
+    } else if (!k.reload) {
+      if (k.switch?.swapped) {
+        // The support hand meets the gun on its way up and closes on it finger by finger.
+        const u = clamp((k.switch.t - 0.21) / 0.21, 0, 1);
+        blendHand(armL, grips.foreOpen, grips.fore, (u - 0.35) / 0.65);
+        armL.position.fromArray(s.model.anchors.fore);
+        armL.position.x -= 0.05 * (1 - Yo(u / 0.6));
+        armL.position.y -= 0.09 * (1 - Yo(u / 0.6));
+      } else setHand(armL, grips.fore);
+      // Nothing to do for a while: the fingers lift off the guard one after another and settle.
+      const wait = (k.idleT - 3.5) % 8;
+      if (k.idleT > 3.5 && wait < 1.3) {
+        const support = armL.userData.pose.curl;
+        for (let f = 1; f < 5; f++) {
+          const u = clamp((wait - (4 - f) * 0.14) / 0.42, 0, 1), lift = Math.sin(Math.PI * u) ** 2;
+          support[f * 4 + 1] -= 0.3 * lift;
+          support[f * 4 + 2] -= 0.22 * lift;
+        }
+      }
+    }
+  }
   function Xe(Me) {
     let we = context.player,
       be = context.input;
@@ -1006,10 +1118,15 @@ async function createWeapon(context) {
         (boltView = Yo((Pt - (timeline.boltT - 0.36)) / 0.22) * (1 - Yo((Pt - (timeline.boltT + 0.1)) / 0.2)));
       sampleKeys(timeline.keys, Pt, Yv);
       s.armL.position.fromArray(Yv);
-      // The anchor tracks the centre of the magazine. Rest the rigid mitt
-      // against its near side without changing the magazine's own path.
-      if (timeline.style === "mag")
-        s.armL.position.x -= 0.04 * Yo(Pt / timeline.magout) * (1 - Yo((Pt - timeline.magin) / 0.14));
+      playHand(s.armL, timeline.keys, Pt);
+      // The palm that drives it home rocks the whole gun.
+      const tap = Je.cues?.find((entry) => entry.cue === "tap")?.t;
+      if (tap && Pt >= tap && !Je.f.tap) {
+        Je.f.tap = 1;
+        k.bump.v += 0.28;
+        k.kR.v -= 0.55;
+      }
+      if (s.load) poseLoad(s, timeline, Pt, Je.shells);
       // The magazine travels with the hand between magout and magin, rocking
       // out of the well and straightening again as it is seated.
       if (timeline.style === "mag" && Pt >= timeline.magout && Pt < timeline.magin) {
@@ -1030,6 +1147,7 @@ async function createWeapon(context) {
           s.mag.rotation.set(0, 0, 0),
           s.bolt.position.set(0, 0, 0),
           s.armL.position.fromArray(s.model.anchors.fore),
+          s.load && (s.load.visible = !1),
           context.events.emit("weapon:reload", { phase: "done", weapon: def.id })));
     }
 
@@ -1094,25 +1212,7 @@ async function createWeapon(context) {
     (k.t - k.lastShot > 0.24 &&
         (k.burst > 0 && (k.recPhase = ae() * 6.28), (k.burst = 0)),
       (k.bloom = Math.max(0, k.bloom - Me * 1.5)),
-      k.t - k.lastShot > 0.11 &&
-        k.t - k.lastShot < 0.11 + Me * 1.5 &&
-        k.heat > 0.4 &&
-        (k.smoke = Math.min(1.6, k.heat * 1.3)),
-      k.smoke > 0 &&
-        ((k.smoke -= Me),
-        (k.smokeTick -= Me),
-        k.smokeTick <= 0 &&
-          context.fx &&
-          context.fx.smoke &&
-          ((k.smokeTick = 0.085),
-          Re(We),
-          context.fx.smoke(We, {
-            size: 0.1 + k.smoke * 0.06,
-            life: 1.3,
-            rise: 0.5,
-            count: 1,
-            alpha: 0.22,
-          }))),
+      drawSmoke(smoke.update(Me, k.adsE)),
       (k.heat = Math.max(0, k.heat - Me * 0.2)));
 
     // bolt-action cycle sound + animation
@@ -1145,6 +1245,7 @@ async function createWeapon(context) {
     (Oe ||
     !!be.ads ||
     !!k.reload ||
+    k.useActive ||
     pn > 0.2 ||
     (be.look && Math.abs(be.look.dx) + Math.abs(be.look.dy) > 0.002) ||
     k.sprintT > 0.1
@@ -1364,6 +1465,7 @@ async function createWeapon(context) {
       e.position.set(it, gt, Ot),
       e.rotation.set(xn, $t, Ht, "YXZ"));
     s.root.scale.setScalar(lerp(def.hipScale ?? 1, 1, k.adsE));
+    poseHands(s, action, Oe, Me);
     // Line arms pivot about elbows fixed in camera space.
     (e.updateMatrix(), s.root.updateMatrix());
     armMatrix.multiplyMatrices(e.matrix, s.root.matrix).invert();

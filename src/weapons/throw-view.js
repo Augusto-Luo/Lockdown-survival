@@ -5,6 +5,7 @@
 import { CylinderGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from "../vendor/three-r180.js";
 import { zc } from "../core/config.js";
 import { damp } from "../core/math.js";
+import { SHAPES, fitGrip, surfacePoints } from "./hand-pose.js";
 import { aimLineArm, createLineArm, dressLineArm } from "./linearms.js";
 
 // Hand positions in camera space (x right, y up, -z ahead) and the view's lean at each: [pitch, yaw, roll].
@@ -77,9 +78,16 @@ export function createThrowView(context) {
   part(grenades.flashbang, new CylinderGeometry(0.0255, 0.0255, 0.012, 10), ink, -0.024);
   part(grenades.flashbang, new CylinderGeometry(0.012, 0.012, 0.026, 8), ink, 0.054);
   const held = new Group();
-  held.position.set(0.012, 0.05, 0.02); // in the palm
   held.add(grenades.frag, grenades.flashbang);
-  arm.add(held);
+  // Each lies in the palm with the fingers closed on it as far as it lets them.
+  const curls = {};
+  for (const [kind, grenade] of Object.entries(grenades)) {
+    grenade.position.z = -0.012;
+    const grip = fitGrip(surfacePoints(grenade, held, [[0, 0, -0.012]]), [0, 0, 0], { point: [0, 0, -1], back: [0, 1, 0], thumb: 0.75, reach: 0.06 });
+    grenade.position.y = -grip.offset.y;
+    curls[kind] = grip.curl;
+  }
+  arm.userData.palm.add(held);
   root.add(arm);
   root.visible = false;
   root.traverse((object) => {
@@ -92,6 +100,7 @@ export function createThrowView(context) {
   const pose = { hand: [0, 0, 0], view: [0, 0, 0], held: false };
   const elbow = new Vector3();
   const kick = [0, 0, 0];
+  let sinceOpen = 0;
 
   function lean(dt, target) {
     const view = context.player?.viewKick;
@@ -114,6 +123,10 @@ export function createThrowView(context) {
       throwPose(current.phase, throwPhaseTime(current), pose);
       root.visible = true;
       arm.position.fromArray(pose.hand);
+      // It leaves as the fingers fly open.
+      const { curl } = arm.userData.pose, shut = curls[current.kind] || curls.flashbang, open = pose.held ? 0 : 1 - Math.exp(-(sinceOpen += dt) * 40);
+      if (pose.held) sinceOpen = 0;
+      for (let i = 0; i < curl.length; i++) curl[i] = shut[i] + (SHAPES.open[i] - shut[i]) * open;
       aimLineArm(arm, elbow.fromArray(ELBOW));
       held.visible = pose.held;
       grenades.frag.visible = current.kind === "frag";

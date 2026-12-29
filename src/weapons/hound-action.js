@@ -102,7 +102,8 @@ export function poseHound(slot, reload, hipRotation) {
       model.cartridge.position.x -= 0.022;
       model.cartridge.position.y += 0.009;
     }
-    return { weight, stroke };
+    // Working the lever the fingers ride inside its loop; at the gate they hold a round.
+    return { weight, stroke, hands: { right: reach > 0 ? ["grip", "round", reach] : ["grip", "loose", stroke * 0.35], left: ["fore", "fore", 1] } };
   }
   armR.position.set(.008, .032, .014);
   const unlock = wave(t, .06, .39, .54, .76);
@@ -134,7 +135,11 @@ export function poseHound(slot, reload, hipRotation) {
   hand.x += (dx - .058 - hand.x) * catchDrum;
   hand.y += (dy + .081 - hand.y) * catchDrum;
   hand.z += (dz - .09 - hand.z) * catchDrum;
-  return { weight, stroke: 0, pose };
+  const away = Math.max(unlock, reach, withdraw);
+  return {
+    weight, stroke: 0, pose,
+    hands: { right: ["grip", "grip", 0], left: catchDrum > 0 ? ["open", "drum", catchDrum] : ["fore", "loose", away] },
+  };
 }
 
 // Seconds, grip translation (metres), then pitch / yaw / roll (radians).

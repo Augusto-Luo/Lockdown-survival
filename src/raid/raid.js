@@ -23,6 +23,7 @@ import { loadEffects } from "./weight.js";
 import { createThrowAction } from "../weapons/throw-action.js";
 import { armKit } from "../weapons/linearms.js";
 import { createThrowView } from "../weapons/throw-view.js";
+import { createUseView } from "../weapons/use-view.js";
 import { createBountyProps } from "./bounty-props.js";
 import { createHuntSigns } from "./hunt-signs.js";
 import { createTorches } from "./torches.js";
@@ -113,6 +114,7 @@ function createRaidFlow(context, front) {
   const useActions = createUseAction();
   const throwAction = createThrowAction();
   const throwArm = createThrowView(context);
+  const useArm = createUseView(context);
   const wheel = createItemWheel();
   let equipmentMove = null;
   context.raid = raid;
@@ -646,6 +648,7 @@ function createRaidFlow(context, front) {
     cancelUseAction();
     throwAction.cancel();
     throwArm.reset();
+    useArm.reset();
     wheel.reset();
     player.detached = false;
     player.downed = false;
@@ -690,6 +693,7 @@ function createRaidFlow(context, front) {
     cancelUseAction();
     throwAction.cancel();
     throwArm.reset();
+    useArm.reset();
     wheel.reset();
     if (raid.container) closeContainer();
     if (overlay.bagOpen) toggleBag(false);
@@ -798,9 +802,11 @@ function createRaidFlow(context, front) {
     const arms = armKit(setup.own, loadout.character);
     context.weapon.setArmKit(arms);
     throwArm.setArmKit(arms);
+    useArm.setArmKit(arms);
     Object.assign(raid, { time: 0, skillCd: 0, search: null, downed: false, held: 0, log: [], markerKey: "", fate: null, scene: null, screen: "dead", told: false, protectUntil: BOUNTY.protectSeconds, lift: null, partedAt: -Infinity, lastFoe: null, load: null, motion: null });
     throwAction.cancel();
     throwArm.reset();
+    useArm.reset();
     wheel.reset();
     throwables.reset();
     raid.raidId++;
@@ -1034,6 +1040,7 @@ function createRaidFlow(context, front) {
     cancelUseAction();
     throwAction.cancel();
     throwArm.reset();
+    useArm.reset();
     raid.motion = null;
     letGoOfBoxes();
     raid.downed = false;
@@ -1519,6 +1526,7 @@ function createRaidFlow(context, front) {
     const tick = throwAction.update(dt);
     if (tick.release) releaseThrow(tick.release);
     throwArm.update(dt, throwAction.current);
+    useArm.update(dt, useActions.current);
     if (!input.pressed || !player.alive || raid.downed || raid.frozen || raid.container || overlay.bagOpen) return;
     if (input.pressed("throw_swap") && !throwAction.active) {
       const other = THROWN[1 - THROWN.indexOf(raid.throwKind)];
