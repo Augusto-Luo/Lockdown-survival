@@ -39,7 +39,8 @@ const artwork = {
     <path d="M4 18h9v12H4z M16 18h9v12h-9z M28 18h9v12h-9z M4 32h9v3H4z M16 32h9v3h-9z M28 32h9v3h-9z"/>`,
   ammo_heavy: `<path d="M9 11l3-10h1l3 10z M24 11l3-10h1l3 10z" opacity=".7"/>
     <path d="M9 13h7l2 5v14H7V18z M24 13h7l2 5v14H22V18z M7 34h11v4H7z M22 34h11v4H22z"/>`,
-  frag: `<path d="M11 5l3-3h13l11 14-3 2-10-12h-3v4H11z M9 12h5v6H5z M16 12h6v6h-6z M24 12h3l4 6h-7z M4 20h10v8H4z M16 20h6v8h-6z M24 20h8v8h-8z M5 30h9v7h-3z M16 30h6v7h-6z M24 30h7l-6 7h-1z"/>`,
+  frag: `<path d="M17 13.4a12.8 12.8 0 1 0 0 25.6a12.8 12.8 0 1 0 0-25.6z M8 22h9v2.2H8z M8 26.4h6v2.2H8z M12.6 7.6h9v4.2h-9z"/>
+    <path d="M12.6 2h12.2L34.6 17.6a15.6 15.6 0 0 1-2.4 17l-2.4-1.9a12.6 12.6 0 0 0 2-13.6L23.2 5.4H12.6z M6.4 3.4a5 5 0 1 0 0 10a5 5 0 1 0 0-10z M6.4 5.8a2.6 2.6 0 1 1 0 5.2a2.6 2.6 0 1 1 0-5.2z"/>`,
   flashbang: `<path d="M12 4l4-3h11l10 13-3 2-9-11h-3v3H12z M7 10h22v4H7z M7 33h22v5H7z"/>
     <path d="M9 16h18v15H9z M12 18h4v4h-4z M20 18h4v4h-4z M12 25h4v4h-4z M20 25h4v4h-4z"/>`,
 };

@@ -3,6 +3,8 @@
 // time are plain functions so they can be tested without a scene.
 import { Group, Mesh, MeshBasicMaterial, CylinderGeometry, SphereGeometry, Vector3 } from "../vendor/three-r180.js";
 import { BOUNTY } from "../match/bounty-config.js";
+import { operatorMaterial } from "../enemies/operator-mesh.js";
+import { grenadeGeometry } from "./grenade-model.js";
 import { blastShare, daze, dazeFrom } from "../combat/blast.js";
 import { canHit } from "../combat/combatants.js";
 
@@ -60,12 +62,12 @@ export function createThrowables(context) {
   const root = new Group();
   root.name = "throwables";
   context.scene.add(root);
-  const canGeometry = new CylinderGeometry(0.045, 0.045, 0.14, 10);
-  const fragGeometry = new SphereGeometry(0.07, 10, 8);
   const flareGeometry = new SphereGeometry(1, 14, 10);
-  const materials = {
-    flashbang: new MeshBasicMaterial({ color: 0xcfd6c4 }),
-    frag: new MeshBasicMaterial({ color: 0x3d4a2c }),
+  // Nearly twice life size, so that they can be followed: the ball then rests on what it lies on (SKIN).
+  // Both stand upright, so that the spin, round X, turns them head over heels.
+  const looks = {
+    flashbang: [new CylinderGeometry(0.045, 0.045, 0.14, 10), new MeshBasicMaterial({ color: 0xcfd6c4 })],
+    frag: [grenadeGeometry("frag", { lever: false }).rotateZ(Math.PI / 2).scale(1.9, 1.9, 1.9), operatorMaterial("rigid")],
   };
   const live = [], flares = [];
   let serial = 0;
@@ -79,7 +81,7 @@ export function createThrowables(context) {
   // Give `dir` (a look direction) or `target` (a point to land near).
   function toss({ kind, from, dir = null, target = null, by = null }) {
     if (!tune[kind] || !from || (!dir && !target)) return false;
-    const mesh = new Mesh(kind === "frag" ? fragGeometry : canGeometry, materials[kind]);
+    const mesh = new Mesh(...looks[kind]);
     mesh.position.copy(from);
     root.add(mesh);
     const vel = launchVelocity({ from, dir, target }, tune);

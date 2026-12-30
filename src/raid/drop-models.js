@@ -19,6 +19,7 @@ import { loadBuffer } from "../app/preload.js";
 import { underMapLight } from "../render/map-light.js";
 import { WEAPON_ICON_PATHS } from "../ui/weapon-icon-paths.js";
 import { ARSENAL } from "../weapons/arsenal.js";
+import { RING_AT, grenadeGeometry, ringGeometry } from "../weapons/grenade-model.js";
 import { itemDef, RARITY } from "./items.js";
 
 // ---------------------------------------------------------------- grades
@@ -124,6 +125,15 @@ class Kit {
     const order = geometry.index ? geometry.index.array : Array.from({ length: position.count }, (_, i) => i);
     for (const i of order) this.index.push(first + i);
     geometry.dispose();
+    return this;
+  }
+
+  // A part that comes painted, colour and surface ([roughness, metalness]) on its vertices.
+  made(geometry, x = 0, y = 0, z = 0, r) {
+    const { color, surface } = geometry.attributes, count = color.count;
+    this.add(geometry, INK.dark, x, y, z, r);
+    this.color.splice(-3 * count, 3 * count, ...color.array);
+    this.finish.splice(-4 * count, 4 * count, ...Array.from({ length: count }, (_, i) => [surface.getX(i), surface.getY(i), 0, 0]).flat());
     return this;
   }
 
@@ -571,7 +581,7 @@ const ammoHeavy = (kit) => ammoBox(kit, {
   loose: [[-0.036, 0.062, 1.15]], tip: INK.steel,
 });
 
-// the lever and the ring that both grenades have on top
+// the lever and the ring on top
 function fuze(kit, height, reach) {
   kit.turn(INK.steel, [[0.0125, height - 0.002], [0.0125, height + 0.008], [0.0095, height + 0.011], [0.0095, height + 0.02], [0, height + 0.02]], 0, 0, 0, { seg: 10 });
   kit.strap(INK.metal, [[-0.008, height + 0.021, 0], [0.01, height + 0.022, 0], [reach * 0.86, height + 0.01, 0], [reach + 0.003, height - 0.02, 0], [reach + 0.004, height - 0.062, 0]], 0.013, 0.0016, [0, 0, 1]);
@@ -592,19 +602,10 @@ function flashbang(kit) {
   });
 }
 
+// the one from the hand (weapons/grenade-model.js), on its side with the lever up and the ring let down
 function frag(kit) {
-  const iron = ink(0x4a5630, 0.55, 0.3), lime = ink(0xa8e63a, 0.5, 0.05, POLYMER);
-  kit.at(0, 0.036, 0, [0.4, -0.5, QUARTER * 0.94], () => {
-    kit.turn(INK.dark, [[0, -0.034], [0.018, -0.032], [0.0315, -0.016], [0.033, 0], [0.0315, 0.016], [0.018, 0.033], [0.0125, 0.036]], 0, 0, 0, { seg: 16 });
-    // cast squares, smaller towards the poles
-    for (const [row, radius, y, tilt] of [[0, 0.0205, -0.0255, -0.85], [1, 0.0318, -0.0095, -0.27], [2, 0.0318, 0.0095, 0.27], [3, 0.0205, 0.0255, 0.85]]) {
-      const middle = row === 1 || row === 2;
-      for (let i = 0; i < 8; i++) kit.at(0, 0, 0, [0, (i / 8) * Math.PI * 2, 0], () =>
-        kit.box(iron, 0.0075, middle ? 0.0155 : 0.0135, middle ? 0.0205 : 0.0125, radius, y, 0, { b: 0.0026, r: [0, 0, tilt] }));
-    }
-    kit.turn(lime, [[0.0128, 0.029], [0.0152, 0.03], [0.0152, 0.037], [0.0128, 0.038]], 0, 0, 0, { seg: 14 });
-    fuze(kit, 0.039, 0.034);
-  });
+  const [x, y, z] = RING_AT.frag;
+  kit.at(0, 0.036, 0, [2.5, -0.5, 0.1], () => kit.made(grenadeGeometry("frag")).made(ringGeometry(), x, y, z, [0.5, 0, 0]));
 }
 
 // ---------------------------------------------------------------- vests

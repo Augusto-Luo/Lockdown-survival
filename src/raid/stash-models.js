@@ -8,9 +8,10 @@
 // has been opened leaves it and has three meshes of its own: the frame with its lining, the part
 // that moves, and what lies inside. Everything is painted by a single material, colour and finish
 // both coming from the vertices.
-import { BufferAttribute, BufferGeometry, Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from "../vendor/three-r180.js";
+import { BufferAttribute, BufferGeometry, Color, Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from "../vendor/three-r180.js";
 import { panelOf } from "../world/loot-spots.js";
 import { underMapLight } from "../render/map-light.js";
+import { FRAG_PAINT } from "../weapons/grenade-model.js";
 
 // Linear colours and finishes [roughness, metalness] read off the export's own vertices: `skin` for
 // the part that opens, `trim` for the frame round it.
@@ -340,6 +341,7 @@ function buildToteFlap(b, { w, h, depth, colours }) {
 
 const TEAL = [0.035, 0.3, 0.27], CLOTH = [0.62, 0.62, 0.56], AMBER = [0.5, 0.16, 0.015], OLIVE = [0.085, 0.1, 0.05], BRASS = [0.6, 0.38, 0.1];
 const RED = [0.4, 0.03, 0.02], TAN = [0.32, 0.25, 0.15], WATER = [0.12, 0.28, 0.4], CIRCUIT = [0.015, 0.13, 0.06], COPPER = [0.5, 0.2, 0.08], CELL = [0.55, 0.62, 0.02];
+const [PINK, ROSE, WHITE] = [FRAG_PAINT.pink, FRAG_PAINT.deep, FRAG_PAINT.white].map((hex) => new Color(hex).toArray());
 
 // Each thing lies on z = 0 about its own centre, its long side along y: seen from above in a case,
 // and standing with its face out when it is put on a shelf. [half width, half height] is its room.
@@ -412,11 +414,19 @@ const THINGS = {
     b.bar("y", -0.02, 0.018, 0.007, 0.095, 0.103, INK, METAL, 8);
   }],
   frag: [0.034, 0.05, (b) => {
-    b.bar("y", 0, 0.032, 0.03, -0.022, 0.018, OLIVE, PAINTED, 10);
-    b.bar("y", 0, 0.032, 0.03, 0.018, 0.034, OLIVE, PAINTED, 10, 0.5);
-    b.bar("y", 0, 0.032, 0.02, -0.036, -0.022, OLIVE, PAINTED, 10, 1.5);
-    b.bar("y", 0, 0.032, 0.011, 0.034, 0.05, STEEL, METAL, 8);
-    b.box(0.006, -0.01, 0.028, 0.034, 0.05, 0.038, STEEL, METAL, 0.002);
+    // a smooth ball with a weld round it, a small fuze, and the lever over the top of both
+    const foot = -0.0135, r = 0.0325, at = (i) => -Math.PI / 2 + (i / 8) * Math.PI;
+    for (let i = 0; i < 8; i++) {
+      const [low, high] = [at(i), at(i + 1)], wide = r * Math.max(0.02, Math.cos(low));
+      b.bar("y", 0, r, wide, foot + r * Math.sin(low), foot + r * Math.sin(high), PINK, PAINTED, 14, (r * Math.max(0.02, Math.cos(high))) / wide);
+    }
+    b.bar("y", 0, r, r + 0.0006, foot - 0.001, foot + 0.001, ROSE, PAINTED, 14);
+    b.bar("y", 0, r, 0.0125, 0.0155, 0.022, WHITE, PAINTED, 10);
+    b.bar("y", 0, r, 0.0095, 0.022, 0.03, STEEL, METAL, 10);
+    b.box(-0.007, 0.029, r - 0.009, 0.007, 0.0425, r + 0.009, STEEL, METAL, 0.002);
+    b.box(-0.007, 0.041, r - 0.008, 0.007, 0.0435, r + 0.012, WHITE, PAINTED);
+    for (const [y, z, long, tilt] of [[0.032, r + 0.0185, 0.026, -0.62], [0.009, r + 0.0295, 0.026, -0.42], [-0.0135, r + 0.0345, 0.022, 0], [-0.031, r + 0.0312, 0.0155, 0.42]])
+      b.at(0, y, z, () => b.box(-0.007, -long / 2, -0.0008, 0.007, long / 2, 0.0008, WHITE, PAINTED), [tilt, 0, 0]);
   }],
   can2: [0.02, 0.085, (b) => {
     b.bar("y", 0, 0.02, 0.019, -0.085, 0.085, INK, [0.4, 0.7, 0], 10);
