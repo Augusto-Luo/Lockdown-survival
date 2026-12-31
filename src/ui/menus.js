@@ -171,7 +171,8 @@ function createMenus(context, e) {
         <i class="mx-reg tl"></i><i class="mx-reg tr"></i><i class="mx-reg bl"></i><i class="mx-reg br"></i>
         <header class="mx-debrief-head"><span class="mx-k" data-f="won-kicker">DEBRIEF // 对局报告 · 获胜</span>
           <h2 class="mx-hero cjk"><b data-f="won-title">已撤离</b></h2>
-          <p class="mx-line" data-f="won-line"></p></header>
+          <p class="mx-line" data-f="won-line"></p>
+          <div class="mx-riddles" data-f="won-riddles" hidden></div></header>
         <dl class="mx-stats">
           <div><dt>对局时间</dt><dd data-f="won-time">00:00</dd></div>
           <div><dt>击杀</dt><dd data-f="won-kills">0</dd></div>
@@ -590,13 +591,15 @@ ${CONTROLS_NOTES_HTML}      </div>
       // under the sting (a match called off is not a time-out).
       // spectate: this player is out and the match goes on: the defeat screen offers the free camera.
       // heldLabel, heldText: another fourth figure than the bounty count (3v3 对抗: the round score);
-      // a win may bring its own sting and code too.
-      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "", spectate = false, heldLabel = "", heldText = "", mode = "", kicker = "" }) {
+      // a win may bring its own sting and code too, and riddles: lines set apart from what happened.
+      setDebrief(won, { sting = "", title = "", line = "", time = 0, kills = 0, accuracy = null, held = 0, log = [], draw = false, code = "", spectate = false, heldLabel = "", heldText = "", mode = "", kicker = "", riddles = [] }) {
         const k = won ? "won" : "dead";
         c(k + "-title").closest(".m-screen").dataset.mode = mode; // "skirmish": the stamp is not the contract's
         if (won) {
           c("won-sting").textContent = sting || "已撤离";
           c("won-code").textContent = code || "EXTRACTED";
+          c("won-riddles").hidden = !riddles.length;
+          c("won-riddles").replaceChildren(...riddles.map((text) => Object.assign(document.createElement("p"), { textContent: text })));
         }
         c(k + "-held-k").textContent = heldLabel || (won ? "带出核心" : "经手核心");
         c(k + "-spectate").hidden = !spectate;

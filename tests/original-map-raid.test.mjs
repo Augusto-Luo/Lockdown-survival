@@ -129,7 +129,8 @@ test("every original raid point is safe and reachable from every spawn", async (
     });
     assert.equal(sites.elites.length, BOUNTY.elites.opening);
     assert.equal(new Set([...sites.elites, sites.late].map((site) => site.title)).size, BOUNTY.elites.titles.length);
-    assert.equal(sites.echoes.length, new Set(ECHO_SPOTS.map((spot) => spot.building)).size);
+    const buildings = new Set(ECHO_SPOTS.map((spot) => spot.building)).size; // and a second in the research station
+    assert.ok([buildings, buildings + 1].includes(sites.echoes.length));
     assert.equal(sites.lair.zone, BOUNTY.lairZone);
     const goals = [...sites.elites, ...sites.late.spots, ...sites.strays.spots, ...sites.gates, sites.lair, ...sites.extractions, ...sites.echoes];
     for (const team of sites.teams) {

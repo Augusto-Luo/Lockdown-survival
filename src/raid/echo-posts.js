@@ -213,7 +213,8 @@ export function createEchoPosts(parent) {
   };
 
   // eye: where the camera is. time: the match's, so that a glint falls at the same moment on every page.
-  function update(dt, { eye = null, time = 0 } = {}) {
+  // known: the posts as this squad knows them, in their order; one it has asked does not glint for it any more.
+  function update(dt, { eye = null, time = 0, known = null } = {}) {
     if (!stars) return;
     const { light } = stars.geometry.attributes;
     let lit = false, changed = false;
@@ -221,7 +222,7 @@ export function createEchoPosts(parent) {
       const away = eye ? Math.hypot(eye.x - post.edge[0], eye.y - post.edge[1], eye.z - post.edge[2]) : 0;
       post.picture.update(dt, away < PICTURE_SHOWN, beatOf, time);
       let level = 0;
-      if (post.whole && away < glint.range && !post.picture.showing) {
+      if (post.whole && away < glint.range && !post.picture.showing && !known?.[post.index]?.asked) {
         level = glintLevel(post.seed, time, glint) * Math.min(1, (glint.range - away) / (glint.range * 0.2)) * (0.6 + 0.4 * Math.min(1, away / 5));
       }
       changed = setStar(light, post.index * 2, level) || changed;

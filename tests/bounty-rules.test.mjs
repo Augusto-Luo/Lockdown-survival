@@ -73,29 +73,38 @@ test("teams fight each other and the garrison, never their own side", () => {
   assert.deepEqual(roster.mates("player").map((c) => c.id), ["mate", "scout"]);
 });
 
-test("one clock for everybody: every post that is woken adds the same to it, a squad's free one too, and at zero both squads lose", () => {
-  const { rules, run, of, wake, fell, take } = match();
-  const { startSeconds, addSeconds } = BOUNTY.clock;
-  assert.equal(rules.timeLeft(), startSeconds);
-  wake("player", 1);
-  wake("h1", 1);
-  assert.equal(rules.state.deadline, startSeconds + addSeconds * 2, "whoever did it, everyone has it");
+test("one clock for everybody: every Mini-Boss with a core that falls adds the same to it, the Boss a minute, nothing else anything, and at zero both squads lose", () => {
+  const { rules, run, of, wake, fell, take, give, deliver, bossDies } = match();
+  const { startSeconds, eliteSeconds, bossSeconds } = BOUNTY.clock, extra = () => rules.state.deadline - startSeconds;
+  assert.deepEqual([rules.timeLeft(), bossSeconds], [270, 60]);
   fell("elite-N1", "h1");
+  assert.equal(extra(), eliteSeconds, "whoever did it, everyone has it");
+  fell("elite-N1", "h1");
+  assert.equal(extra(), eliteSeconds, "once");
   take("player", "elite-N1");
-  assert.equal(rules.state.deadline, startSeconds + addSeconds * 2, "picking a core up buys nothing");
-  wake("player", 1);
-  assert.equal(rules.state.deadline, startSeconds + addSeconds * 3);
-  assert.deepEqual(of("clock:added").map((event) => [event.team, event.post, event.core, event.title, event.seconds, event.count]),
-    [["alpha", "echo-1", null, null, addSeconds, 1], ["hounds", "echo-1", null, null, addSeconds, 2], ["alpha", "echo-1", "core-elite-N1", "matin", addSeconds, 3]]);
+  wake("player", 1, 2);
+  wake("h1", 1);
+  give("player");
+  assert.equal(extra(), eliteSeconds, "a core picked up, a post woken and a core given are worth none");
+  fell("elite-W1", "player");
+  assert.deepEqual(of("clock:added").map((event) => [event.team, event.title, event.seconds, event.count]),
+    [["hounds", "matin", eliteSeconds, 1], ["alpha", "nightjar", eliteSeconds, 2]]);
+  deliver(1);
+  assert.equal(rules.bossBroken({ pos: P(100) }), true);
+  assert.equal(extra(), eliteSeconds * 3, "the Boss is only down the first time");
+  run(BOUNTY.boss.chargeSeconds + 0.2);
+  rules.bossKilled({ by: "player", pos: P(104, 3) });
+  assert.equal(extra(), eliteSeconds * 3 + bossSeconds);
+  assert.deepEqual([of("clock:added").at(-1).title, of("clock:added").at(-1).seconds], [null, bossSeconds]);
   run(rules.timeLeft() + 0.3, {}, 0.5);
   assert.deepEqual(rules.state.over, { winner: null, reason: "timeout" });
 });
 
 test("what the last hunts were worth is on the clock from the start", () => {
-  const { rules, wake } = match({}, new Set(), { bonus: BOUNTY.carryover.max });
+  const { rules, fell } = match({}, new Set(), { bonus: BOUNTY.carryover.max });
   assert.equal(rules.timeLeft(), BOUNTY.clock.startSeconds + BOUNTY.carryover.max);
-  wake("player", 1);
-  assert.equal(rules.state.deadline, BOUNTY.clock.startSeconds + BOUNTY.carryover.max + BOUNTY.clock.addSeconds);
+  fell("elite-N1", "player");
+  assert.equal(rules.state.deadline, BOUNTY.clock.startSeconds + BOUNTY.carryover.max + BOUNTY.clock.eliteSeconds);
 });
 
 test("a hunter carries as many time cores as it finds, drops them all when it goes down, and can put one down itself", () => {
@@ -144,51 +153,59 @@ test("whoever opens boxes by hand is offered no hold for a time core: it is aske
   assert.equal(rules.takeCore("mate", "core-elite-N1"), true, "dropped where it went down");
 });
 
-test("a squad has one chance at a post for nothing, whoever uses it; after that it takes a core, and each core is good for one", () => {
-  const { rules, move, run, hold, of, fell, take, wake } = match();
-  move("player", -40, 200);
+test("a squad has one chance at a post for nothing, whoever uses it; after that it takes a core, each core is good for one, and no post answers a squad twice", () => {
+  const { rules, move, run, hold, of, fell, take } = match(), { wakeSeconds } = BOUNTY.echo;
+  const at = (id, n) => move(id, -40 * n, 200);
+  at("player", 1);
   assert.equal(rules.prompt("player").kind, "echo");
   assert.equal(rules.prompt("player").label, PROMPT.use);
-  run(BOUNTY.echo.wakeSeconds - 0.3, { player: { interact: true } });
+  run(wakeSeconds - 0.3, { player: { interact: true } });
   run(0.1);
   assert.equal(rules.prompt("player").progress, 0, "letting go starts it over");
   assert.equal(rules.view("alpha").free, 1);
-  hold("player", BOUNTY.echo.wakeSeconds);
+  hold("player", wakeSeconds);
   run(0.1);
   assert.equal(rules.view("alpha").free, 0);
   assert.equal(rules.prompt("player"), null);
-  move("mate", -80, 200);
+  at("mate", 2);
   assert.deepEqual([rules.prompt("mate"), rules.canWake("mate")], [null, false], "it was the whole squad's");
-  assert.equal(rules.canWake("h1"), true, "the other squad has its own");
+  assert.equal(rules.canWake("h1", "echo-1"), true, "the other squad has its own, at the same post too");
   for (const site of ["elite-N1", "elite-W1"]) { fell(site, "h1"); take("player", site); }
   assert.equal(rules.canWake("mate"), false, "a core serves whoever has it on them");
   assert.deepEqual(rules.view("alpha").cores.map((core) => core.fresh), [true, true]);
-  move("player", -40, 200);
-  hold("player", BOUNTY.echo.wakeSeconds * 3);
-  assert.equal(of("echo:woken").length, 2, "the same post again; and the key has to come up before the next chance goes");
-  assert.equal(rules.prompt("player"), null);
+  at("player", 1);
+  assert.deepEqual([rules.canWake("player"), rules.canWake("player", "echo-1"), rules.prompt("player")], [true, false, null], "this one has told them already");
+  hold("player", wakeSeconds);
+  assert.equal(of("echo:woken").length, 1);
+  assert.deepEqual(rules.view("alpha").echoes.filter((post) => post.asked).map((post) => post.id), ["echo-1"]);
+  assert.ok(rules.view("hounds").echoes.every((post) => !post.asked));
   run(0.1);
-  hold("player", BOUNTY.echo.wakeSeconds);
+  at("player", 2);
+  hold("player", wakeSeconds);
+  at("player", 3);
+  hold("player", wakeSeconds * 2);
+  assert.equal(of("echo:woken").length, 2, "the key has to come up before the next chance goes");
   run(0.1);
-  assert.equal(of("echo:woken").length, 3);
+  hold("player", wakeSeconds);
+  run(0.1);
+  assert.deepEqual(of("echo:woken").map((event) => [event.post, event.core]), [["echo-1", null], ["echo-2", "core-elite-N1"], ["echo-3", "core-elite-W1"]]);
   assert.deepEqual([rules.canWake("player"), rules.coresOf("player").length], [false, 2], "it keeps them, and they are used up");
-  assert.deepEqual(of("clock:added").map((event) => event.core), [null, "core-elite-N1", "core-elite-W1"]);
   rules.leaveCore("player", "core-elite-N1");
   hold("player", BOUNTY.pickup.seconds);
   assert.equal(rules.canWake("player"), false, "putting it down and taking it up again changes nothing");
   rules.leaveCore("player", "core-elite-N1");
   move("player", 0);
-  move("h1", -40, 200);
+  at("h1", 3);
   hold("h1", BOUNTY.pickup.seconds);
-  hold("h1", BOUNTY.echo.wakeSeconds);
-  assert.equal(of("clock:added").at(-1).core, "core-elite-N1", "in the other squad's hands it is good for one more");
+  hold("h1", wakeSeconds);
+  assert.deepEqual([of("echo:woken").at(-1).team, of("echo:woken").at(-1).core], ["hounds", "core-elite-N1"], "in the other squad's hands it is good for one more");
   assert.equal(rules.view("hounds").free, 1, "and is used before what they have for nothing");
 });
 
 test("a post shows where a time core is that this squad has not got: Mini-Bosses first, then the ground and the other squad, never the Boss", () => {
   const { rules, roster, move, of, fell, take, wake } = match();
-  const free = () => { rules.state.intel.get("alpha").free = 1; };
-  const shown = () => { wake("player", 1); free(); return of("echo:woken").at(-1).target; };
+  const again = () => { rules.state.intel.get("alpha").free = 1; rules.state.echoes[0].asked.clear(); };
+  const shown = () => { wake("player", 1); again(); return of("echo:woken").at(-1).target; };
   assert.deepEqual(shown(), { kind: "elite", id: "elite-N1", title: "matin", pos: P(0, 100) });
   assert.equal(shown().id, "elite-W1", "one it has not been shown yet first");
   wake("h1", 1);
@@ -209,7 +226,6 @@ test("a post shows where a time core is that this squad has not got: Mini-Bosses
   rules.lethal("h1");
   take("player", "elite-N1");
   assert.equal(shown(), null, "it has them all: nothing to show");
-  assert.equal(of("clock:added").length, of("echo:woken").length, "but the time it is worth all the same");
 });
 
 test("the bunker takes time cores and nothing else, one by one, at any terminal and from either squad; the last one opens every door after a wait", () => {
@@ -242,29 +258,6 @@ test("the bunker takes time cores and nothing else, one by one, at any terminal 
   move("player", 50);
   assert.equal(rules.prompt("player"), null, "nothing left to do there");
   assert.deepEqual([rules.earned("alpha"), rules.earned("hounds")], [true, true], "what they gave away they have had");
-});
-
-test("a core given to the bunker is worth the time its squad has not had out of it yet", () => {
-  const { rules, of, fell, take, wake, give } = match();
-  const { startSeconds, addSeconds } = BOUNTY.clock;
-  fell("elite-N1", "player");
-  take("player", "elite-N1");
-  give("player");
-  assert.equal(rules.state.deadline, startSeconds + addSeconds, "never used");
-  assert.deepEqual([of("clock:added")[0].gate, of("clock:added")[0].post], ["UG01", undefined]);
-  fell("elite-W1", "player");
-  take("player", "elite-W1");
-  wake("player", 1);
-  give("player");
-  assert.equal(rules.state.deadline, startSeconds + addSeconds * 2, "used at a post: nothing more");
-  fell("elite-E2", "player");
-  take("player", "elite-E2");
-  wake("player", 1);
-  rules.lethal("player");
-  take("h1", "elite-E2");
-  give("h1");
-  assert.equal(rules.state.deadline, startSeconds + addSeconds * 4, "the other squad had not used it");
-  assert.equal(rules.view("alpha").free, 1);
 });
 
 test("how far a squad is: the cores the bunker has been given, whoever gave them, and the Boss's core once it was in its own hands", () => {

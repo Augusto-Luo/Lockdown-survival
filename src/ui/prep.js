@@ -15,7 +15,7 @@ import { KITS, HOUND_SUPPLIES, kitDef, kitReserve } from "../raid/kits.js";
 import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { ARSENAL } from "../weapons/arsenal.js";
 import { OPERATOR_STYLES } from "../enemies/operator-mesh.js";
-import { ROOM, canEditBot, canMoveTo, createRoom, humans, isAdmin, seatOf } from "../net/room.js";
+import { ROOM, canEditBot, canMoveTo, createRoom, humans, isAdmin, keepsGear, seatOf } from "../net/room.js";
 import { MODES, SKIRMISH, arenaDef, killsToWin } from "../match/skirmish-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
 import { decodeSquad, fetchSquad, squadProgress } from "./squad-preload.js";
@@ -29,6 +29,8 @@ import { CONTROLS_NOTES_HTML, KEYBOARD_CONTROLS_HTML } from "./menus.js";
 import { patch } from "./patch.js";
 import { uiCues, wireHover } from "./ui-cues.js";
 import { wirePressFx } from "./press-fx.js";
+import { createLobbyEcho } from "./lobby-echo.js";
+import { gearItems } from "../match/kept-gear.js";
 
 // Everything the rail can open. A strip's popover is headed in the strip's colour, the system's in paper.
 const LAYERS = [
@@ -44,6 +46,8 @@ const RUNNER_NOTES = {
   ghost: { code: "GHOST", role: "侦察", skill: "标记 48 米内的敌人 4 秒。" },
   quartermaster: { code: "QUARTERMASTER", role: "补给", skill: "向背包补充当前枪械适用的弹药，数量依枪型而定。" },
 };
+// What stands where a kit's name does while a player goes in with what they brought back.
+const KEPT = "上局装备";
 // Which body a bot seat shows.
 
 const STAT_MAX = { damage: 96, rpm: 1080, range: 80, mag: 32, handling: 0.4 };
@@ -126,9 +130,11 @@ export function createPrepUI(context, { session, menus }) {
   let dressedFor = null; // whose lobby that was: another login starts over
   let settled = false; // open, and the shutter over it is gone: a change of mode may play
   const idle = createLobbyIdle(root, {
-    idle: () => open && !covered && !panel && !shift.playing,
+    idle: () => open && !covered && !panel && !shift.playing && !echo.isOpen,
     glitch: () => stage.glitch(),
   });
+
+  const echo = createLobbyEcho(root, { closed: () => foot.querySelector(".lb-ready")?.focus({ preventScroll: true }) });
 
   let open = false;
   let covered = false; // the deployment sequence is over the lobby: no keys, no drawing
@@ -139,6 +145,8 @@ export function createPrepUI(context, { session, menus }) {
 
   const room = () => session.room;
   const me = () => room()?.players[session.me] || null;
+  // What this player carries into the next match, in words: a kit, or what they brought back.
+  const packName = (state, player, squad) => (keepsGear(state, player) ? KEPT : `${kitDef(player.kit, squad, isSkirmish(state)).name}包`);
   const ownSquad = (state) => state.squads.find((squad) => squad.id === seatOf(state, session.me)?.squad) || null;
 
   // ------------------------------------------------------------------ the portrait and its captions
@@ -186,11 +194,12 @@ export function createPrepUI(context, { session, menus }) {
           : '<em class="ai">AI</em>';
         const name = human ? escape(human.name) : BOUNTY.archetypes[seat.bot.archetype].name;
         const look = human ? CHARACTERS[human.character]?.name || "" : "AI 队员";
-        patch(plate, `<span class="lb-plate-tags">${tags}</span><b>${name}</b><small>${look} · ${kit.name}包</small><i class="lb-led">${ready ? "READY" : "STANDBY"}</i>`);
+        const kept = human && keepsGear(state, human);
+        patch(plate, `<span class="lb-plate-tags">${tags}</span><b>${name}</b><small>${look} · ${kept ? KEPT : `${kit.name}包`}</small><i class="lb-led">${ready ? "READY" : "STANDBY"}</i>`);
         slots.push({
           key, team, seat: index, color: colour, ready, me: mine, own,
           style: lookOf(human ? human.character : seat.bot.archetype),
-          weapon: kit.primary,
+          weapon: kept ? human.gear.guns[0] : kit.primary,
         });
       });
     });
@@ -259,7 +268,7 @@ export function createPrepUI(context, { session, menus }) {
         room: `${people.length}/${ROOM.maxHumans}`,
         operator: at ? `P${at.seat + 1}` : "—",
         teams: state.squads.map((squad) => squad.seats.filter((seat) => seat.player).length).join(":"),
-        kit: `K${KIT_IDS.indexOf(kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state)).id) + 1}`,
+        kit: keepsGear(state, player) ? "—" : `K${KIT_IDS.indexOf(kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state)).id) + 1}`,
         brief: isSkirmish(state) ? `×${SKIRMISH.ladder.length}` : "—",
       },
       mode: { id: mode.id, name: mode.name, short: isSkirmish(state) ? "对抗" : "赏金" },
@@ -294,8 +303,12 @@ export function createPrepUI(context, { session, menus }) {
       : launching ? "全员已准备 · 正在出击"
       : last ? (people.length === 1 ? `只有你一名真人 · 点下后 ${ROOM.countdownSeconds} 秒出击，Esc 可取消` : `其他真人都已准备 · 你点下后 ${ROOM.countdownSeconds} 秒出击`)
         : `真人 <b class="ax-led">${readyCount}/${people.length}</b> 已准备 · 全员准备后 ${ROOM.countdownSeconds} 秒出击`;
+    const kept = keepsGear(state, player) ? player.gear : null;
+    const guns = isSkirmish(state) ? `武器随等级发放 · 起手 ${itemDef(SKIRMISH.ladder[0]).name}`
+      : kept ? kept.guns.filter(Boolean).map((id) => itemDef(id).name).join(" + ")
+        : kit.secondary ? "杠杆步枪 + 左轮 · 共享重型弹" : itemDef(kit.primary).name;
     patch(foot, `
-      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${kit.name}包</b><em>${own ? `${own.name}阵营 · ${isSkirmish(state) ? `武器随等级发放 · 起手 ${itemDef(SKIRMISH.ladder[0]).name}` : kit.secondary ? "杠杆步枪 + 左轮 · 共享重型弹" : itemDef(kit.primary).name}` : ""}</em></div>
+      <div class="lb-loadout"><span>本局配置<i class="lb-data" data-state="${dataState()}">${dataText()}</i></span><b>${character.name} · ${packName(state, player, own?.id)}</b><em>${own ? `${own.name}阵营 · ${guns}` : ""}</em></div>
       <p class="lb-status${notice ? " warn" : ""}" role="status">${notice ? escape(notice) : status}</p>
       <button class="ax-btn ax-primary lb-ready${player.ready && !launching ? " is-ready" : ""}" data-act="ready" aria-pressed="${player.ready}"${launching ? " disabled" : ""}>
         <b>${label}</b><span>${sub}</span>
@@ -386,7 +399,28 @@ export function createPrepUI(context, { session, menus }) {
         <p class="lb-note">${kit.description}双枪已装满，背包备弹由两枪共用。</p>`)}`;
   }
 
+  // What this player came out of the last hunt with goes into the next one as it is: nothing to pick here.
+  function gearPanel({ guns, armor: vest, items }) {
+    const bag = gearItems({ items }), armor = vest && itemDef(vest[0]), load = carriedLoad({ carry: guns, armor: vest?.[0], bag }), effects = weightEffects(load.load);
+    return `
+      <p class="lb-locked">上一局的装备还在身上，换不了装备包。</p>
+      <div class="lb-dual kept">
+        ${guns.filter(Boolean).map((id, i) => {
+          const gun = ARSENAL.find((item) => item.id === id), def = itemDef(id);
+          return `<div style="--tier:${RARITY[def.rarity].color}"><span>0${i + 1} / ${TIER_NAMES[def.tier]}</span>${itemIcon(id)}
+            <b>${def.name}</b><small>${gun.magSize} 发 · ${gun.rpm} RPM</small></div>`;
+        }).join("")}
+      </div>
+      ${section("护甲与负重", "ARMOR · LOAD", `
+        <dl class="lb-dl">
+          <div><dt>护甲</dt><dd>${armor ? `${itemIcon(vest[0])}${armor.name} · 减伤 ${Math.round(armor.reduction * 100)}% · 耐久 ${vest[1]} / ${armor.durability}` : "无"}</dd></div>
+          <div><dt>负重</dt><dd class="lb-load level-${effects.level}"><b class="ax-led">${load.load.toFixed(1)}</b> kg · ${effects.name}${effects.over > 0 ? ` · 移速 −${((1 - effects.speed) * 100).toFixed(1)}%` : ""}</dd></div>
+        </dl>`)}
+      ${section("背包", `${bag.length} 格`, bag.length ? `<div class="lb-chips">${bag.map((entry) => `<span>${itemIcon(entry.id)}${itemDef(entry.id).name} ×${entry.qty}</span>`).join("")}</div>` : '<p class="lb-note">背包是空的。</p>')}`;
+  }
+
   function kitPanel(player, state) {
+    if (keepsGear(state, player)) return gearPanel(player.gear);
     const kit = kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state));
     if (kit.secondary) return houndPanel(kit);
     const ladder = isSkirmish(state); // 3v3 对抗: the squad's rung says which gun, the kit only what else
@@ -439,7 +473,7 @@ export function createPrepUI(context, { session, menus }) {
       return `<div class="lb-seat human${mine ? " me" : ""}${human.ready ? " ready" : ""}">
         <i class="lb-dot" title="${human.ready ? "已准备" : "未准备"}"></i>
         <div class="lb-seat-id"><b>${escape(human.name)}${tags.map((tag) => `<em${tag === "管理员" ? ' class="admin"' : ""}>${tag}</em>`).join("")}</b>
-          <small>${CHARACTERS[human.character]?.name || ""} · ${kitDef(human.kit, squad.id, isSkirmish(state)).name}包 · ${human.ready ? "已准备" : "未准备"}</small></div>
+          <small>${CHARACTERS[human.character]?.name || ""} · ${packName(state, human, squad.id)} · ${human.ready ? "已准备" : "未准备"}</small></div>
         ${admin && !mine ? `<button class="ax-btn ax-quiet" data-place="${human.id}" title="把 ${escape(human.name)} 调到别的座位">调度</button>` : ""}
         ${mine || !mayMove ? "" : `<button class="ax-btn ax-quiet" data-move="${target}" title="和 ${escape(human.name)} 互换座位">换位</button>`}
       </div>`;
@@ -501,7 +535,7 @@ export function createPrepUI(context, { session, menus }) {
       <div class="lb-id" style="--squad:${own ? colourOf(state, own) : "var(--ax-paper)"}"><span>CALLSIGN // 代号</span><b>${escape(player.name)}</b><em class="${player.role}">${player.role === "admin" ? "管理员" : "玩家"}</em></div>
       <dl class="lb-dl">
         <div><dt>阵营</dt><dd>${own ? `${own.name} · ${own.callsign} · ${at.seat + 1} 号位` : "—"}</dd></div>
-        <div><dt>配置</dt><dd>${(CHARACTERS[player.character] || CHARACTERS.warden).name} · ${kitDef(player.kit, ownSquad(state)?.id, isSkirmish(state)).name}包</dd></div>
+        <div><dt>配置</dt><dd>${(CHARACTERS[player.character] || CHARACTERS.warden).name} · ${packName(state, player, own?.id)}</dd></div>
         <div><dt>本次战绩</dt><dd>${record.wins} 胜 / ${record.matches} 场 · 击杀 ${record.kills || 0}</dd></div>
       </dl>
       <p class="lb-note">不存档：代号、配置和战绩只在这次打开页面时有效。代号在进入时确定，要换代号就退出登录再进。</p>
@@ -617,7 +651,11 @@ export function createPrepUI(context, { session, menus }) {
     renderFoot(state, player);
     renderLayer(state, player);
     renderMode(state);
+    if (settled && !covered) echo.tell(session.me, lastLeft(player));
   }
+  // The last hunt this player's squad left early: this page saw it happen, or the room says so (it does
+  // once that match is over for everybody, and also to somebody who did not make it out).
+  const lastLeft = (player) => [session.out, player.out].filter(Boolean).sort((a, b) => b.match - a.match)[0] || null;
 
   // Count a seat once its body and showcase weapon are mounted.
   let data = 0, weaponFailed = false;
@@ -673,6 +711,7 @@ export function createPrepUI(context, { session, menus }) {
     if (!button || !root.contains(button) || button.disabled) return;
     cues.cue("click"); // what comes of it may say more
     const state = room(), player = me();
+    if (button.dataset.echo !== undefined) return echo.close();
     if (!state || !player) return;
     const { nav, kit, runner, move, place, botType, botKit, kick, seat, act: what, mode, arena, kills } = button.dataset;
     const seatAt = (value) => {
@@ -723,6 +762,14 @@ export function createPrepUI(context, { session, menus }) {
   window.addEventListener("keydown", (event) => {
     if (!open || root.hidden || covered) return;
     if (event.target instanceof Element && !root.contains(event.target) && event.target.closest("input, textarea, select")) return;
+    if (echo.isOpen) {
+      if (event.code === "Tab") event.preventDefault(); // it has one button, and the lobby waits
+      if (event.code !== "Escape") return;
+      event.stopPropagation();
+      event.preventDefault();
+      cues.cue("click");
+      return echo.close();
+    }
     if (event.code === "Escape") {
       event.stopPropagation();
       event.preventDefault();
@@ -825,6 +872,7 @@ export function createPrepUI(context, { session, menus }) {
       const was = covered;
       covered = Boolean(on) && open;
       if (!open) return;
+      if (on) echo.close();
       if (on) stage.stop();
       else {
         if (was) cues.cue("unready"); // called off, by whoever: Esc on the countdown says nothing itself
@@ -836,6 +884,7 @@ export function createPrepUI(context, { session, menus }) {
     hide() {
       open = false;
       covered = false;
+      echo.close();
       root.hidden = true;
       context.renderHold = false;
       clearTimeout(settling);

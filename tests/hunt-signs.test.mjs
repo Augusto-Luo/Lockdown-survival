@@ -60,12 +60,12 @@ test("what is meant for one squad is not played for the other, not even on the p
   signs.update(5);
   assert.deepEqual(heard, ["hunt_facet", "hunt_facet", "hunt_facet"]);
   heard.length = 0;
-  signs.event("clock:added", { team: "hounds", post: "p", pos: at, title: "matin" });
-  signs.event("echo:woken", { team: "hounds", post: "p", pos: at, target: { kind: "elite", id: "elite-1", title: "tide", pos: at } });
-  assert.deepEqual(heard, ["hunt_bell", ["wake", "p"], ["show", "p", "elite-1"]], "whoever stands by the post sees it");
+  signs.event("echo:woken", { team: "hounds", post: "p", pos: at, core: "core-elite-2", title: "matin", target: { kind: "elite", id: "elite-1", title: "tide", pos: at } });
+  assert.deepEqual(heard, [["wake", "p"], ["show", "p", "elite-1"]], "whoever stands by the post sees it");
   heard.length = 0;
-  signs.event("clock:added", { team: "hounds", gate: "UG01", pos: at, title: "matin" });
-  assert.deepEqual(heard, ["hunt_bell"], "time made at the bunker wakes no post");
+  signs.event("clock:added", { team: "hounds", pos: at, title: "matin" });
+  assert.equal(heard[0], "hunt_bell");
+  assert.ok(!heard.some(([what]) => what === "wake"), "time wakes no post");
 });
 
 test("a time core given to the bunker clacks at the gate nearest to whoever listens, higher with every one", () => {
@@ -107,7 +107,7 @@ test("a hunt's own screens say one thing: find out", () => {
   const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
   // words that would explain a rule; comments are for whoever works on this
   const rule = /时核|注入|回声桩|余响|菱形|信标|闸门开启|密钥|加时|解锁|特性芯片|据点|流局|平局/;
-  for (const file of ["raid/raid.js", "ui/bounty-hud.js", "raid/hunt-signs.js", "raid/bounty-props.js", "ui/menus.js", "raid/front.js"]) {
+  for (const file of ["raid/raid.js", "ui/bounty-hud.js", "raid/hunt-signs.js", "raid/bounty-props.js", "ui/menus.js", "raid/front.js", "match/whispers.js", "ui/lobby-echo.js"]) {
     const code = read(file).split("\n").map((line) => line.replace(/(^|\s)\/\/.*$/, "")).filter((line) => !/skirmish|arena/.test(line));
     for (const line of code) assert.ok(!rule.test(line), `${file}: ${line.trim()}`);
   }

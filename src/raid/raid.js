@@ -29,7 +29,8 @@ import { createHuntSigns } from "./hunt-signs.js";
 import { createTorches } from "./torches.js";
 import { BOUNTY, titleDef } from "../match/bounty-config.js";
 import { matchConfig, distinctNames, squadmates, rescueLine, deathLine, leaveReport, taskLine, LEAVE_LINE } from "../match/squad-view.js";
-import { creditAfter } from "../match/carryover.js";
+import { packGear } from "../match/kept-gear.js";
+import { riddlesFor } from "../match/whispers.js";
 import { createRoster } from "../match/teams.js";
 import { PROMPT, createBountyRules } from "../match/bounty-rules.js";
 import { chooseMatchSites, clearDisc } from "../match/sites.js";
@@ -309,15 +310,26 @@ function createRaidFlow(context, front) {
     for (const stash of field.stashes) stash.risk = zoneRisk(stash.pos);
   }
 
-  // On the compass and in the world there are only the squadmates, and somebody else's frag about to
-  // go off. What there is to hunt is found by ear and eye. Rebuilt only when that set changes.
+  // The echo posts near enough to be marked on the HUD, and which of them have nothing left to tell this
+  // squad. One that is marked stays so until it is a little further off again.
+  function nearPosts() {
+    const { marked, unmarked } = BOUNTY.echo, posts = raid.arena ? [] : raid.rules.view(OWN).echoes;
+    raid.posts = posts.filter(({ id, pos }) =>
+      Math.hypot(pos.x - player.pos.x, pos.y - player.pos.y, pos.z - player.pos.z) <= (raid.posts?.some((post) => post.id === id) ? unmarked : marked));
+    return raid.posts;
+  }
+
+  // On the compass and in the world there are only the squadmates, somebody else's frag about to go off,
+  // and the echo posts close by. What there is to hunt is found by ear and eye. Rebuilt only when that
+  // set changes.
   function refreshMarkers(force = false) {
     const rules = raid.rules;
     if (!rules) return;
     const mates = squad().map((mate) => ({ ...mate, status: rules.statusOf(mate.id) }));
     const frags = throwables.grenades.filter((grenade) => grenade.kind === "frag" && grenade.by !== PLAYER &&
       raid.roster.hostile(grenade.by, PLAYER) && grenade.pos.distanceToSquared(player.pos) < FRAG_WARN ** 2);
-    const key = [frags.map((grenade) => grenade.id).join(","), mates.map((mate) => mate.status).join(",")].join("|");
+    const posts = nearPosts();
+    const key = [frags.map((grenade) => grenade.id).join(","), mates.map((mate) => mate.status).join(","), posts.map((post) => post.id + post.asked).join(",")].join("|");
     if (!force && key === raid.markerKey) return;
     raid.markerKey = key;
     const markers = [];
@@ -325,6 +337,11 @@ function createRaidFlow(context, front) {
     for (const mate of mates) if (!OUT.has(mate.status)) markers.push({
       id: `mate-${mate.id}`, kind: mate.status === "downed" ? "mate down" : "mate", short: mate.status === "downed" ? `${mate.name}倒地` : mate.name, label: mate.name, pos: mate.body.pos,
     });
+    // a sign without a name, on the thing itself (the HUD draws a marker 1.9 m over what it is given)
+    for (const { id, pos, asked } of posts) {
+      const { x, y, z } = props.marks.get(`echo:${id}`)?.mark || above(pos, 1.2);
+      markers.push({ id: `post-${id}`, kind: asked ? "post spent" : "post", short: "", label: "", pos: { x, y: y - 1.9, z } });
+    }
     hud.setMarkers(markers);
   }
 
@@ -765,13 +782,15 @@ function createRaidFlow(context, front) {
     raid.deploying = true;
     inventory.setLoadout(setup.local);
     const kit = kitDef(inventory.state.loadout.kit, setup.own, isSkirmish(setup.settings));
+    const gear = isSkirmish(setup.settings) ? null : setup.local.gear || null; // out of the last hunt, instead of a kit
     prep.isOpen && prep.hide();
     menus.show("none");
     try {
       if (equipmentMove) await equipmentMove;
       // 3v3 对抗 hands everybody the first gun of the ladder, whatever the kit issues.
       const ladder = isSkirmish(setup.settings) ? SKIRMISH.ladder : null;
-      await context.weapon.setPrimary(ladder ? ladder[0] : kit.primary, kit.secondary ?? null);
+      const [first, second = null] = ladder ? [ladder[0], kit.secondary] : gear ? gear.guns : [kit.primary, kit.secondary];
+      await context.weapon.setPrimary(first, second);
       if (ladder) context.weapon.preload(ladder).catch((error) => console.warn("无法预载升级武器", error));
     } catch (error) {
       if (session.client !== client) return null;
@@ -799,7 +818,7 @@ function createRaidFlow(context, front) {
     clearLoot();
     context.combat.reset();
     context.weapon.reset();
-    const loadout = inventory.startMatch(kit);
+    const loadout = inventory.startMatch(kit, gear);
     if (isSkirmish(setup.settings)) inventory.ammo.issue(SKIRMISH.ladder[0], ladderReserve(SKIRMISH.ladder[0]));
     const character = characterDef(loadout.character);
     raid.character = character;
@@ -807,7 +826,7 @@ function createRaidFlow(context, front) {
     context.weapon.setArmKit(arms);
     throwArm.setArmKit(arms);
     useArm.setArmKit(arms);
-    Object.assign(raid, { time: 0, skillCd: 0, search: null, downed: false, held: 0, log: [], markerKey: "", fate: null, scene: null, screen: "dead", told: false, protectUntil: BOUNTY.protectSeconds, lift: null, partedAt: -Infinity, lastFoe: null, load: null, motion: null });
+    Object.assign(raid, { time: 0, skillCd: 0, search: null, downed: false, held: 0, log: [], markerKey: "", fate: null, scene: null, screen: "dead", told: false, protectUntil: BOUNTY.protectSeconds, lift: null, partedAt: -Infinity, lastFoe: null, load: null, motion: null, posts: null, riddles: null });
     throwAction.cancel();
     throwArm.reset();
     useArm.reset();
@@ -830,13 +849,13 @@ function createRaidFlow(context, front) {
     player.reset(raid.spawnPoint);
     player.maxHealth = 100 + (character.maxHealthBonus || 0);
     player.heal(player.maxHealth);
-    equipVest(armor, loadout.armor);
+    equipVest(armor, loadout.armor, loadout.durability);
     player.damage = hurtPlayer;
     player.invulnerable = true;
     if (!raid.arena) placeContainers(); // 3v3 对抗 is kits only: nothing to search
     overlay.bag(inventory.backpack.items, (id) => itemDef(id)?.name || id);
     overlay.setVisible(true);
-    overlay.toast(`${kit.name}包就绪`);
+    overlay.toast(gear ? "上局装备就绪" : `${kit.name}包就绪`);
     hud.reset();
     bountyHud.reset();
     refreshMarkers(true);
@@ -1072,6 +1091,14 @@ function createRaidFlow(context, front) {
     session.send({ type: "endMatch", ...(results && { results }) });
   }
 
+  // Out of a hunt by a beacon, and not done: what this player has on them is theirs in the next one. It
+  // is on its way to the room before the results that say so (src/net/room.js).
+  function keepGear() {
+    const { match } = raid.setup || {};
+    session.send({ type: "keep", match, gear: packGear({ slots: context.weapon.slots, armor, items: inventory.backpack.items }) });
+    session.out = { match, cores: raid.rules.outcome(OWN).cores }; // for the lobby, ahead of the room's word
+  }
+
   // The one way a match ends on screen. report: { sting, title, line, partial? (out, but not done) }.
   // quit: this player walked out of a networked match that goes on (the host's AI takes the seat).
   function conclude(won, report, { quit = false } = {}) {
@@ -1080,6 +1107,8 @@ function createRaidFlow(context, front) {
     raid.respawning = false;
     const kills = context.combat.stats.kills;
     const stats = context.combat.stats;
+    const left = raid.rules.statusOf(PLAYER) === "gone";
+    if (left && report.partial && !raid.arena) keepGear();
     inventory.endMatch({ won: won && !report.partial, kills });
     endMatch();
     hud.clearRadio();
@@ -1087,7 +1116,6 @@ function createRaidFlow(context, front) {
     // This player is out of it and the others are still at it: the match runs on behind the debrief
     // (background()) for as long as this page stays on it, and the debrief offers the free camera.
     // A squad that got out of a match of one's own has nobody left to wait for.
-    const left = raid.rules.statusOf(PLAYER) === "gone";
     const goesOn = !quit && !raid.rules.state.over && (left ? Boolean(raid.net) : !won && !player.alive);
     raid.screen = won ? "won" : "dead";
     raid.told = left;
@@ -1260,6 +1288,17 @@ function createRaidFlow(context, front) {
     else if (raid.afterlife) followSquad();
   }
 
+  // How far this squad has come in the hunt, for the riddles it leaves with (src/match/whispers.js).
+  function knowledge(cores) {
+    const { gate, boss, echoes, cores: all, blackout } = raid.rules.state;
+    return {
+      cores, open: gate.state !== "sealed", posts: echoes.filter((post) => post.asked.has(OWN)).length,
+      dark: blackout && boss.alive, fallen: !boss.alive, rival: all.some((core) => core.state === "carried" && core.team !== OWN),
+    };
+  }
+  // Two of a squad are left with different ones.
+  const mySeat = () => Math.max(0, raid.setup?.teams?.find((team) => team.id === OWN)?.members.findIndex((member) => member.local) ?? 0);
+
   // What the rules decided, in the player's terms.
   const CALLED_OFF = "MATCH CALLED OFF // NO RESULT";
   function verdict(over) {
@@ -1271,7 +1310,8 @@ function createRaidFlow(context, front) {
     const mine = raid.rules.outcome(OWN), there = mine.who.includes(PLAYER);
     if (mine.result !== "lost" && (there || mine.through || over)) {
       if (mine.result === "full") return [true, { sting: "已撤离", title: "已撤离", line: `真相已揭示：${teamName(OWN)}带着核心离开封锁区。` }];
-      return [true, leaveReport({ name: teamName(OWN), cores: mine.cores, seconds: creditAfter(raid.setup?.local?.credit, mine), there })];
+      raid.riddles ||= riddlesFor(knowledge(mine.cores), (raid.setup?.match || 0) + mySeat());
+      return [true, leaveReport({ name: teamName(OWN), cores: mine.cores, riddles: raid.riddles, there })];
     }
     if (!over) return [false, raid.fate || { sting: "你已阵亡", title: "阵亡", line: "" }];
     if (over.reason === "extract") return [false, { sting: "核心被带走", title: `${teamName(over.winner)}撤离`, line: raid.fate?.line || `${teamName(over.winner)}带着核心离开封锁区。` }];
@@ -1369,7 +1409,7 @@ function createRaidFlow(context, front) {
     const { state } = raid.rules, list = [];
     const when = {
       gate: () => state.gate.state === "sealed" && Boolean(raid.rules.coreOf(PLAYER)),
-      echo: () => raid.rules.canWake(PLAYER),
+      echo: (id) => raid.rules.canWake(PLAYER, id),
       // any beacon that stands free, once this squad has earned its way out: also one it was not told of
       beacon: (id) => Boolean(raid.view?.extraction) && !raid.view.beacon && ![...state.beacons.values()].some((beacon) => beacon.point === id),
     };
@@ -1775,6 +1815,7 @@ function createRaidFlow(context, front) {
       map: {
         mates: mates.filter((mate) => !OUT.has(mate.state)).map((mate) => ({ pos: mate.pos, state: mate.state })),
         // our own, or the one we have running, wherever we found that
+        posts: raid.posts || [],
         exit: view.extraction ? { pos: (view.beacon || view.extraction).pos, progress: view.beacon ? 1 - view.beacon.left / view.beacon.seconds : null } : null,
       },
     };

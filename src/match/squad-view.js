@@ -53,13 +53,13 @@ export const taskLine = ({ done, of }) => `揭示真相（${done}/${of}）`;
 export const LEAVE_LINE = "撤离";
 
 // The end screen of a squad that got out without the Boss's core: alive, and not done. cores: what it
-// carried out; seconds: what the next match opens with on top (src/match/carryover.js); there: whether
-// this player was with them.
-export function leaveReport({ name, cores = 0, seconds = 0, there = true }) {
+// carried out; riddles: what it is left to think about (whispers.js), the rest of it is for the next hunt
+// to show; there: whether this player was with them.
+export function leaveReport({ name, cores = 0, riddles = [], there = true }) {
   return {
     partial: true, mode: "partial", sting: "撤离成功", code: "OUT ALIVE // CASE OPEN", title: there ? "撤离成功" : "小队已撤离",
     kicker: "DEBRIEF // 对局报告 · 真相未揭示",
-    line: `真相未揭示：${name}没有带出首领核心。${seconds > 0 ? `下一局开局时间 +${seconds} 秒。` : ""}`,
+    line: `真相未揭示：${name}没有带出首领核心。`, riddles,
     heldLabel: "带出时核", heldText: `${cores} 枚`,
   };
 }

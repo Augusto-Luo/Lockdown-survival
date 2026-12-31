@@ -178,6 +178,25 @@ export function createBountyHud(context) {
       g.stroke();
       g.restore();
     }
+    // a hunt: the echo posts close by, a ring with a dot in it; only the ring once we have asked it
+    for (const post of view.posts || []) {
+      const x = px(post.pos.x), y = pz(post.pos.z);
+      for (const [colour, width] of [[INK, 3.4], [BONE, 1.5]]) {
+        g.globalAlpha = post.asked && colour === BONE ? 0.5 : 1;
+        g.beginPath();
+        g.arc(x, y, 4.4 * unit, 0, Math.PI * 2);
+        g.strokeStyle = colour;
+        g.lineWidth = width * unit;
+        g.stroke();
+      }
+      if (!post.asked) {
+        g.beginPath();
+        g.arc(x, y, 1.7 * unit, 0, Math.PI * 2);
+        g.fillStyle = BONE;
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
     // a hunt: our way out, once we know of it; with its beacon running the ring round it fills
     if (view.exit) {
       const x = px(view.exit.pos.x), y = pz(view.exit.pos.z), r = 6 * unit, live = view.exit.progress != null;
@@ -283,7 +302,7 @@ export function createBountyHud(context) {
     //          redeploy: { left, total, gun, line } | null   (3v3 对抗: dead, seconds until put back, the gun the squad is on),
     //          score: { kicker, teams: [{ name, wins, own, of?, progress?, gun? }, …two] } | null   (3v3 对抗: the rung each
     //                   squad is on; with `of` a bar per squad, `of` rungs long, filled to `progress`, named by `gun`),
-    //          map: { mates: [{ pos, state }], ring?, exit?: { pos, progress: 0..1 | null (not running) } | null } }
+    //          map: { mates: [{ pos, state }], posts?: [{ pos, asked }], ring?, exit?: { pos, progress: 0..1 | null (not running) } | null } }
     update(dt, state) {
       pulse = (pulse + dt) % 6;
       const pos = context.player.pos;

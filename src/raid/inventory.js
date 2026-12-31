@@ -7,6 +7,7 @@ import { KITS, kitDef } from "./kits.js";
 import { CHARACTERS } from "./characters.js";
 import { createAmmoStore } from "./ammunition.js";
 import { addItem, cloneItems, roomFor } from "./item-stacks.js";
+import { gearItems } from "../match/kept-gear.js";
 
 const BACKPACK_SLOTS = 12;
 
@@ -38,13 +39,16 @@ export function createInventory() {
       if (kit != null) choose("kit", kit, kitDef(kit).id === kit);
       return state.loadout;
     },
-    // What the player walks in with: the kit's weapon and armour worn, its supplies in the pack.
-    startMatch(kit = kitDef(state.loadout.kit)) {
+    // What the player walks in with: the kit's weapon and armour worn, its supplies in the pack. Or, with
+    // `gear` (src/match/kept-gear.js), what they got out of the last hunt with, as worn as it was.
+    startMatch(kit = kitDef(state.loadout.kit), gear = null) {
       inMatch = true;
-      backpack.items = cloneItems(kit.supplies);
+      const supplies = gear ? gearItems(gear) : kit.supplies, [primary, secondary] = gear ? gear.guns : [kit.primary, kit.secondary];
+      const [armor, durability = null] = gear ? gear.armor || [null] : [kit.armor];
+      backpack.items = cloneItems(supplies);
       state.record.matches++;
       return {
-        kit: kit.id, primary: kit.primary, ...(kit.secondary && { secondary: kit.secondary }), armor: kit.armor, supplies: cloneItems(kit.supplies),
+        kit: kit.id, primary, ...(secondary && { secondary }), armor, ...(durability != null && { durability }), supplies: cloneItems(supplies),
         character: state.loadout.character,
       };
     },

@@ -364,7 +364,7 @@ export function createBountyProps(scene) {
       const core = (state.cores || []).find((entry) => entry.id === state.given?.[index]);
       light.color.setHex(core ? titleDef(core.title)?.colour ?? BONE : UNLIT);
     });
-    posts.update(dt, { eye, time: state.time ?? clock });
+    posts.update(dt, { eye, time: state.time ?? clock, known: view?.echoes });
 
     ascents.update(dt, eye);
     for (const beacon of beacons) {

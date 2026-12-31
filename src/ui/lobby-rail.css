@@ -460,3 +460,36 @@ ax-tear:nth-child(3n) { background: var(--ax-paper); }
   .lb-mode { gap: 5px; }
 }
 @media (prefers-reduced-motion: reduce) { .lb-ink::before { transition: none; } }
+
+/* ---------- back from a hunt left early (src/ui/lobby-echo.js) ---------- */
+.lb-echo { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--ax-ground) 72%, transparent); animation: lb-echo-in 0.3s linear backwards; }
+.lb-echo[hidden] { display: none; }
+.lb-echo section {
+  position: relative;
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: center;
+  gap: 36px;
+  width: min(660px, 100%);
+  padding: 38px 40px 34px 36px;
+  background: var(--ax-panel);
+  box-shadow: inset 0 0 0 1px var(--ax-line-2), var(--ax-shadow-float);
+}
+.lb-echo svg { width: 168px; height: 168px; overflow: visible; }
+.lb-echo .tick { stroke: var(--ax-line-2); stroke-width: 1; }
+.lb-echo .tick.hour { stroke: var(--ax-soft); stroke-width: 2; }
+.lb-echo .hand { stroke: var(--ax-paper); stroke-width: 4; transform-origin: 60px 60px; }
+.lb-echo .hand.long { stroke: var(--ax-accent); stroke-width: 2; }
+.lb-echo circle { fill: var(--ax-paper); }
+.lb-echo .hand.short { transform: rotate(-64deg); }
+.lb-echo .hand.long { transform: rotate(-48deg); }
+.lb-echo[data-back="1"] .hand.short { animation: lb-echo-short 2.6s 0.35s cubic-bezier(0.5, 0, 0.1, 1) backwards; }
+.lb-echo[data-back="1"] .hand.long { animation: lb-echo-long 2.6s 0.35s cubic-bezier(0.5, 0, 0.1, 1) backwards; }
+.lb-echo h2 { margin: 0 0 14px; font: 900 32px/1.2 var(--ax-cjk); letter-spacing: 0.06em; color: var(--ax-text); }
+.lb-echo p { margin: 0 0 26px; font: 400 16px/1.9 var(--ax-cjk); letter-spacing: 0.04em; white-space: pre-line; color: var(--ax-soft); }
+.lb-echo .ax-btn { min-width: 132px; min-height: 42px; }
+@keyframes lb-echo-in { from { opacity: 0; } }
+@keyframes lb-echo-short { from { transform: rotate(-4deg); } }
+@keyframes lb-echo-long { from { transform: rotate(672deg); } }
+@media (max-width: 720px) { .lb-echo section { grid-template-columns: 1fr; justify-items: start; gap: 22px; } .lb-echo svg { width: 108px; height: 108px; } }
+@media (prefers-reduced-motion: reduce) { .lb-echo, .lb-echo .hand { animation: none !important; } }

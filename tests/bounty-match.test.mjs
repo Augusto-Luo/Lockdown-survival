@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { BOUNTY } from "../src/match/bounty-config.js";
 import { campus, campusSetup, simulate, startMatch } from "./bounty-arena.mjs";
 
-// The hunt from insertion to the end, played by bots over eight seeded raids: posts are woken, time
-// cores go to the bunker, it opens, the Boss dies twice, somebody gets out, and nothing outlasts the clock.
-// Rates, since any one raid may end in a double wipe (over 48 seeds: 22 bunkers opened, 11 extractions,
-// 22 double wipes, 3 out of time, 12 in which somebody left without the Boss's core; tests/bounty-pace.mjs
+// The hunt from insertion to the end, played by bots over eight seeded raids: Mini-Bosses fall and put
+// time on the clock, their cores go to the bunker, it opens, the Boss dies twice, somebody gets out, and
+// nothing outlasts the clock.
+// Rates, since any one raid may end in a double wipe (over 48 seeds: 20 bunkers opened, 12 extractions,
+// 25 double wipes, 1 out of time, 10 in which somebody left without the Boss's core; tests/bounty-pace.mjs
 // prints a raid).
 test("eight seeded hunts run the whole chain and end inside the shared clock", async t => {
   const results = [];
@@ -14,11 +15,11 @@ test("eight seeded hunts run the whole chain and end inside the shared clock", a
     const result = await simulate(seed);
     if (seed === 1) assert.deepEqual(await simulate(seed), result, "a replay must reproduce the entire event timeline");
     const { log, over, time } = result, at = type => Math.round(log.find(e => e.type === type)?.time ?? 0);
-    results.push({ seed, ...over, seconds: Math.round(time), added: at("clock:added"), adds: log.filter(e => e.type === "clock:added").length, given: log.filter(e => e.type === "core:given").length, gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), woken: log.filter(e => e.type === "echo:woken").length, beacons: log.filter(e => e.type === "beacon:started").length, out: log.filter(e => e.type === "beacon:closed").map(e => e.team + ":" + e.who.length).join(), });
+    results.push({ seed, ...over, seconds: Math.round(time), added: at("clock:added"), more: log.filter(e => e.type === "clock:added").reduce((sum, e) => sum + e.seconds, 0), given: log.filter(e => e.type === "core:given").length, gate: at("gate:open"), dark: at("boss:shifted"), boss: at("boss:killed"), woken: log.filter(e => e.type === "echo:woken").length, beacons: log.filter(e => e.type === "beacon:started").length, out: log.filter(e => e.type === "beacon:closed").map(e => e.team + ":" + e.who.length).join(), });
   }
   t.diagnostic(JSON.stringify(results));
   for (const r of results) {
-    assert.ok(r.seconds >= 180 && r.seconds <= BOUNTY.clock.startSeconds + r.adds * BOUNTY.clock.addSeconds + BOUNTY.extraction.seconds + 1, "length of seed " + r.seed);
+    assert.ok(r.seconds >= 180 && r.seconds <= BOUNTY.clock.startSeconds + r.more + BOUNTY.extraction.seconds + 1, "length of seed " + r.seed);
     if (r.seconds > BOUNTY.clock.startSeconds + BOUNTY.extraction.seconds + 1) assert.ok(r.added && r.added <= BOUNTY.clock.startSeconds, "more time before the clock runs out at seed " + r.seed);
     if (r.reason === "extract") assert.ok(r.gate && r.dark > r.gate && r.boss > r.dark && r.beacons && r.seconds > r.boss, "the chain at seed " + r.seed);
     else assert.equal(r.winner, null);

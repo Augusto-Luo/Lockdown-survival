@@ -240,7 +240,7 @@ test("the launch setup carries the squads, the local seat and every seat's kit i
   assert.equal(room.phase, "launching");
   const setup = matchSetup(room, "me");
   assert.equal(setup.own, "alpha");
-  assert.deepEqual(setup.local, { id: "me", name: "我", role: "player", character: "ghost", kit: "breacher", ready: true, credit: 0 });
+  assert.deepEqual(setup.local, { id: "me", name: "我", role: "player", character: "ghost", kit: "breacher", ready: true, credit: 0, gear: null, out: null });
   const alpha = setup.teams.find((team) => team.id === "alpha");
   assert.deepEqual(alpha.members.map((m) => [m.kind, m.local, m.kit, m.archetype]),
     [["bot", false, "assault", "vanguard"], ["bot", false, "breacher", "vanguard"], ["human", true, "breacher", "vanguard"]]);
@@ -385,4 +385,49 @@ test("cores carried out without the Boss's are seconds on the next hunt's clock,
   assert.deepEqual(credits(), [0, max], "a hunt that was won, or lost, starts over");
   play(undefined);
   assert.deepEqual(credits(), [0, max], "one that was called off changes nothing");
+});
+
+test("whoever got out of a hunt left early goes into the next one with what they had on them, and picks no kit", () => {
+  const gear = { guns: ["zeus", "m77"], armor: ["vest_3", 41], items: [["medkit", 1], ["ammo_light", 60]] }, other = { ...gear, guns: ["bully", null] };
+  const partial = { result: "partial", cores: 1 }, lost = { result: "lost", cores: 0 };
+  let room = run(createRoom(), admin("me"), join("pal"), join("mate"));
+  const launch = () => { room = run(room, ...["me", "pal", "mate"].map((by) => ({ type: "setReady", by, ready: true }))); room = run(room, { type: "launch", arm: room.arm }); };
+  const keep = (by, what = gear, match = room.match) => ({ type: "keep", by, match, gear: what });
+  const kept = () => ["me", "pal", "mate"].map((id) => room.players[id].gear?.guns[0] ?? null);
+  assert.deepEqual([seatOf(room, "me").squad, seatOf(room, "pal").squad, seatOf(room, "mate").squad], ["alpha", "hounds", "alpha"]);
+
+  assert.equal(applyAction(room, keep("me")).ok, false, "nothing was played yet");
+  launch();
+  assert.equal(applyAction(room, keep("me", gear, room.match - 1)).ok, false, "not that match");
+  for (const bad of [null, {}, { ...gear, guns: ["core_matin"] }, { ...gear, guns: [] }, { ...gear, armor: ["vest_3", 900] }, { ...gear, items: [["medkit", 50]] }, { ...gear, items: [["core_matin", 1]] }, { ...gear, items: Array(13).fill(["bandage", 1]) }])
+    assert.equal(applyAction(room, keep("me", bad)).ok, false, JSON.stringify(bad));
+  room = run(room, keep("me"), keep("pal", other));
+  assert.deepEqual(kept(), [null, null, null], "not before the host says how it went");
+  room = run(room, { type: "endMatch", by: "me", results: { alpha: partial, hounds: lost } });
+  assert.deepEqual(kept(), ["zeus", null, null], "a squad that did not get out keeps nothing, nor does a mate left behind");
+  assert.deepEqual(["me", "pal", "mate"].map((id) => room.players[id].out), [{ match: 1, cores: 1 }, null, { match: 1, cores: 1 }]);
+  room = run(room, keep("mate", other));
+  assert.deepEqual(kept(), ["zeus", null, "bully"], "word that comes just after the results still counts");
+  assert.equal(applyAction(room, keep("pal")).ok, false);
+
+  // in the lobby: no kit, but another operator, and 3v3 对抗 with a kit of one's own
+  assert.equal(applyAction(room, { type: "setLoadout", by: "me", kit: "recon" }).error, ROOM_ERRORS.gearKept);
+  room = run(room, { type: "setLoadout", by: "me", character: "ghost" }, { type: "setLoadout", by: "pal", kit: "recon" });
+  assert.deepEqual(matchSetup(room, "me").local.gear, gear);
+  room = run(room, { type: "setSettings", by: "me", mode: "skirmish" }, { type: "setLoadout", by: "me", kit: "recon" });
+  assert.equal(matchSetup(room, "me").local.gear, null, "a skirmish hands out its own");
+  launch();
+  room = run(room, { type: "endMatch", by: "me" }, { type: "setSettings", by: "me", mode: "bounty" });
+  assert.deepEqual(kept(), ["zeus", null, "bully"], "and what they brought back is still there after it");
+
+  launch();
+  room = run(room, { type: "endMatch", by: "me" });
+  assert.deepEqual(kept(), ["zeus", null, "bully"], "a hunt that was called off changes nothing");
+  launch();
+  room = run(room, keep("me", other), { type: "endMatch", by: "me", results: { alpha: partial, hounds: partial } });
+  assert.deepEqual(kept(), ["bully", null, null], "as they stood this time; and a mate who fell has lost theirs");
+  launch();
+  room = run(room, keep("me"), { type: "endMatch", by: "me", results: { alpha: { result: "full", cores: 0 }, hounds: lost } });
+  assert.deepEqual(kept(), [null, null, null], "a hunt that was won starts everybody over");
+  room = run(room, { type: "setLoadout", by: "me", kit: "assault" });
 });

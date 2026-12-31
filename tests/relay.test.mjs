@@ -245,3 +245,21 @@ test("the relay refuses what it does not understand and whoever it was not told 
   assert.equal(await loud.closed, 1008);
   await until(() => relay.room.order.length === 0, "the flooder's seat to be freed");
 });
+
+test("gear a guest got out with crosses the relay, waits for the host's results and is on every page's room after them", async (t) => {
+  const { transport } = await relayFor(t);
+  const host = predict(await transport.connect({ name: "房主", role: "admin", passphrase: "x" }));
+  const guest = predict(await transport.connect({ name: "朋友" }));
+  await guest.send({ type: "setReady", ready: true });
+  await host.send({ type: "setReady", ready: true });
+  await until(() => guest.room.phase === "launching" && host.room.phase === "launching", "the launch");
+  const gear = { guns: ["b33", "magnum"], armor: ["vest_2", 30], items: [["bandage", 2]] };
+  assert.equal((await guest.send({ type: "keep", match: 1, gear })).ok, true, "while the others still play");
+  assert.equal(guest.room.players[guest.id].gear, null);
+  await host.send({ type: "endMatch", results: { alpha: { result: "lost", cores: 0 }, hounds: { result: "partial", cores: 2 } } });
+  await until(() => guest.room.phase === "lobby" && host.room.players[guest.id].gear, "the results");
+  assert.deepEqual(guest.room.players[guest.id].gear, gear);
+  assert.deepEqual(host.room.players[guest.id].out, { match: 1, cores: 2 });
+  assert.equal((await guest.send({ type: "setLoadout", kit: "recon" })).ok, false);
+  assert.equal((await host.send({ type: "setLoadout", kit: "recon" })).ok, true);
+});

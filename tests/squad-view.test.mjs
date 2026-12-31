@@ -59,13 +59,13 @@ test("a squadmate who got out is neither alive on the field nor dead", () => {
   assert.deepEqual([squadmates(own)[0].state, squadmates(own)[0].health, squadmates(own)[0].note], ["gone", 0, "已撤离"]);
 });
 
-test("getting out without the Boss's core reads as out, and as not done, with what it is worth next time", () => {
-  const report = leaveReport({ name: "苍狼", cores: 2, seconds: 180 });
+test("getting out without the Boss's core reads as out, and as not done, with something to think about and no word of what it is worth", () => {
+  const report = leaveReport({ name: "苍狼", cores: 2, riddles: ["一", "二"] });
   assert.equal(report.title, "撤离成功");
   assert.match(report.kicker + report.line, /真相未揭示/);
-  assert.match(report.line, /\+180 秒/);
+  assert.deepEqual(report.riddles, ["一", "二"]);
+  assert.ok(!/秒|下一局/.test(report.line));
   assert.equal(report.heldText, "2 枚");
-  assert.ok(!/开局时间/.test(leaveReport({ name: "苍狼", cores: 0, seconds: 0 }).line));
   assert.equal(leaveReport({ name: "苍狼", there: false }).title, "小队已撤离");
 });
 

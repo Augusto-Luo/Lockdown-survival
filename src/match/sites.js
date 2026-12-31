@@ -2,7 +2,7 @@
 // echo posts inside the buildings, the Boss lair in the hall and each team's own way out, back up on the
 // surface. Pure selection over positions handed in, so the same
 // picker serves the game, the headless arena and the tests.
-import { ECHO_SPOTS, INDOOR_ROOMS } from "../world/indoor-spots.js";
+import { ECHO_SPOTS, INDOOR_ROOMS, STATION } from "../world/indoor-spots.js";
 import { BOUNTY } from "./bounty-config.js";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -73,14 +73,22 @@ export function clearDisc(safe, pos, radius = 2.6, samples = 12) {
   return true;
 }
 
+// One of `list`, each as likely as its `weight` is to theirs. One draw from `rng`, as pick() takes.
+export function pickWeighted(list, rng, weight) {
+  let at = rng() * list.reduce((sum, entry) => sum + weight(entry), 0);
+  return list.find((entry) => (at -= weight(entry)) < 0) || list[list.length - 1];
+}
+// How often a room gets a Mini-Boss next to the others: the research station's more.
+export const roomWeight = (room, config = BOUNTY) => (room.building === STATION ? config.elites.station : 1);
+
 // `count` of `pool` ({ pos }), every pair `apart` metres or more from each other, drawn one after
 // another; fewer when there is no room for more.
-function drawApart(pool, count, apart, rng) {
+function drawApart(pool, count, apart, rng, weight = () => 1) {
   const chosen = [];
   while (chosen.length < count) {
     const open = pool.filter((entry) => chosen.every((other) => other !== entry && flat(other.pos, entry.pos) >= apart));
     if (!open.length) break;
-    chosen.push(pick(open, rng));
+    chosen.push(pickWeighted(open, rng, weight));
   }
   return chosen;
 }
@@ -123,7 +131,7 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
     const outside = street ? clear(ground.get(street)) : [];
     const first = outside.length ? [pick(outside, rng)] : [];
     const inside = clear(rooms).filter((room) => clearOf(first, room.pos, between * scale));
-    held = [...first, ...drawApart(inside, opening - first.length, between * scale, rng)];
+    held = [...first, ...drawApart(inside, opening - first.length, between * scale, rng, (room) => roomWeight(room, config))];
   }
   if (held.length < opening) throw new Error("sites: no room for the elite squads");
   const site = (pos, index) => ({ id: `elite-${index + 1}`, zone: zoneOf(pos), pos, label: labelOf(pos) || zoneOf(pos) || "", title: titles[index].id });
@@ -172,7 +180,8 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
 
   // The echo posts: one in every building, whatever else is in it, on one of its places off the
   // insertions, the strongholds and the ways out if it has one (the furthest off them otherwise). Of a
-  // few draws the first with all of them `apart` is kept, or the one that comes closest to it.
+  // few draws the first with all of them `apart` is kept, or the one that comes closest to it. The
+  // research station often has a second one, `apart` from its first.
   const { apart: posted, clearOfStart: offStart, clearOfElites: offElites, clearOfExits: offExits } = config.echo;
   const buildings = new Map();
   for (const spot of spots) buildings.set(spot.building, [...(buildings.get(spot.building) || []), spot]);
@@ -190,6 +199,8 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
     const gap = Math.min(...set.flatMap((post, index) => set.slice(index + 1).map((other) => flat(post.pos, other.pos))));
     if (gap > widest) { posts = set; widest = gap; }
   }
+  const second = rng() < config.echo.station && spots.filter((spot) => spot.building === STATION && posts.every((post) => flat(post.pos, spot.pos) >= posted));
+  if (second?.length) posts = [...posts, pick(second, rng)];
   const echoes = posts.map(({ zone, building, ...spot }, index) => ({ id: `echo-${index + 1}`, ...spot }));
 
   // Where a Mini-Boss may turn up later, and the title of the one that is sure to: every room clear of
@@ -199,7 +210,7 @@ export function chooseMatchSites({ starts, candidates, rooms = INDOOR_ROOMS, spo
   for (let scale = 1; titles.length > opening && !late && scale > 0.2; scale *= 0.85) {
     const spots = rooms.filter(({ pos }) => clearOf(echoes, pos, offElites * scale) && clearOf(elites, pos, clearOfElites * scale) &&
       extractions.every((exit) => flat(exit.pos, pos) >= clearOfElites * scale && offSegment(pos, nearestDoor(exit.pos), exit.pos) >= clearRun * scale))
-      .map(({ pos }) => site(pos, opening));
+      .map(({ pos, building }) => ({ ...site(pos, opening), building }));
     if (spots.length >= 6) late = { title: titles[opening].id, spots };
   }
 

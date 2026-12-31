@@ -4,8 +4,11 @@
 // runs `applyAction` on every request and hands the new room to everyone in it.
 //
 //   room      { id, phase: "lobby" | "countdown" | "launching", players: { [id]: player }, order: [id], squads, settings, match, arm, seed, host }
-//   player    { id, name, role: "admin" | "player", character, kit, ready, credit }
+//   player    { id, name, role: "admin" | "player", character, kit, ready, credit, gear, out }
 //             credit: seconds a hunt left early has earned them for the next one (src/match/carryover.js)
+//             gear: what they came out of it with and go into the next hunt with, instead of a kit
+//             (src/match/kept-gear.js); null without any
+//             out: { match, cores } of the hunt their squad left early, null after any other
 //   squad     { id, name, callsign, opening, seats: [seat, seat, seat] }
 //   seat      { player: id | null, bot: { archetype, kit } }   the bot plays the seat while it is empty
 //   settings  { lockTeams, mode, arena, killsPerLevel }
@@ -23,6 +26,8 @@
 //   move { squad, seat }                       your own seat
 //   setBot { squad, seat, archetype?, kit? }   an admin, or a human in that squad
 //   assign { player, squad, seat }   setSettings { lockTeams?, mode?, arena?, killsPerLevel? }   kick { player }   start   (admin)
+//   keep { match, gear }                       what this player got out of that hunt with, from their own page:
+//                                              theirs once the host's results say their squad left early
 //   endMatch { results? }                      results: how it went, { [squad]: { result, cores } }; only the
 //                                              match's host is believed, once a match, also when it is late
 //   launch { arm, seed? }                      the transport's own, never a client's (it carries no `by`)
@@ -37,6 +42,7 @@
 // player whose browser runs the garrison, the bots and the rules for everyone (matchHost()).
 import { BOUNTY } from "../match/bounty-config.js";
 import { creditAfter } from "../match/carryover.js";
+import { readGear } from "../match/kept-gear.js";
 import { MODES, SKIRMISH } from "../match/skirmish-config.js";
 import { KITS } from "../raid/kits.js";
 import { CHARACTERS } from "../raid/characters.js";
@@ -69,6 +75,7 @@ export const ROOM_ERRORS = {
   badSeat: "没有这个座位",
   sameSeat: "已经在这个座位上",
   badLoadout: "没有这个干员或装备包",
+  gearKept: "上一局的装备还在身上，换不了装备包",
   badSetting: "没有这个房间设置",
   notAllowed: "只有管理员或同队玩家可以调整这名 AI",
   teamsLocked: "阵营已锁定，换阵营请找管理员",
@@ -95,6 +102,7 @@ export function createRoom({ id = "local", config = BOUNTY } = {}) {
     seed: null, // the launched match's seed, from the authority (null: each page deals its own)
     host: null, // the launched match's host: the player whose browser runs its world
     settled: 0, // the last match whose results are in the players' credits
+    brought: {}, // player id -> gear they say they got out of this match with, until it is settled
     squads: config.teams.map((team) => ({
       id: team.id,
       name: team.name,
@@ -107,6 +115,11 @@ export function createRoom({ id = "local", config = BOUNTY } = {}) {
     })),
   };
 }
+
+// Whether this player goes into the next match with what they brought back, so that no kit is theirs to
+// pick. 3v3 对抗 hands out its own guns and a kit's supplies: there they pick as ever, and what they
+// brought back waits.
+export const keepsGear = (room, player) => Boolean(player?.gear) && room.settings.mode === "bounty";
 
 // Trimmed, 1..nameMax characters, no control characters, unique among the room's humans
 // (case- and width-insensitive).
@@ -203,14 +216,19 @@ function removePlayer(room, playerId) {
 }
 
 // What the match just played leaves each player for the next one. A squad's own result counts for all
-// of it, whoever of them got out. True when anything was written.
+// of it, whoever of them got out; their gear is their own. True when anything was written.
 function settle(room, by, results) {
   if (!results || typeof results !== "object" || by !== room.host || room.settled === room.match) return false;
   room.settled = room.match;
   for (const player of humans(room)) {
     const squad = seatOf(room, player.id)?.squad;
-    if (squad && Object.hasOwn(results, squad)) player.credit = creditAfter(player.credit, results[squad]);
+    if (!squad || !Object.hasOwn(results, squad)) continue;
+    const outcome = results[squad], early = outcome?.result === "partial";
+    player.credit = creditAfter(player.credit, outcome);
+    player.out = early ? { match: room.match, cores: Math.max(0, Math.min(9, Math.floor(Number(outcome.cores) || 0))) } : null;
+    player.gear = (early && room.brought[player.id]) || null;
   }
+  room.brought = {};
   return true;
 }
 
@@ -241,7 +259,7 @@ export function applyAction(current, action) {
       const character = CHARACTER_IDS.includes(action.character) ? action.character : CHARACTER_IDS[0];
       const kit = KIT_IDS.includes(action.kit) ? action.kit : KIT_IDS[0];
       const role = action.role === "admin" ? "admin" : "player";
-      room.players[by] = { id: by, name: named.name, role, character, kit, ready: false, credit: 0 };
+      room.players[by] = { id: by, name: named.name, role, character, kit, ready: false, credit: 0, gear: null, out: null };
       room.order.push(by);
       seat.squad.seats[seat.index].player = by;
       break;
@@ -282,6 +300,7 @@ export function applyAction(current, action) {
       const kit = action.kit ?? me.kit;
       if (!CHARACTER_IDS.includes(character) || !KIT_IDS.includes(kit)) return fail(current, ROOM_ERRORS.badLoadout);
       if (character === me.character && kit === me.kit) return { ok: true, room: current };
+      if (kit !== me.kit && keepsGear(room, me)) return fail(current, ROOM_ERRORS.gearKept);
       Object.assign(me, { character, kit, ready: false });
       break;
     }
@@ -352,6 +371,18 @@ export function applyAction(current, action) {
       room.match++;
       room.seed = Number.isFinite(action.seed) ? action.seed >>> 0 : null;
       room.host = matchHost(room);
+      room.brought = {};
+      break;
+    }
+    // It may come before the host's results or just after them, and once they are in it is only taken
+    // from somebody whose squad did leave early.
+    case "keep": {
+      if (!me) return fail(current, ROOM_ERRORS.noPlayer);
+      const gear = readGear(action.gear), settled = room.settled === room.match;
+      if (!gear || !room.match || action.match !== room.match || counting) return fail(current, ROOM_ERRORS.unknown);
+      if (!settled && locked) room.brought[by] = gear;
+      else if (settled && me.out?.match === room.match && !me.gear) me.gear = gear;
+      else return fail(current, ROOM_ERRORS.unknown);
       break;
     }
     case "endMatch": {
@@ -393,7 +424,7 @@ export function matchSetup(room, localId) {
     }),
   }));
   const bonus = room.settings.mode === "bounty" ? Math.max(0, ...humans(room).map((player) => player.credit || 0)) : 0;
-  return { match: room.match, bonus, own, local: local && { ...local }, teams, settings: { ...room.settings }, seed: room.seed ?? null, host: room.host ?? null };
+  return { match: room.match, bonus, own, local: local && { ...local, gear: keepsGear(room, local) ? local.gear : null }, teams, settings: { ...room.settings }, seed: room.seed ?? null, host: room.host ?? null };
 }
 
 // The bot behaviour that stands in for a remote human: the archetype that carries that kit.

@@ -6,10 +6,9 @@ import { behindGates } from "../match/gates.js";
 import { offSegment } from "../match/sites.js";
 
 const point = p => new Vector3().copy(p);
-// The clock, as a squad of bots reads it (seconds left): under `low` it uses its free chance at a post
-// when it passes one; under `short` it goes out of its way to; and with `leave` to go and nothing better
-// to do with them a squad that may leaves.
-export const CLOCK = { short: 90, low: 230, leave: 75 };
+// The clock, as a squad of bots reads it (seconds left): under `short` it no longer stops to patch up
+// before the next Mini-Boss, and with `leave` to go a squad that may leaves.
+export const CLOCK = { short: 90, leave: 75 };
 const LEAD = 60; // seconds a post's word on where a core is stays good for
 const go = (plan, pos, speed, extra) => ({ plan, destination: pos && point(pos), travelSpeed: speed, hold: false, watch: null, interact: null, ...extra });
 
@@ -328,11 +327,12 @@ function rescueFor(team, match, down, standing) {
 const POINT = { vanguard: 0, vulture: 1, sentinel: 2 };
 
 // What the squad as a whole is after right now. Its beacon runs: it stands by it. Otherwise getting a
-// mate back on their feet comes first; then what is already in hand (the Boss's core out, a post to be
-// woken with a time core), then what is lying about, then the time cores: to the bunker once it is
-// nearer than the next Mini-Boss, or there is none, or they are all it still wants; else on to the next
-// Mini-Boss with them. Then the Boss. With the clock about to run out and nothing in hand that would
-// help, or a bunker nobody can open any more, a squad that knows its way out takes it.
+// mate back on their feet comes first; then what is already in hand (the Boss's core out), then what is
+// lying about, then the time cores: to the bunker once it is nearer than the next Mini-Boss, or there is
+// none, or they are all it still wants; else on to the next Mini-Boss with them. A post is asked when
+// the bunker wants more cores than the squad has and it does not know where the rest are. Then the Boss.
+// With the clock about to run out, or a bunker nobody can open any more, a squad that knows its way out
+// takes it.
 export function squadState(team, match) {
   const { rules, config } = match, view = rules.view(team.id);
   const members = match.roster.members(team.id);
@@ -363,20 +363,19 @@ export function squadState(team, match) {
   const { missing, reachable } = view.gate, sealed = view.gate.state === "sealed";
   if (!view.boss.alive) team.lost ??= now;
   // The bunker wants more cores, nobody is left to take one from and none is in sight: a post tells
-  // where one is, if the squad still has a chance at one. Without, it waits for the others at an
-  // entrance, and after a while goes through the places again and finds what lies about.
-  const dry = sealed && !living.length && !courier && !item;
+  // where one is, if the squad still has a chance at one, with a core of its own before that is given
+  // away. Without, it waits for the others at an entrance, and after a while goes through the places
+  // again and finds what lies about.
+  const lost = sealed && !living.length && !item, dry = lost && !courier;
   team.dry = dry ? team.dry ?? now : null;
   const lead = dry && team.lead && now - team.lead.time < LEAD ? team.lead : null;
   const stray = dry && at && now - team.dry > 25 ? closest(at, rules.state.cores.filter(core => core.state === "ground")) : null;
-  // Who goes to wake a post now: with a core at once; with the free chance when it is needed, or before
-  // it goes down to the Boss: there are no posts down there.
-  const spare = view.free > 0 && !below && (!sealed && view.boss.alive || left < CLOCK.short || dry && !lead) ? runner : null;
-  const waker = view.echoes.length ? fresh || spare : null;
-  // Out of time: what a post would add comes too late once nobody can reach one any more.
+  // Who goes to wake one now, and which there are: each answers a squad once.
+  const posts = view.echoes.filter(entry => !entry.asked);
+  const waker = lost && !lead && !below && posts.length && view.cores.length < missing ? fresh || (view.free > 0 ? runner : null) : null;
   // The Boss's core at their feet is worth those few seconds: a beacon outlasts the clock.
   const near = prize && at && flat(at, prize.pos) < 25 && !apart({ pos: at }, prize.pos) && left > 12;
-  const leaving = out && !beacon && !near && (carrier || !reachable || left < CLOCK.leave && (!waker || left < 30));
+  const leaving = out && !beacon && !near && (carrier || !reachable || left < CLOCK.leave);
   // It has been dropped by the beacon: whoever is nearest runs for it, the others stand by.
   const fetcher = prize && beacon?.left > 6 && flat(prize.pos, beacon.pos) < 25 ? closest(point(prize.pos), standing.map(m => ({ id: m.id, pos: m.body.pos }))) : null;
   const aside = beacon && rescue && (beacon.left < 8 || flat(down.body.pos, beacon.pos) > RING.near); // no time to fetch them
@@ -400,7 +399,7 @@ export function squadState(team, match) {
     }
   }
   return { plan, down, reviver, rescue, carrier, courier, waker, runner, view, item: item || stray, prize, living, lead,
-    posts: view.free > 0 && left < CLOCK.low ? view.echoes : [], regroup, fetcher };
+    posts, regroup, fetcher };
 }
 
 // Around a squadmate being picked up: a few metres off, facing outward, free to fight.
@@ -457,15 +456,6 @@ function standBy(enemy, center) {
   if (flat(enemy.pos, center) > RING.slack) return go("guard", post(enemy, center, RING.stand), 5.4);
   const target = enemy.hunt.target, out = point(enemy.pos).sub(center).setY(0);
   return go("guard", null, 0, { hold: true, watch: target ? null : point(enemy.pos).addScaledVector(out.lengthSq() > 0.01 ? out.normalize() : new Vector3(1, 0, 0), 10) });
-}
-
-// The scout of a squad on its way somewhere uses its free chance on an echo post it passes and catches up
-// again; near the stronghold, or with anyone to shoot at, it stays with the point man.
-function forage(enemy, lead, goal, posts) {
-  const hunt = enemy.hunt;
-  if (enemy.hunter.archetype !== "vulture" || hunt.target || flat(lead.pos, goal) < 50 || enemy.pos.distanceTo(lead.pos) > 45) return null;
-  const post = closest(enemy.pos, posts.filter(entry => flat(entry.pos, lead.pos) < 34 && flat(entry.pos, enemy.pos) < 34));
-  return post ? go("echo", post.pos, 4.6, { interact: "echo" }) : null;
 }
 
 // 3v3 对抗 (src/match/skirmish-rules.js): nothing to fetch and nobody else to fight, so a squad
@@ -562,7 +552,7 @@ export function hunterPlan(enemy, team, state) {
     return deliver(who, who.id === id ? wayOut(enemy, team, view.extraction.pos, view) : view.extraction.pos, carrier ? 3.4 : 4.6, "beacon");
   }
   if (plan === "wake") {
-    const target = closest(waker.body.pos, view.echoes).pos;
+    const target = closest(waker.body.pos, posts).pos;
     return deliver(waker, waker.id === id ? wayOut(enemy, team, target, view) : target, 4.4, "echo");
   }
   if (plan === "give") return deliver(courier, closest(courier.body.pos, view.gate.points).pos, 4, "gate");
@@ -589,7 +579,7 @@ export function hunterPlan(enemy, team, state) {
   // The point man walks in, the marksman covers from behind, anyone else keeps to the point man's side.
   const objective = lead ? go(plan, goal.pos, plan === "elite" ? approach(enemy.pos, goal.pos) : 2.6) :
     sentinel ? coverAdvance(enemy, runner.body, point(goal.pos), plan) :
-      plan === "elite" && forage(enemy, runner.body, goal.pos, posts) || formation(enemy, plan, runner.body.pos, [3, 9]);
+      formation(enemy, plan, runner.body.pos, [3, 9]);
   return combatMove(enemy, objective);
 }
 

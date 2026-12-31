@@ -281,6 +281,15 @@
 .hud :is(.h-cm, .h-wm):is(.gate, .key, .vault) { color: var(--ax-warn); }
 .hud :is(.h-cm, .h-wm):is(.exit, .mate) { color: var(--ax-accent); }
 .hud :is(.h-cm, .h-wm).prize { color: var(--ax-paper); }
+/* an echo post: a ring with a dot in it, no name; the bare ring once it has told us what it had to tell */
+.hud :is(.h-cm, .h-wm).post { color: var(--ax-paper); }
+.hud :is(.h-cm, .h-wm).post b { display: none; }
+.hud :is(.h-cm, .h-wm).post i { width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; background: radial-gradient(circle, currentColor 0 2px, transparent 2.6px); clip-path: none; transform: none; }
+.hud .h-wm.post i { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000); }
+.hud .h-wm.post:not(.offscreen) i { width: 16px; height: 16px; margin: -8px 0 0 -8px; background: radial-gradient(circle, currentColor 0 2.6px, transparent 3.2px); }
+.hud :is(.h-cm, .h-wm).post.spent i { background: none; }
+.hud .h-wm.post.dim:not(.near) { opacity: 0.55; }
+.hud :is(.h-cm, .h-wm).post.spent { color: color-mix(in srgb, var(--ax-paper) 55%, transparent); }
 .hud :is(.h-cm, .h-wm).elite i { clip-path: polygon(50% 0, 100% 100%, 0 100%); transform: none; }
 .hud :is(.h-cm, .h-wm).mate.down { color: var(--ax-danger); }
 .hud :is(.h-cm, .h-wm).mate.down b { background: var(--ax-danger); color: var(--ax-ink); }
@@ -1235,6 +1244,10 @@
 .mx-dead .mx-debrief-head .mx-k { margin-top: 0; }
 .mx-hero.cjk b { margin: 26px 0 22px; font: 900 clamp(56px, 8.4vw, 136px)/1 var(--ax-cjk); letter-spacing: 0.02em; color: #fff; }
 .mx-debrief .mx-line { font: 400 15px/1.7 var(--ax-cjk); color: var(--ax-soft); }
+/* what a hunt left early gives to think about (src/match/whispers.js) */
+.mx-riddles { display: grid; gap: 9px; margin-top: 22px; padding: 2px 0 2px 18px; box-shadow: inset 2px 0 0 var(--ax-line-2); }
+.mx-riddles[hidden] { display: none; }
+.mx-riddles p { margin: 0; font: 400 17px/1.7 var(--ax-cjk); letter-spacing: 0.06em; color: var(--ax-text); }
 .mx-debrief .mx-stats { align-self: start; border-top: 4px solid var(--tone); background: var(--ax-panel); }
 .mx-debrief .mx-stats > div { align-items: center; padding: 15px 16px 14px; border: 0; border-bottom: 1px solid var(--ax-line); }
 .mx-debrief .mx-stats dt { font-size: 13px; letter-spacing: 0.04em; color: var(--ax-soft); }

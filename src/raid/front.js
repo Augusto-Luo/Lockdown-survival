@@ -11,13 +11,14 @@ import { createMenus } from "../ui/menus.js";
 import { createPrepUI } from "../ui/prep.js";
 import { createInventory } from "./inventory.js";
 import { kitDef } from "./kits.js";
+import { itemDef } from "./items.js";
 import { BOUNTY, HUNT_LINE } from "../match/bounty-config.js";
 import { skirmishBrief } from "../match/skirmish-view.js";
 import { createLocalTransport } from "../net/local-transport.js";
 import { createWsTransport, resolveRelayUrl } from "../net/ws-transport.js";
 import { createHostGate, isLocalHost } from "../net/host-key.js";
 import { predict } from "../net/predicted-client.js";
-import { applyAction, createRoom, matchSetup, seatOf } from "../net/room.js";
+import { applyAction, createRoom, keepsGear, matchSetup, seatOf } from "../net/room.js";
 import { quitNote } from "../net/sync.js";
 import { forgetPlayerSaves } from "../app/forget-saves.js";
 import { shutterSwap } from "../ui/shutter.js";
@@ -65,6 +66,7 @@ function createFront(context, { loadWorld }) {
     client: null,
     unsubscribe: null,
     launched: 0, // the room's launch counter last deployed, so one launch deploys once
+    out: null, // { match, cores }: the last hunt this player left early (src/raid/raid.js), for the lobby
     get me() { return session.client?.id || null; },
     get room() { return session.client?.room || null; },
     // Match traffic to the other players of the room: only a network transport has one.
@@ -105,7 +107,7 @@ function createFront(context, { loadWorld }) {
     intro.drop();
     session.unsubscribe?.();
     session.unclose?.();
-    session.client = null;
+    session.client = session.out = null;
     session.unsubscribe = session.unclose = null;
     match?.left?.(); // a networked match this player was in goes on without them
     input.exitLock?.();
@@ -199,8 +201,8 @@ function createFront(context, { loadWorld }) {
         gates,
       };
     }
-    const kit = kitDef(room.players[session.me]?.kit, squad.id);
-    const supplies = kit.secondary
+    const me = room.players[session.me], kit = kitDef(me?.kit, squad.id);
+    const supplies = keepsGear(room, me) ? `${me.gear.guns.filter(Boolean).map((id) => itemDef(id).name).join(" + ")}  /  上局装备` : kit.secondary
       ? `LEVER + REVOLVER  /  ${kit.name}包 · 重型弹 ×${kit.supplies.find(item => item.id === "ammo_heavy").qty}`
       : `${kit.name}包`;
     return {
@@ -250,7 +252,7 @@ function createFront(context, { loadWorld }) {
 
   // The first world load can reuse the gun geometry shown in the lobby.
   async function world(setup, report) {
-    context.loadout = { primary: kitDef(setup?.local?.kit || inventory.state.loadout.kit, setup?.own, setup?.settings?.mode === "skirmish").primary };
+    context.loadout = { primary: setup?.local?.gear?.guns[0] || kitDef(setup?.local?.kit || inventory.state.loadout.kit, setup?.own, setup?.settings?.mode === "skirmish").primary };
     return loadWorld(report, setup?.settings);
   }
 

@@ -4,15 +4,16 @@
 // keep the keys.
 
 export const BOUNTY = {
-  // One clock for the whole map. It starts short; every echo post that is woken gives everybody
-  // `addSeconds` more, whoever did it, and so does a time core given up at the bunker before the squad
-  // that gives it has woken a post with it. What that can add up to is limited by the chances there are
-  // (`echo` below). Out of time, whoever is still there and has no beacon running loses.
-  clock: { startSeconds: 300, addSeconds: 110 },
+  // One clock for the whole map. It starts short; every Mini-Boss with a time core that falls gives
+  // everybody `eliteSeconds` more, whoever killed it, and the Boss `bossSeconds` when it falls for good.
+  // Nothing else does: not a core picked up or given, not an echo post, not the squad that comes down
+  // on a beacon. Out of time, whoever is still there and has no beacon running loses.
+  clock: { startSeconds: 270, eliteSeconds: 150, bossSeconds: 60 },
   // A squad that leaves without the Boss's core takes its time cores along into the next hunt:
   // `perCore` seconds each, added up over hunts left that way in a row, `max` at most. A hunt lost or
   // won outright empties it. The room keeps it (src/net/room.js); the better of the two squads'
-  // goes onto the shared clock of the next hunt.
+  // goes onto the shared clock of the next hunt. Whoever got out that way also goes in again with what
+  // they came out with (src/match/kept-gear.js).
   carryover: { perCore: 60, max: 150 },
   // The weather of a hunt: as it is now up to `from` seconds in, blue hour from `to` on.
   dusk: { from: 75, to: 450 },
@@ -24,8 +25,7 @@ export const BOUNTY = {
   // default. Any human may sit in either squad, so no squad is "yours" by name.
   teams: [
     { id: "alpha", name: "苍狼", callsign: "WOLF", members: ["player", "mate", "vulture"] },
-    // Opens on the nearest Mini-Boss: the vanguard goes in, the sentinel covers, the vulture looks after
-    // the echo posts they pass.
+    // Opens on the nearest Mini-Boss: the vanguard goes in, the sentinel covers, the vulture keeps to its side.
     { id: "hounds", name: "猎犬", callsign: "HOUND", members: ["vanguard", "sentinel", "vulture"], opening: "elite" },
   ],
   mateDefault: "vanguard",
@@ -88,7 +88,8 @@ export const BOUNTY = {
   // The Mini-Bosses, each with two guards and a time core. `opening` of them are there from the
   // start, in rooms drawn from all over the site (src/world/indoor-spots.js), `apart` metres from
   // each other and `clearOfStart` from both insertions; with a chance of `streets` one of them holds
-  // the open ground of one of `zones` (art book codes) instead. The last one is not there until
+  // the open ground of one of `zones` (art book codes) instead. A room of the research station is drawn
+  // as often as `station` rooms elsewhere, whenever a Mini-Boss gets one. The last one is not there until
   // `later.after` cores have been found (taken off the ground by somebody): then it hangs in some room
   // `later.clear` metres or more from every human (their bot mates do not count), from nobody's side
   // less than `later.unseen`, and `later.apart` from the Mini-Bosses still alive. A core that somebody leaves the match with comes back the same way,
@@ -98,7 +99,7 @@ export const BOUNTY = {
   // plays about it. The name is only ever on the body and in the line that says what killed you.
   elites: {
     opening: 2, apart: 60, clearOfStart: 60, noticeRange: 25,
-    zones: ["N1", "W1", "E2"], streets: 0.35,
+    zones: ["N1", "W1", "E2"], streets: 0.35, station: 4,
     later: { after: 2, clear: 90, unseen: 25, apart: 40 },
     titles: [
       { id: "matin", name: "晨钟", colour: 0xffb03a, beats: 1 },
@@ -132,24 +133,26 @@ export const BOUNTY = {
   // A time core lies where its Mini-Boss fell, in the box that is left of it: a player takes it out
   // of there (`reach`: how much further off than `range` the core may be from who opens the box), a
   // bot holds for `seconds`. It takes up a cell of a player's pack like anything else, and whoever
-  // has room may carry several; going down drops them all. Picking one up does nothing for the clock.
+  // has room may carry several; going down drops them all. It does nothing for the clock any more: the
+  // time came with the kill.
   // What it is for: it wakes one echo post for each squad that has it in its hands, and three of them
   // open the bunker.
   pickup: { seconds: 1, range: 2.4, reach: 2.2 },
   // Echo posts: one in every building (src/world/indoor-spots.js), on a wall, a console or a control
-  // panel in there, dealt by the seed, on no map. Woken (a hold of `wakeSeconds`) one puts time on the
-  // clock and throws up a hologram for `showSeconds`: the site in miniature and one exact place on it,
+  // panel in there, dealt by the seed; with a chance of `station` a second one in the research station.
+  // Within `marked` metres of one a player has it on the HUD, through walls and all. Woken (a hold of
+  // `wakeSeconds`) it throws up a hologram for `showSeconds`: the site in miniature and one exact place on it,
   // where a time core is that this squad has not got. That is the nearest living Mini-Boss, first one
   // the squad has not been shown yet; with none alive the nearest core that lies about or is on
   // somebody of the other squad, where it is at that moment; and with none of those, no place at all.
-  // It takes a chance to wake one, any post, the same one again if they like: `free` of them for each
+  // A squad wakes each post once and no more. It takes a chance to do it: `free` of them for each
   // squad to begin with, whoever of it uses them, and one more from every time core, for each squad
   // once, in the hands of whoever has it on them. A core's is used before a free one.
-  // All that gives a post away is a glint, `glint.lasts` seconds long, every `glint.every` (least,
+  // In the world a post is given away by a glint, `glint.lasts` seconds long, every `glint.every` (least,
   // most), seen from `glint.range` metres.
   // Metres, as far as the building has a place for it: `apart` from each other, `clearOfStart`,
   // `clearOfElites`, `clearOfExits`.
-  echo: { wakeSeconds: 2.5, free: 1, range: 2.4, showSeconds: 7,
+  echo: { wakeSeconds: 2.5, free: 1, range: 2.4, showSeconds: 7, marked: 45, unmarked: 47, station: 0.7,
     glint: { every: [4.5, 8], lasts: 0.55, range: 34 },
     apart: 40, clearOfStart: 24, clearOfElites: 30, clearOfExits: 24 },
   // The terminals at the bunker doors take time cores, and nothing else does: one at a time, a hold of

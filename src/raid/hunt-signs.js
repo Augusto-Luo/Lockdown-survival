@@ -3,7 +3,7 @@
 //   a Mini-Boss    nothing, until somebody finds it; its voice, its beats and its colour as it falls
 //   an echo post   a glint now and then; woken, it puts up a hologram anybody there can see, in the
 //                  voice and the beats of whoever it shows (echo-posts.js)
-//   more time      a bell for the whole map, and a wave of light from where it was made
+//   more time      a bell for the whole map, and waves of light from where a Mini-Boss, or the Boss, fell
 //   a time core    given to the bunker, a lamp in its colour at every gate, with a clack
 //   what hangs     a shriek as it comes awake (src/enemies/hanging.js), and the thud of it landing
 //   our way out    three notes as we come to know of it, and a point on our own maps
@@ -68,8 +68,10 @@ export function createHuntSigns(context, props) {
     match = info;
   }
 
-  // A post puts up what it has to show. Whoever stands there sees and hears it, whoever woke it.
-  function show({ post, pos, target }) {
+  // A post wakes, in the colour of the core that did it, and puts up what it has to show. Whoever stands
+  // there sees and hears it, whoever woke it.
+  function show({ post, pos, title, target }) {
+    props.wake(post, colourOf(title));
     props.show(post, target);
     if (!target) return;
     for (const at of showBeats(titleDef(target.title)?.beats || 1)) after(at, () => play("hunt_tap", { pos: above(pos), variant: voiceOf(target.title), jitter: 0 }));
@@ -83,7 +85,6 @@ export function createHuntSigns(context, props) {
     if (type === "clock:added") {
       const colour = colourOf(payload.title);
       play("hunt_bell", { jitter: 0 });
-      if (payload.post) props.wake(payload.post, colour);
       for (let i = 0; i < 3; i++) props.wave(pos, colour, { to: 26, seconds: 1.8, height: 3.4, after: i * 0.28 });
       context.events.emit("hunt:clock", { colour });
     } else if (type === "echo:woken") show(payload);
@@ -96,8 +97,7 @@ export function createHuntSigns(context, props) {
       props.wave(pos, colour, { to: 9, seconds: 0.9 });
       flash(pos, colour, 1.2, 24, 12, 0.35);
     } else if (type === "elite:killed") {
-      play("hunt_pulse", { pos: above(pos), variant: voiceOf(payload.title), pitch: 0.7, jitter: 0 });
-      props.wave(pos, colourOf(payload.title), { to: 22, seconds: 1.9, height: 4 });
+      play("hunt_pulse", { pos: above(pos), variant: voiceOf(payload.title), pitch: 0.7, jitter: 0 }); // (its waves: clock:added)
     } else if (type === "leave:earned") [0, 1, 2].forEach((variant) => after(0.5 + variant * 0.24, () => play("hunt_facet", { variant, jitter: 0 })));
     else if (type === "beacon:started") {
       if (mine) play("hunt_facet", { variant: 2, jitter: 0 });

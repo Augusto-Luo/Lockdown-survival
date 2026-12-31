@@ -7,7 +7,8 @@
 // tests/indoor-spots.test.mjs checks all of that against the map as it is now.
 import { Vector3 } from "../vendor/three-r180.js";
 
-// [where, x, y, z] of the middle of the floor the squad hangs over.
+// [where, x, y, z, building?] of the middle of the floor the squad hangs over. Only the research station's
+// name their building: a match prefers them (BOUNTY.elites.station).
 const ROOMS = [
   ["W1", -60, 0.46, -37.5],
   ["C1", 5.25, 8.5, 42.75],
@@ -31,12 +32,12 @@ const ROOMS = [
   ["E3", 108, 3.8, 12.75],
   ["E3", 105, 3.8, -42],
   // the research station: both rooms of each arm
-  ["N2", 20.69, 6.7, -94.44],
-  ["N1", 20.31, 6.7, -109.69],
-  ["N2", 49.79, 6.7, -69.36],
-  ["N2", 63.75, 6.7, -58.94],
-  ["N2", 13.52, 6.7, -56.7],
-  ["N2", 0.5, 6.7, -48.74],
+  ["N2", 20.69, 6.7, -94.44, "station"],
+  ["N1", 20.31, 6.7, -109.69, "station"],
+  ["N2", 49.79, 6.7, -69.36, "station"],
+  ["N2", 63.75, 6.7, -58.94, "station"],
+  ["N2", 13.52, 6.7, -56.7, "station"],
+  ["N2", 0.5, 6.7, -48.74, "station"],
 ];
 
 // The paint of what each post is in, read off the drawn map: it has been painted over with it.
@@ -52,7 +53,8 @@ const COATS = {
   concrete: [0.258, 0.266, 0.25],
 };
 
-// The buildings with an inside: walls round it and a roof over it. A match has one post in each of them.
+// The buildings with an inside: walls round it and a roof over it. A match has one post in each of them,
+// and now and then a second one in the research station.
 // The rest of the map has none: the auditorium (N1), the teaching block and the relay tower (E2) and the
 // ring walk (W1) are shells one passes under or alongside. The parking decks have a roof and no walls and
 // count all the same: their posts are on the columns with the least open sky round them, facing in.
@@ -98,7 +100,8 @@ const PANELS = [
 // Metres from there to where whoever works it stands.
 const STAND = { wall: 0.95, desk: 0.8, panel: 0.9 };
 
-export const INDOOR_ROOMS = ROOMS.map(([zone, x, y, z]) => ({ zone, pos: new Vector3(x, y, z) }));
+export const STATION = "station";
+export const INDOOR_ROOMS = ROOMS.map(([zone, x, y, z, building = null]) => ({ zone, building, pos: new Vector3(x, y, z) }));
 export const ECHO_SPOTS = Object.entries({ wall: WALLS, desk: DESKS, panel: PANELS }).flatMap(([body, list]) =>
   list.map(([building, zone, x, y, z, nx, nz, floor, coat, name]) => {
     const length = Math.hypot(nx, nz), out = [nx / length, nz / length], off = STAND[body];
